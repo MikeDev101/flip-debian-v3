@@ -1,0 +1,181 @@
+#!/bin/sh
+# MediaTek Carrier Express (operator pack / SBP) for Debian on the TCL flip.
+#
+# Android selects the pack from the SIM (CarrierExpress.apk) and reboots; the
+# modem only reads the SBP at modem boot. This phone's ccci_mdinit (legacy flow,
+# F1 @0xec70) takes cip > project (ro.vendor.mtk_md_sbp_custom_value) > nvram
+# MD_SBP > usp = the 2-byte ASCII file nvdata/APCFG/APRDCL/CXP_SBP (Carrier
+# Express's persisted choice). PRIMARY lever: write CXP_SBP (factory value backed
+# up once, for rollback only). SIMs without a shipped pack get OP00 / SBP 0 as stock does. Properties kept as
+# a second lever. The SIM is only readable AFTER the modem has booted, so this
+# runs in two places:
+#
+#   flip-carrier-pack load     BEFORE ccci_mdinit boots the modem: append the
+#                              persisted pack to /run/android-props (what patch
+#                              0001 does in flip-android; safe to run twice)
+#   flip-carrier-pack check    AFTER the modem is up and the SIM is readable:
+#                              detect the SIM's pack; if it differs from the
+#                              persisted one, persist it and do at most ONE bounded
+#                              modem restart for that SIM (never a phone reboot)
+#   flip-carrier-pack status   show SIM, wanted pack, live ESBP, persisted pack
+#   flip-carrier-pack select MCCMNC   print the property set (no side effects)
+#
+# Hooks (environment or /etc/flip/carrier-pack.conf), defaults in brackets:
+#   FLIP_AT            command that sends one AT command and prints the reply ["flip-modem at"]
+#   FLIP_MODEM_STOP    stop AT users + mux before a modem reset           [""]
+#   FLIP_MODEM_START   restart mux + frontend after the modem is back     [""]
+#   FLIP_MD_RESET      request the modem reset                             ["ccci-reset reset"]
+#   FLIP_RESTART_WAIT  seconds to wait for the modem/ESBP after a reset    [90]
+#   FLIP_MAX_RESTARTS  modem restarts allowed per SIM fingerprint          [1]
+#   FLIP_CXP_SBP       nvdata CXP_SBP file ["/mnt/vendor/nvdata/APCFG/APRDCL/CXP_SBP"]
+#   FLIP_CXP_BACKUP    one-time backup of the factory CXP_SBP ["/etc/flip/CXP_SBP.orig"]
+#   FLIP_CXP_WRITE     1 = manage CXP_SBP, 0 = properties only              [1]
+set -u
+DATA=${FLIP_CARRIER_DATA:-/usr/local/share/flip/carrier-pack}
+PACK=${FLIP_CARRIER_PACK:-/etc/flip/carrier-pack.props}
+STATE=${FLIP_CARRIER_STATE:-/var/lib/flip/carrier-pack.state}
+PROPS=${FLIP_ANDROID_PROPS:-/run/android-props}
+[ -r /etc/flip/carrier-pack.conf ] && . /etc/flip/carrier-pack.conf
+FLIP_AT=${FLIP_AT:-flip-modem at}
+FLIP_MODEM_STOP=${FLIP_MODEM_STOP:-}
+FLIP_MODEM_START=${FLIP_MODEM_START:-}
+FLIP_MD_RESET=${FLIP_MD_RESET:-ccci-reset reset}
+FLIP_RESTART_WAIT=${FLIP_RESTART_WAIT:-90}
+FLIP_MAX_RESTARTS=${FLIP_MAX_RESTARTS:-1}
+CXP=${FLIP_CXP_SBP:-/mnt/vendor/nvdata/APCFG/APRDCL/CXP_SBP}
+CXP_BACKUP=${FLIP_CXP_BACKUP:-/etc/flip/CXP_SBP.orig}
+FLIP_CXP_WRITE=${FLIP_CXP_WRITE:-1}
+
+log() { echo "flip-carrier-pack: $*"; [ -w /dev/kmsg ] && echo "flip-carrier-pack: $*" > /dev/kmsg; return 0; }
+at() { $FLIP_AT "$1" 2>/dev/null | tr -d '\r'; }
+
+# MCC/MNC -> "OPnn|sbp|tableline"; tries 6 then 5 digits (US MNCs are 3 digits)
+lookup() {
+	for m in "$(echo "$1" | cut -c1-6)" "$(echo "$1" | cut -c1-5)"; do
+		r=$(awk -F', *' -v m="$m" '$1+0 <= m+0 && m+0 <= $2+0 && length($1) == length(m) {
+			sbp = (NF == 4) ? $4 : $3 + 0; print "OP" $3 "|" sbp "|" $0; exit }' "$DATA/operator_map_list.txt")
+		[ -n "$r" ] && { echo "$r"; return 0; }
+	done
+	return 1
+}
+
+props_for() {   # props_for OPnn SBP MCCMNC TABLELINE
+	echo "# carrier pack for SIM $3: $1 sbp $2 (operator_map_list: $4)"
+	sed -n '/^\[Property-start\]/,/^\[Property-end\]/p' "$DATA/usp-content-$1.txt" | grep -v '^\['
+	echo "persist.vendor.mtk_usp_md_sbp_code=$2"
+	# what this phone's ccci_mdinit actually uses: its LEGACY flow ignores the
+	# persist.* USP property and takes project_sbp from this property, which
+	# outranks nvdata MD_SBP / CXP_SBP (see docs/telephony/A-registration-sbp.md)
+	echo "ro.vendor.mtk_md_sbp_custom_value=$2"
+}
+
+select_cmd() {
+	# Stock CarrierExpress: getOperatorPackForSim -> getRefinedOperator: no entry, or a pack not shipped
+	# on this firmware (getAllOpList), becomes OP00 "open market" (unless persist.vendor.mtk_usp_om_dis_switch=1,
+	# unset on stock), and getMdSbpId("OP00") = "0". So every other carrier gets OP00 / SBP 0.
+	r=$(lookup "$1") || r=""
+	op=$(echo "$r" | cut -d'|' -f1)
+	if [ -z "$r" ] || [ ! -f "$DATA/usp-content-$op.txt" ]; then
+		props_for OP00 0 "$1" "open market: ${op:-no pack} -> OP00"
+		return 0
+	fi
+	props_for "$op" "$(echo "$r" | cut -d'|' -f2)" "$1" "$(echo "$r" | cut -d'|' -f3)"
+}
+
+load() {
+	[ -s "$PACK" ] || return 0
+	touch "$PROPS"
+	sbp=$(sed -n 's/^ro.vendor.mtk_md_sbp_custom_value=//p' "$PACK" | tail -1)
+	cur=$(sed -n 's/^ro.vendor.mtk_md_sbp_custom_value=//p' "$PROPS" | tail -1)
+	[ "$sbp" = "$cur" ] && return 0          # already loaded (last value wins in propshim)
+	grep -v '^#' "$PACK" >> "$PROPS"
+	log "loaded $(head -1 "$PACK" | sed 's/^# //')"
+}
+
+sim_mccmnc() {   # IMSI's first 6 digits from the modem
+	at "AT+CIMI" | grep -oE '^[0-9]{6,15}$' | head -1 | cut -c1-6
+}
+live_sbp() { at "AT+ESBP?" | sed -n 's/^+ESBP: *\([0-9]*\).*/\1/p' | head -1; }
+
+# CXP_SBP holds the SBP as ASCII digits, NO newline (ccci_mdinit's parser 0xe18c
+# returns 0 for any trailing byte). Factory value on the 4058G: "08".
+cxp_read() { [ -f "$CXP" ] && tr -cd '0-9' < "$CXP"; }
+dec() { n=$(echo "$1" | sed 's/^0*//'); echo "${n:-0}"; }   # "08" -> 8 (dash has no 10#)
+# The backup is the factory digits, or "absent" when the unit had no CXP_SBP (carrier_pack.py).
+factory_sbp() { [ -f "$CXP_BACKUP" ] && { v=$(tr -cd '0-9' < "$CXP_BACKUP"); echo "${v:-absent}"; }; }
+cxp_write() {   # cxp_write SBP -> 0 written / 1 unchanged / 2 unavailable
+	[ "$FLIP_CXP_WRITE" = 1 ] && [ -f "$CXP" ] || return 2
+	new=$(printf '%02d' "$1")
+	cur=$(cxp_read)
+	[ -n "$cur" ] && [ "$(dec "$cur")" = "$(dec "$1")" ] && return 1
+	if [ ! -f "$CXP_BACKUP" ]; then
+		mkdir -p "$(dirname "$CXP_BACKUP")"; cp -p "$CXP" "$CXP_BACKUP" && sync
+		log "backed up factory CXP_SBP ($cur) to $CXP_BACKUP"
+	fi
+	tmp="$CXP.flip.$$"
+	cp -p "$CXP" "$tmp" && printf '%s' "$new" > "$tmp" && mv "$tmp" "$CXP" && sync || {
+		rm -f "$tmp"; log "could not write $CXP"; return 2; }
+	log "CXP_SBP $cur -> $new"
+	return 0
+}
+
+check() {
+	mcc=$(sim_mccmnc)
+	[ -n "$mcc" ] || { log "SIM not readable yet (AT+CIMI); try again later"; return 3; }
+	tmp=$(mktemp)
+	mkdir -p "$(dirname "$PACK")" "$(dirname "$STATE")"
+	select_cmd "$mcc" > "$tmp" 2>/dev/null
+	want=$(sed -n 's/^ro.vendor.mtk_md_sbp_custom_value=//p' "$tmp")
+	if ! cmp -s "$tmp" "$PACK"; then
+		mv "$tmp" "$PACK"; sync
+		log "persisted pack for SIM $mcc ($(head -1 "$PACK" | sed 's/^# //'))"
+	else
+		rm -f "$tmp"
+	fi
+	cxp_write "$want"
+	load
+	live=$(live_sbp)
+	if [ "$live" = "$want" ]; then
+		log "modem already on sbp $want for SIM $mcc"
+		return 0
+	fi
+	# bounded restart: at most FLIP_MAX_RESTARTS per SIM (fingerprint = mccmnc + wanted sbp)
+	key="$mcc:$want"
+	done_n=$(sed -n "s/^$key //p" "$STATE" 2>/dev/null | tail -1); done_n=${done_n:-0}
+	if [ "$done_n" -ge "$FLIP_MAX_RESTARTS" ]; then
+		log "modem still on sbp ${live:-?} (want $want) after $done_n restart(s); not retrying - needs a full reboot or investigation"
+		return 4
+	fi
+	echo "$key $((done_n + 1))" >> "$STATE"; sync
+	log "modem on sbp ${live:-?}, SIM $mcc wants $want: bounded modem restart $((done_n + 1))/$FLIP_MAX_RESTARTS"
+	[ -n "$FLIP_MODEM_STOP" ] && sh -c "$FLIP_MODEM_STOP"
+	sh -c "$FLIP_MD_RESET" || { log "modem reset request failed"; [ -n "$FLIP_MODEM_START" ] && sh -c "$FLIP_MODEM_START"; return 5; }
+	[ -n "$FLIP_MODEM_START" ] && sh -c "$FLIP_MODEM_START"
+	t=0
+	while [ "$t" -lt "$FLIP_RESTART_WAIT" ]; do
+		sleep 3; t=$((t + 3))
+		live=$(live_sbp)
+		[ "$live" = "$want" ] && { log "modem now on sbp $want after ${t}s"; return 0; }
+	done
+	log "modem not on sbp $want within ${FLIP_RESTART_WAIT}s (live ${live:-?})"
+	return 6
+}
+
+status() {
+	mcc=$(sim_mccmnc)
+	echo "SIM mccmnc : ${mcc:-unreadable}"
+	[ -n "$mcc" ] && echo "wanted pack: $(lookup "$mcc" | cut -d'|' -f1,2 || echo none)"
+	echo "live ESBP  : $(live_sbp)"
+	echo "persisted  : $(head -1 "$PACK" 2>/dev/null || echo none)"
+	echo "loaded sbp : $(sed -n 's/^ro.vendor.mtk_md_sbp_custom_value=//p' "$PROPS" 2>/dev/null | tail -1)"
+	echo "CXP_SBP    : $(cxp_read || echo unavailable) (factory: $(factory_sbp || echo not backed up))"
+	echo "restarts   : $(cat "$STATE" 2>/dev/null | tr '\n' ' ')"
+}
+
+case "${1:-status}" in
+load) load ;;
+check) check ;;
+status) status ;;
+select) shift; select_cmd "${1:?MCCMNC}" ;;
+*) sed -n '2,31p' "$0"; exit 2 ;;
+esac

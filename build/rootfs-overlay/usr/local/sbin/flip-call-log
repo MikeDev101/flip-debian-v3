@@ -1,0 +1,59 @@
+#!/usr/bin/python3 -B
+"""Private, durable call history; six escaped fields for the keypad GUI."""
+import fcntl
+import os
+from pathlib import Path
+import sqlite3
+import sys
+import time
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib/flip'))
+from call_store import CallStore
+from sqlite_durable import CommitUncertain, catch_up
+from list_time import timestamp
+
+
+def escaped(value):
+    return str(value).replace('\\','\\\\').replace('\t','\\t').replace('\n','\\n').replace('\r','\\r')
+
+
+LOCK = '/run/lock/flip-call-log.lock'
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0] not in ('sync','list-ui','missed-ui','count','missed-newest','seen','delete','delete-all'):
+        raise ValueError('Invalid call history action')
+    os.makedirs('/run/lock', exist_ok=True)
+    # Opened read-only (made if absent, never through a link): flock needs no write access, so the interface's user
+    # can take the lock whoever made it. Opened for appending, a lock root made first (a root reader before the
+    # interface's own first read after a boot) would refuse the interface: "Calls unavailable" until a reboot.
+    fd = os.open(LOCK, os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+    with os.fdopen(fd) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        store = CallStore()
+        try:
+            catch_up(store.db, store.sync, 'Call history update')     # read again by offset next time
+            if args[0] == 'count': print(store.unread())
+            elif args[0] == 'missed-newest':      # unread missed calls; the newest one's id, raw start time, number
+                count, row = store.missed_newest()
+                print('\t'.join(escaped(x) for x in (count, *((row['id'], int(row['started']), row['peer']) if row else ('', 0, '')))))
+            elif args[0] == 'seen': store.mark_seen()
+            elif args[0] == 'delete':                # finished calls, in one commit: exit 1 if one is not there
+                ids = args[1:]                        # (or still in progress); the others go all the same
+                if not ids or store.delete_ids(ids) != len(set(ids)): raise ValueError('Call not deleted')
+            elif args[0] == 'delete-all':            # every finished call, or the missed ones ("delete-all missed")
+                if args[1:] not in ([], ['missed']): raise ValueError('Invalid call history action')
+                store.delete(missed=args[1:] == ['missed'])
+            elif args[0].endswith('-ui'):
+                for row in store.list(missed=args[0]=='missed-ui',offset=int(args[1]) if len(args)>1 else 0):
+                    date = timestamp(row['started'], date_for_older=True)     # as Messages lists, stock call log
+                    duration = max(0,int((row['ended'] or time.time())-row['connected'])) if row['connected'] else 0
+                    print('\t'.join(escaped(x) for x in (row['id'],row['direction'],row['status'],date,row['peer'],duration)))
+        finally: store.close()
+
+if __name__ == '__main__':
+    try: main()
+    except CommitUncertain as error:             # done, but not confirmed on flash: never "failed"
+        print(str(error),file=sys.stderr);sys.exit(3)
+    except (OSError,ValueError,sqlite3.Error) as error:
+        print(str(error),file=sys.stderr);sys.exit(1)

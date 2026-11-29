@@ -1,0 +1,463 @@
+#!/usr/bin/python3 -IB
+"""Saved Wi-Fi networks: the one place that reads and writes the wpa_supplicant store. One-shot, no daemon.
+
+    flip-wifi-config candidate SSID      password: ONE line on stdin (never an argument or the environment)
+                                         writes <store>.candidate: the saved file with this network first
+                                         (network id 0) and preferred; the store itself is not touched
+    flip-wifi-config select SSID         the same for a network that is already saved: no password is read and
+                                         its key is not changed; it only moves first and becomes preferred
+    flip-wifi-config publish             candidate -> store (the old store is kept as <store>.previous; the
+                                         candidate path stays as a second name of the new store, because the
+                                         running supplicant was started on it)
+    flip-wifi-config discard             remove the candidate
+    flip-wifi-config forget SSID         remove one saved network; <store>.previous and the candidate path are
+                                         removed too, so its key is no longer on disk
+    flip-wifi-config list                saved networks, most preferred first: "<hex ssid>\t<open|secured>\t<name>"
+    flip-wifi-config scan                `iw dev wlan0 scan` output on stdin -> one line per network in range,
+                                         strongest first: "<dBm>\t<hex ssid>\t<security>\t<saved|new>\t
+                                         <connected|->\t<name>". <security> is open, wep, psk (WPA/WPA2
+                                         pass-phrase), psk-sae (WPA2/WPA3), sae (WPA3 only), eap (802.1X),
+                                         owe (Enhanced Open), or secured when the kind cannot be told. iw prints a name's non-ASCII bytes, backslashes
+                                         and edge spaces as \\xNN; they are decoded here, so the hex field is
+                                         the network's real name (a Hebrew or accented name included).
+
+SSID arguments may be given as the name itself or exactly as `--hex <hex ssid>` (from list/scan).
+
+Store: FLIP_WIFI_CONF or /etc/wpa_supplicant/wpa_supplicant-wlan0.conf, mode 0600 from creation.
+
+Nothing saved is ever lost by a rewrite. Global lines and every other network block are copied byte for byte,
+whatever they contain. The block of the network being connected keeps its other settings and gets a new key and
+priority; if that block uses settings this tool cannot edit safely (802.1X, WEP, SAE...), or if any part of the
+file is not understood (text outside blocks, a block without a readable name, an unreadable or oversized file),
+the change is refused and the store is left exactly as it was.
+
+A new network's name is written as hex and its pass-phrase as the derived 256-bit key, so neither can break the
+file's syntax and the pass-phrase itself is never stored.
+
+Exit: 0 done; 1 failed, store unchanged; 2 refused (bad input or a store this tool will not rewrite), store
+unchanged; 3 the store WAS replaced but the final directory sync failed, so it is in effect now and may not
+survive a power cut (the earlier store is in <store>.previous). Nothing secret is ever printed.
+"""
+import fcntl
+import hashlib
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+STORE = Path(os.environ.get("FLIP_WIFI_CONF", "/etc/wpa_supplicant/wpa_supplicant-wlan0.conf"))
+CANDIDATE = STORE.with_name(STORE.name + ".candidate")
+PREVIOUS = STORE.with_name(STORE.name + ".previous")
+LOCK = Path(os.environ.get("FLIP_WIFI_LOCK", "/run/lock/flip-wifi-config.lock"))
+HEADER = "ctrl_interface=DIR=/run/wpa_supplicant GROUP=netdev\nupdate_config=0\n"
+MAX_NETWORKS, MAX_BYTES = 64, 256 * 1024
+# Settings of a pass-phrase or open network that may stay in a block whose key is being replaced.
+EDITABLE = {"ssid", "psk", "key_mgmt", "priority", "scan_ssid", "bssid", "disabled", "id_str", "proto", "pairwise", "group",
+            "mode", "frequency", "bgscan", "ieee80211w", "mac_addr"}
+FAULT = os.environ.get("FLIP_WIFI_TEST_FAULT", "")      # tests only: "before-rename" or "after-rename"
+
+
+class Changed(Exception):
+    """The store was replaced but could not be confirmed durable: exit 3."""
+
+
+class Refused(Exception):
+    """Bad input: exit 2 with this reason."""
+
+
+def ssid_argument(arguments):
+    """[name] or ["--hex", hex] -> the network's name as bytes."""
+    if len(arguments) == 2 and arguments[0] == "--hex":
+        if not re.fullmatch(r"(?:[0-9A-Fa-f]{2}){1,32}", arguments[1]):
+            raise Refused("network name must be 1 to 32 bytes")
+        return bytes.fromhex(arguments[1])
+    if len(arguments) != 1:
+        raise Refused(USAGE)
+    return ssid_bytes(arguments[0])
+
+
+def printable(ssid):
+    return "".join(c if c.isprintable() else "\ufffd" for c in ssid.decode("utf-8", "replace"))
+
+
+def security(network):
+    """The kind of a scanned network, from what its RSN and WPA elements list as authentication suites (as iw prints
+    them: "PSK", "SAE", "FT/PSK", "IEEE 802.1X", "OWE", ...). Privacy with neither element is WEP."""
+    if not network["protected"]:
+        return "wep" if network["privacy"] else "open"
+    suites = network["suites"]
+    if "802.1X" in suites or "SUITE-B" in suites.upper():
+        return "eap"
+    psk, sae = bool(re.search(r"\bPSK\b", suites)), bool(re.search(r"\bSAE\b", suites))
+    if psk or sae:
+        return "psk-sae" if psk and sae else "psk" if psk else "sae"
+    return "owe" if re.search(r"\bOWE\b", suites) else "secured"
+
+
+def scan(text, saved):
+    """iw scan text -> rows, strongest first, one per name."""
+    found, current, element = {}, None, False
+
+    def close():
+        if current and current.get("ssid"):
+            best = found.get(current["ssid"])
+            if best is None or current["signal"] > best["signal"] or (current["connected"] and not best["connected"]):
+                found[current["ssid"]] = dict(current, connected=current["connected"] or bool(best and best["connected"]))
+            elif current["connected"]:
+                best["connected"] = True
+    for line in text.splitlines():
+        if line.startswith("BSS ") and not line.startswith("BSS Load"):
+            close()
+            current = dict(ssid=b"", signal=-200, protected=False, privacy=False, suites="", connected="-- associated" in line)
+            element = False
+            continue
+        if current is None:
+            continue
+        stripped = line.strip()
+        if not line.startswith("\t\t"):                                # a new element of this network begins
+            element = stripped.startswith(("RSN:", "WPA:"))
+        if element and "Authentication suites:" in stripped:
+            current["suites"] += " " + stripped.partition("Authentication suites:")[2]
+        if stripped.startswith("signal:"):
+            try:
+                current["signal"] = int(float(stripped.split()[1]))
+            except (IndexError, ValueError):
+                pass
+        elif line.startswith("\tSSID: "):
+            raw = line[len("\tSSID: "):].encode("utf-8", "surrogateescape")
+            name = re.sub(rb"\\x([0-9a-fA-F]{2})", lambda m: bytes([int(m.group(1), 16)]), raw)
+            current["ssid"] = name if 1 <= len(name) <= 32 and b"\0" not in name else b""
+        elif stripped.startswith(("RSN:", "WPA:")):
+            current["protected"] = True
+        elif stripped.startswith("capability:") and " Privacy" in stripped:
+            current["privacy"] = True
+    close()
+    rows = sorted(found.values(), key=lambda n: (-n["signal"], n["ssid"]))[:MAX_NETWORKS]
+    return ["%d\t%s\t%s\t%s\t%s\t%s" % (n["signal"], n["ssid"].hex(), security(n),
+                                         "saved" if n["ssid"] in saved else "new", "connected" if n["connected"] else "-",
+                                         printable(n["ssid"])) for n in rows]
+
+
+def ssid_bytes(text):
+    raw = os.fsencode(text)
+    if not 1 <= len(raw) <= 32 or b"\0" in raw:
+        raise Refused("network name must be 1 to 32 bytes")
+    return raw
+
+
+def read_password():
+    """Exactly one line on stdin. b"" = open network."""
+    data = sys.stdin.buffer.read(4096)
+    if b"\0" in data or len(data) >= 4096:
+        raise Refused("password is not valid")
+    if data.endswith(b"\n"):
+        data = data[:-1]
+    if data.endswith(b"\r"):
+        data = data[:-1]
+    if b"\n" in data or b"\r" in data:
+        raise Refused("password must be a single line")
+    return data
+
+
+def derive_key(ssid, password):
+    """wpa_passphrase's rule: 64 hex digits are the key itself; otherwise 8-63 printable ASCII characters,
+    PBKDF2-HMAC-SHA1(pass-phrase, ssid, 4096 rounds, 32 bytes). None = open network."""
+    if not password:
+        return None
+    if len(password) == 64 and re.fullmatch(rb"[0-9A-Fa-f]{64}", password):
+        return password.decode().lower()
+    if not 8 <= len(password) <= 63 or any(c < 32 or c > 126 for c in password):
+        raise Refused("password must be 8 to 63 characters")
+    return hashlib.pbkdf2_hmac("sha1", password, ssid, 4096, 32).hex()
+
+
+def unquote(value):
+    """A wpa_supplicant ssid value -> bytes, or None when it is a form this tool does not decode."""
+    if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+        return os.fsencode(value[1:-1])
+    if re.fullmatch(r"(?:[0-9A-Fa-f]{2})+", value):
+        return bytes.fromhex(value)
+    return None
+
+
+class Block:
+    """One network block, kept as the exact text it had in the file."""
+
+    def __init__(self, body):
+        self.body, self.trailer, self.fields = body, "", {}      # trailer: blank lines/comments that followed it
+        for line in body.splitlines()[1:-1]:
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            name, separator, value = stripped.partition("=")
+            if not separator or not re.fullmatch(r"[A-Za-z0-9_]+", name):
+                raise Refused("saved networks file is not understood; nothing was changed")
+            self.fields[name] = value
+        self.ssid = unquote(self.fields.get("ssid", ""))
+        if self.ssid is None or not 1 <= len(self.ssid) <= 32:
+            raise Refused("a saved network has a name this phone cannot read; nothing was changed")
+        try:
+            self.priority = int(self.fields.get("priority", "0"))
+        except ValueError:
+            raise Refused("saved networks file is not understood; nothing was changed")
+
+    @property
+    def text(self):
+        return self.body + self.trailer
+
+    @property
+    def open(self):
+        return self.fields.get("key_mgmt") == "NONE"
+
+    def rekeyed(self, key, priority):
+        """This block with a new key and priority; every other line as it was. Refused if it is not a plain
+        pass-phrase or open network: rewriting such a block could break it."""
+        if set(self.fields) - EDITABLE or self.fields.get("key_mgmt", "WPA-PSK") not in ("WPA-PSK", "NONE"):
+            raise Refused("this saved network uses settings this phone cannot change; forget it first")
+        lines = [line for line in self.body.splitlines()[1:-1]
+                 if line.strip().partition("=")[0] not in ("psk", "key_mgmt", "priority")]
+        block = Block("network={\n" + "".join(l + "\n" for l in lines) + new_lines(key, priority) + "}\n")
+        block.trailer = self.trailer
+        return block
+
+
+def new_lines(key, priority):
+    return ("\tpsk=%s\n" % key if key else "\tkey_mgmt=NONE\n") + "\tpriority=%d\n" % priority
+
+
+def load(path):
+    """-> (global text, [Block...] in file order). A missing file is an empty store; anything else that cannot
+    be read or fully understood is an error, never an empty store."""
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read(MAX_BYTES + 1)
+    except FileNotFoundError:
+        return HEADER, []
+    if len(raw) > MAX_BYTES:
+        raise Refused("saved networks file is too large; nothing was changed")
+    text = raw.decode("utf-8", "surrogateescape")
+    if not text.strip():
+        return HEADER, []                                    # an empty file is an empty store
+    if not text.endswith("\n"):
+        raise Refused("saved networks file is incomplete; nothing was changed")
+    preamble, blocks, current = [], [], None
+    for line in text.splitlines(keepends=True):
+        if current is not None:
+            current.append(line)
+            if line.rstrip("\n") == "}":
+                blocks.append(Block("".join(current))); current = None
+            elif line.rstrip("\n") == "network={":           # a block that never closed
+                raise Refused("saved networks file is not understood; nothing was changed")
+        elif line.rstrip("\n") == "network={":
+            current = [line]
+        elif blocks:                                         # text between or after blocks: not ours to move
+            if line.strip() and not line.lstrip().startswith("#"):
+                raise Refused("saved networks file is not understood; nothing was changed")
+            blocks[-1].trailer += line                       # blank line or comment stays with the block above
+        elif "{" in line or "}" in line:
+            raise Refused("saved networks file is not understood; nothing was changed")
+        else:
+            preamble.append(line)
+    if current is not None:
+        raise Refused("saved networks file is incomplete; nothing was changed")
+    if len(blocks) > MAX_NETWORKS:
+        raise Refused("too many saved networks; nothing was changed")
+    return "".join(preamble), blocks
+
+
+def render(preamble, blocks):
+    return preamble + "".join(block.text for block in blocks)
+
+
+def with_saved_network(ssid):
+    """The store's text with this already-saved network first and preferred; nothing else about it changes."""
+    preamble, blocks = load(STORE)
+    same = [b for b in blocks if b.ssid == ssid]
+    if not same:
+        raise Refused("no such saved network")
+    chosen = same[0]
+    lines = [line for line in chosen.body.splitlines()[1:-1] if line.strip().partition("=")[0] != "priority"]
+    priority = max(b.priority for b in blocks) + 1
+    first = Block("network={\n" + "".join(l + "\n" for l in lines) + "\tpriority=%d\n}\n" % priority)
+    first.trailer = chosen.trailer
+    return render(preamble, [first] + [b for b in blocks if b is not chosen])
+
+
+def with_network(ssid, key):
+    """The store's text with this network first and preferred."""
+    preamble, blocks = load(STORE)
+    others = [b for b in blocks if b.ssid != ssid]
+    same = [b for b in blocks if b.ssid == ssid]
+    priority = max([b.priority for b in blocks] + [0]) + 1
+    if same:
+        first = same[0].rekeyed(key, priority)               # duplicates of the same name collapse into this one
+    else:
+        if len(blocks) >= MAX_NETWORKS:
+            raise Refused("too many saved networks; forget one first")
+        first = Block("network={\n\tssid=%s\n" % ssid.hex() + new_lines(key, priority) + "}\n")
+    return render(preamble, [first] + others)
+
+
+def write_private(path, text):
+    """New file, never readable by others at any moment, on disk before it is used."""
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
+    try:
+        view = memoryview(text.encode("utf-8", "surrogateescape"))
+        while view:
+            view = view[os.write(fd, view):]
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def install(source):
+    """source -> store. Before the rename nothing has changed (OSError, exit 1). After it the new store is in
+    effect whatever happens next; a failed directory sync is reported as Changed (exit 3), never as "unchanged".
+    The store being replaced stays reachable as <store>.previous."""
+    try:
+        try:
+            os.unlink(PREVIOUS)
+        except FileNotFoundError:
+            pass
+        try:
+            os.link(STORE, PREVIOUS)
+        except FileNotFoundError:
+            pass
+        if FAULT == "before-rename":
+            raise OSError(5, "injected before rename")
+        os.replace(source, STORE)
+    except OSError:
+        try:
+            os.unlink(source)
+        except OSError:
+            pass
+        raise
+    try:
+        if FAULT == "after-rename":
+            raise OSError(5, "injected after rename")
+        sync_directory(STORE.parent)
+    except OSError as error:
+        raise Changed(error.strerror)
+
+
+USAGE = "usage: flip-wifi-config candidate SSID | select SSID | publish | discard | forget SSID | list | scan   (SSID: name, or --hex HEX)"
+
+
+def main(argv):
+    if len(argv) < 2:
+        raise Refused(USAGE)
+    command = argv[1]
+    STORE.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    LOCK.parent.mkdir(parents=True, exist_ok=True)
+    with open(LOCK, "a") as lock:
+        deadline = time.monotonic() + float(os.environ.get("FLIP_WIFI_LOCK_WAIT", "10"))
+        while True:                                        # bounded: a stuck holder must not hang the caller
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise OSError(0, "saved networks are busy")
+                time.sleep(0.05)
+        if command == "scan" and len(argv) == 2:
+            data = sys.stdin.buffer.read(MAX_BYTES * 4 + 1)
+            if len(data) > MAX_BYTES * 4:
+                raise Refused("scan output is too large")
+            try:
+                saved = {block.ssid for block in load(STORE)[1]}
+            except Refused:
+                saved = set()                              # a store we will not rewrite must not hide the scan
+            for row in scan(data.decode("utf-8", "surrogateescape"), saved):
+                print(row)
+        elif command == "candidate" and len(argv) in (3, 4):
+            ssid = ssid_argument(argv[2:])
+            key = derive_key(ssid, read_password())
+            write_private(CANDIDATE, with_network(ssid, key))
+            sync_directory(STORE.parent)
+            print(CANDIDATE)
+        elif command == "select" and len(argv) in (3, 4):
+            write_private(CANDIDATE, with_saved_network(ssid_argument(argv[2:])))
+            sync_directory(STORE.parent)
+            print(CANDIDATE)
+        elif command == "publish" and len(argv) == 2:
+            fd = os.open(CANDIDATE, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            def keep_supplicant_path():
+                # The supplicant now running was started on the candidate path. Once the store HAS been
+                # replaced, that path is put back as another name of the same file, so the supplicant can
+                # still re-read its configuration. (A later change restarts it on the store's own path.)
+                try:
+                    os.link(STORE, CANDIDATE)
+                except OSError:
+                    pass
+            try:
+                install(CANDIDATE)
+            except Changed:
+                keep_supplicant_path()
+                raise
+            keep_supplicant_path()
+        elif command == "discard" and len(argv) == 2:
+            try:
+                os.unlink(CANDIDATE)
+            except FileNotFoundError:
+                pass
+        elif command == "forget" and len(argv) in (3, 4):
+            ssid = ssid_argument(argv[2:])
+            preamble, blocks = load(STORE)
+            kept = [b for b in blocks if b.ssid != ssid]
+            if len(kept) == len(blocks):
+                raise Refused("no such saved network")
+            temporary = STORE.with_name(STORE.name + ".new")
+            write_private(temporary, render(preamble, kept))
+
+            def drop_old_copies():
+                # Forgetting means the key leaves the disk: the kept earlier list and the last supplicant
+                # path both still hold it. (The caller restarts the supplicant on the store's own path.)
+                for old in (PREVIOUS, CANDIDATE):
+                    try:
+                        os.unlink(old)
+                    except OSError:
+                        pass
+            try:
+                install(temporary)
+            except Changed:
+                drop_old_copies()
+                raise
+            drop_old_copies()
+        elif command == "list" and len(argv) == 2:
+            _, blocks = load(STORE)
+            for block in sorted(blocks, key=lambda b: -b.priority):      # stable: file order within a priority
+                print("%s\t%s\t%s" % (block.ssid.hex(), "open" if block.open else "secured", printable(block.ssid)))
+        else:
+            raise Refused(USAGE)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv))
+    except Refused as reason:
+        print("flip-wifi-config: %s" % reason, file=sys.stderr)
+        sys.exit(2)
+    except Changed as reason:
+        print("flip-wifi-config: saved, but not confirmed on disk (%s); earlier list kept as %s" % (reason, PREVIOUS.name), file=sys.stderr)
+        sys.exit(3)
+    except OSError as error:
+        print("flip-wifi-config: storage failed (%s); nothing was changed" % error.strerror, file=sys.stderr)
+        sys.exit(1)

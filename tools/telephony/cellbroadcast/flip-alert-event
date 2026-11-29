@@ -1,0 +1,15 @@
+#!/usr/bin/python3 -B
+"""Run by flip-rild after it stored an alert page. Prints one line per new alert: "<category>\t<text>"."""
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+for directory in (HERE.parent / "lib/flip/cellbroadcast", HERE):
+    if (directory / "alerts.py").exists():
+        sys.path.insert(0, str(directory))
+        break
+import alerts
+
+if __name__ == "__main__":
+    for alert in alerts.process(*sys.argv[1:2]):
+        print(alert["category"], alert["text"].replace("\n", " "), sep="\t")

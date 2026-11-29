@@ -1,0 +1,221 @@
+#!/bin/sh
+# flip-ims: IMS (VoLTE / SMS over IMS) exactly like the stock Android firmware.
+#
+# Stock chain (vendor/etc/init/init.volte_*.rc, libmtk-ril.so):
+#   volte_md_status  reads /dev/ccci_mdx_sta, sets vendor.volte_md_status
+#   on vendor.volte_md_status=ready      restart volte_imsm_93, volte_stack,
+#                                        volte_ua, volte_imcb
+#   on ...=reset|stop|flightmode|exception  stop them, rm /dev/radio/ptty*ims
+#   init sockets: volte_imcb: volte_imsa1, volte_imsa2, volte_ut
+#                 volte_stack: volte_stack     volte_ua: volte_ua
+#   volte_imsm_93 bridges the modem's IMS manager (/dev/ccci_imsm) to the AP
+#   SIP stack; registration is modem-driven, no Java/RIL needed.
+#   RIL (RmcImsControlRequestHandler) AT sequence:
+#     constructor   AT+ECFGSET="mtk_ct_volte_support","0"
+#                   AT+CIREG=2  AT+CIREP=1  AT+ECFGSET="report_eimsreginfo_urc","1"
+#                   AT+EIMSESS=1
+#     ImsService    AT+EIMSCFG=<volte>,<vilte>,<vowifi>,<viwifi>,<sms>,<eims>
+#                   AT+EIMSVOLTE=1   AT+EIMS=1
+#   EIMSPDN notifications start once the native daemons are ready. flip-modemd
+#   serializes the stock default bearer confirmation, while IMSM manages IP/SIP.
+#
+#   flip-ims start     daemons + supervisor (volte_md_status driven)
+#   flip-ims enable    AT sequence (needs the frontend; done by start on ready)
+#   flip-ims stop | status
+set -u
+VBIN=${FLIP_IMS_VBIN:-/vendor/bin}
+RUN=${FLIP_IMS_RUN-android-run --logged}
+# each daemon with stock's identity (user, groups, capabilities): usr/share/flip/stock-identities
+AS=${FLIP_IMS_AS-/usr/local/bin/android-as}
+SOCKRUN=${FLIP_IMS_SOCKRUN:-/usr/local/sbin/android-init-socket}
+SOCKDIR=${FLIP_IMS_SOCKDIR:-/dev/socket}
+RADIODIR=${FLIP_IMS_RADIODIR:-/dev/radio}
+PROPS=${FLIP_ANDROID_PROPS:-/run/android-props}
+STATE=${FLIP_IMS_STATE:-/run/flip-ims}
+BOUNDED_LOG=${FLIP_BOUNDED_LOG:-${0%/*}/../lib/flip/bounded-log.sh}
+[ -r "$BOUNDED_LOG" ] || BOUNDED_LOG=/usr/local/lib/flip/bounded-log.sh
+. "$BOUNDED_LOG"
+RUN_FILE=${FLIP_RUN_FILE:-${0%/*}/../lib/flip/flip-run.sh}
+[ -r "$RUN_FILE" ] || RUN_FILE=/usr/local/lib/flip/flip-run.sh
+. "$RUN_FILE"
+FLIP_AT=${FLIP_AT:-flip-modem at}
+# (re-attach below uses the stock radio power command, AT+EFUN)
+# Fallback when volte_md_status never reports (e.g. /dev/ccci_mdx_sta missing)
+READY_FALLBACK=${FLIP_IMS_READY_FALLBACK:-60}
+REATTACH=${FLIP_IMS_REATTACH:-1}
+# stock RmcRadioRequestHandler powers the radio with AT+EFUN=<sim mode bitmask>, never CFUN=1
+SIMMODE=${FLIP_SIM_MODE:-1}
+MODEM_SOCK=${FLIP_MODEM_SOCK:-/run/flip-modem.sock}
+CELLULAR_IPV6=${FLIP_CELLULAR_IPV6:-/usr/local/sbin/flip-cellular-ipv6}
+
+log() { echo "$(date '+%F %T') flip-ims: $*" >&2; }
+at() { $FLIP_AT "$1" 2>/dev/null | tr -d '\r'; }
+ok() { at "$1" | grep -q '^OK$'; }
+md_status() { sed -n 's/^vendor.volte_md_status=//p' "$PROPS" 2>/dev/null | tail -1; }
+alive() { [ -f "$STATE/$1.pid" ] && kill -0 "$(cat "$STATE/$1.pid")" 2>/dev/null; }
+
+spawn() {   # spawn NAME [socket specs...]
+	n=$1; shift
+	alive "$n" && return 0
+	as=""; [ -z "$AS" ] || as="$AS $VBIN/$n"
+	if [ $# -gt 0 ]; then
+		"$SOCKRUN" -d "$SOCKDIR" "$@" -- $as $RUN "$VBIN/$n" &
+	else
+		$as $RUN "$VBIN/$n" &
+	fi
+	echo $! > "$STATE/$n.pid"
+	log "started $n (pid $!)"
+}
+
+kill_one() {
+	if alive "$1"; then kill "$(cat "$STATE/$1.pid")" 2>/dev/null; log "stopped $1"; fi
+	rm -f "$STATE/$1.pid"
+}
+
+stop_stack() {
+	rm -f "$STATE/configured" "$STATE/disabled"
+	for n in volte_imcb volte_ua volte_stack volte_imsm_93; do kill_one "$n"; done
+	rm -f "$RADIODIR/pttyims" "$RADIODIR/ptty2ims" "$RADIODIR/ptty3ims" "$RADIODIR/ptty4ims"
+}
+
+start_stack() {   # init.volte_imsm_93.rc "on ...=ready": restart all four
+	stop_stack
+	# Before the IMS link comes up: its router advertisements route only the IMS sockets bound to it (set at boot;
+	# asserted again after every modem start). Never holds IMS back.
+	"$CELLULAR_IPV6" || log "cellular IPv6 policy incomplete"
+	# Stock init creates /dev/radio for system:radio. imcb drops to UID1000
+	# itself, so a root-owned0755 directory silently prevents all IMS PTYs.
+	chown 1000:1001 "$RADIODIR"
+	chmod 0775 "$RADIODIR"
+	spawn volte_imsm_93
+	spawn volte_stack volte_stack:stream:660:1000:1000
+	spawn volte_ua volte_ua:stream:660:1000:1000
+	spawn volte_imcb volte_imsa1:stream:660:1000:1001 volte_imsa2:stream:660:1000:1001 volte_ut:stream:660:1000:1001
+}
+
+prop_flag() {
+	key=$1; default=$2
+	value=$(sed -n "s/^$key=//p" "$PROPS" 2>/dev/null | tail -1)
+	[ -n "$value" ] || value=$(sed -n "s/^$key=//p" /etc/android-props.defaults 2>/dev/null | tail -1)
+	[ -n "$value" ] || value=$default
+	case "$value" in true) printf 1;; false|''|*[!0-9]*) printf 0;; *) printf '%d' "$((value & 1))";; esac
+}
+ims_enable() {
+	if [ -n "${FLIP_IMS_AUTOCFG:-}" ]; then
+		IMSCFG=$FLIP_IMS_AUTOCFG
+		volte=${IMSCFG%%,*}; ims=${IMSCFG##*,}
+	else
+		volte=$(prop_flag persist.vendor.mtk.volte.enable 1)
+		vilte=$(prop_flag persist.vendor.mtk.vilte.enable 0)
+		wfc=$(prop_flag persist.vendor.mtk.wfc.enable 0)
+		viwifi=$(prop_flag persist.vendor.mtk.viwifi.enable 0)
+		ims=$(prop_flag persist.vendor.ims_support 1)
+		[ -e /etc/flip/enable-vilte ] || vilte=0
+		[ -e /etc/flip/enable-wfc ] || wfc=0
+		[ -e /etc/flip/enable-viwifi ] || viwifi=0
+		IMSCFG="$volte,$vilte,$wfc,$viwifi,$ims,$ims"
+	fi
+	fails=0
+	for c in 'AT+EIMSPDN="onoff",1' 'AT+ECFGSET="mtk_ct_volte_support","1"' 'AT+CIREG=2' 'AT+CIREP=1' \
+	         'AT+ECFGSET="report_eimsreginfo_urc","1"' 'AT+EIMSESS=1' \
+	         "AT+EIMSCFG=$IMSCFG" "AT+EIMSVOLTE=$volte" "AT+EIMS=$ims"; do
+		if ok "$c"; then log "$c OK"; else log "$c FAILED"; fails=$((fails + 1)); fi
+	done
+	# A voice-centric UE that tried to attach before IMS was on may have given
+	# up on E-UTRA (3GPP 24.301 4.3.1); one clean re-attach after enabling.
+	if [ "$REATTACH" = 1 ] && at 'AT+CEREG?' | grep -qE '^\+CEREG: [0-9],(0|2|3|4)(,|$)'; then
+		log "not registered after IMS enable: one re-attach (EFUN 0 -> $SIMMODE, as the stock RIL powers the radio)"
+		ok 'AT+EFUN=0'; sleep 2; ok "AT+EFUN=$SIMMODE"
+	fi
+	if [ "$fails" -eq 0 ]; then
+		mkdir -p "$STATE"
+		printf '%s\n' "$IMSCFG" > "$STATE/ims-config"
+		touch "$STATE/configured"
+		return 0
+	fi
+	rm -f "$STATE/configured" "$STATE/disabled"
+	return 1
+}
+
+wait_ready() {
+	left=30
+	while [ "$left" -gt 0 ]; do
+		if [ -f "$STATE/configured" ] && [ -f "$STATE/disabled" ]; then return 0; fi
+		if [ -f "$STATE/configured" ] && alive volte_imsm_93 && alive volte_stack && alive volte_ua && alive volte_imcb; then
+			return 0
+		fi
+		sleep 1
+		left=$((left - 1))
+	done
+	log "IMS stack did not finish configuration"
+	return 1
+}
+
+# One-shot state transition, launched by the native child/inotify owner.
+react() {
+	! run_marker /run/flip-radio-shutdown || return 0          # root's marker only
+	if [ "${FLIP_IMS_AUTOCFG##*,}" = 0 ]; then
+		if [ ! -f "$STATE/disabled" ]; then stop_stack; kill_one volte_md_status; fi
+		printf '%s\n' "$FLIP_IMS_AUTOCFG" > "$STATE/ims-config"
+		touch "$STATE/disabled" "$STATE/configured"
+		return 0
+	fi
+	if [ -f "$STATE/disabled" ]; then rm -f "$STATE/disabled" "$STATE/configured"; fi
+	if ! alive volte_md_status; then
+		as=""; [ -z "$AS" ] || as="$AS $VBIN/volte_md_status"
+		$as $RUN "$VBIN/volte_md_status" &
+		echo $! > "$STATE/volte_md_status.pid"
+	fi
+	s=$(md_status); last=$(cat "$STATE/last-status" 2>/dev/null || true)
+	if [ "$s" != "$last" ]; then
+		log "vendor.volte_md_status: ${last:-none} -> ${s:-none}"
+		case "$s" in
+		ready)
+			# A handover may find a healthy existing stack. Never restart it
+			# merely because the supervisor implementation was replaced.
+			if ! [ -f "$STATE/configured" ] || ! alive volte_imsm_93 || ! alive volte_stack || ! alive volte_ua || ! alive volte_imcb; then start_stack; fi ;;
+		reset|stop|flightmode|exception) stop_stack ;;
+		esac
+		printf '%s' "$s" > "$STATE/last-status"
+	fi
+	if [ "$s" = ready ] && ! alive volte_imsm_93; then start_stack; fi
+	if [ "$s" = ready ] && [ -f "$STATE/configured" ]; then
+		for n in volte_imsm_93 volte_stack volte_ua volte_imcb; do
+			alive "$n" || { log "$n exited; restarting IMS siblings"; echo "$n" >> "$STATE/exits"; start_stack; break; }   # counted for the regression check
+		done
+	fi
+	if [ -z "$s" ] && [ "${FLIP_IMS_FALLBACK_EXPIRED:-0}" = 1 ] && ! alive volte_imsm_93; then
+		[ -S "$MODEM_SOCK" ] || return 1
+		start_stack
+	fi
+	if [ -n "${FLIP_IMS_AUTOCFG:-}" ] && [ "$(cat "$STATE/ims-config" 2>/dev/null)" != "$FLIP_IMS_AUTOCFG" ]; then rm -f "$STATE/configured" "$STATE/disabled"; fi
+	if ! [ -f "$STATE/configured" ] && alive volte_imsm_93; then
+		ok AT || return 1
+		sleep 2 # bounded startup handshake, not idle polling
+		ims_enable || return 1
+	fi
+}
+
+case "${1:-status}" in
+start)
+	mkdir -p "$STATE" "$SOCKDIR" "$RADIODIR"
+	alive supervisor && { echo "already running"; exit 0; }
+	# The supervisor stays: it and every daemon it starts write to the bounded collector (bounded-log.sh).
+	logged "$0" _supervise &
+	echo $! > "$STATE/supervisor.pid"
+	;;
+_supervise) exec /usr/local/sbin/flip-ims-watch "$PROPS" "$STATE" "$0" ;;
+_react) react ;;
+enable) ims_enable ;;
+wait-ready) wait_ready ;;
+stop)
+	kill_one supervisor; stop_stack; kill_one volte_md_status ;;
+status)
+	echo "vendor.volte_md_status: $(md_status)"
+	for n in supervisor volte_md_status volte_imsm_93 volte_stack volte_ua volte_imcb; do
+		if alive "$n"; then echo "$n: running ($(cat "$STATE/$n.pid"))"; else echo "$n: stopped"; fi
+	done
+	for c in 'AT+CIREG?' 'AT+CIREP?' 'AT+CEREG?' 'AT+CEVDP?'; do at "$c" | grep '^+'; done
+	;;
+*) sed -n '2,30p' "$0"; exit 2 ;;
+esac

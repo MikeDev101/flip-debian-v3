@@ -1,0 +1,44 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          flip-tee
+# Required-Start:    flip-hw flip-android flip-nvram
+# Required-Stop:     flip-android
+# Default-Start:     2 3 5
+# Default-Stop:      0 1 6
+# Short-Description: Stock Trustonic TEE registry daemon (mcDriverDaemon)
+### END INIT INFO
+# Stock vendor trustonic.rc and tee.rc, as Android runs them: the daemon answers the kernel's TEE driver for
+# secure drivers and trusted applications (the RPMB session the kernel opens at boot among them) and keeps the
+# TEE's registry on the persist partition. The native service owner (android-shim) supervises it: it is restarted
+# when it dies, as stock init does. Without it the kernel thread rpmb_open polls for it every 10 ms.
+set -eu
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+PERSIST=/mnt/vendor/persist
+case "${1:-}" in
+start)
+	for f in /vendor/bin/mcDriverDaemon /vendor/app/mcRegistry /dev/mobicore /dev/mobicore-user; do
+		[ -e "$f" ] || { echo "Missing stock TEE component: $f" >&2; exit 1; }
+	done
+	# Mounted by flip-nvram (Required-Start); the registry must never land on the root filesystem instead.
+	mountpoint -q "$PERSIST" || { echo "$PERSIST is not mounted" >&2; exit 1; }
+	install -d -m 0771 -o 1000 -g 1000 "$PERSIST/mcRegistry" "$PERSIST/backup"
+	install -d -m 0775 -o 1000 -g 1000 /data/vendor/mcRegistry
+	ln -sfn "$PERSIST/backup/00000000.authtokcont" /data/vendor/mcRegistry/00000000.authtokcont
+	android-shim --service start mobicore
+	;;
+_run)
+	# Run by android-shim: stock identity (system) and command line; stdio already goes to the vendor log.
+	export MC_AUTH_TOKEN_PATH="$PERSIST/backup"
+	R=/vendor/app/mcRegistry
+	exec setpriv --reuid=1000 --regid=1000 --clear-groups /usr/local/bin/android-run /vendor/bin/mcDriverDaemon \
+		--P1 "$PERSIST/mcRegistry" \
+		-r $R/020f0000000000000000000000000000.drbin -r $R/05120000000000000000000000000000.drbin \
+		-r $R/020b0000000000000000000000000000.drbin -r $R/05070000000000000000000000000000.drbin \
+		-r $R/030b0000000000000000000000000000.drbin -r $R/030c0000000000000000000000000000.drbin \
+		-r $R/40188311faf343488db888ad39496f9a.drbin -r $R/05160000000000000000000000000000.drbin
+	;;
+stop) android-shim --service stop mobicore ;;
+restart) "$0" stop; "$0" start ;;
+status) pgrep -x mcDriverDaemon >/dev/null ;;
+*) echo "usage: $0 start|stop|restart|status" >&2; exit 2 ;;
+esac

@@ -1,0 +1,16 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          flip-sim-watch
+# Required-Start:     $local_fs
+# Required-Stop:
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: configure any inserted SIM automatically
+### END INIT INFO
+case "$1" in
+start) start-stop-daemon -S -b -q -x /usr/bin/python3 -p /run/flip-sim-watch.pid -- /usr/local/sbin/flip-sim-watch daemon ;;
+stop)  start-stop-daemon -K -q -p /run/flip-sim-watch.pid; rm -f /run/flip-sim-watch.pid ;;
+restart) "$0" stop; sleep 1; "$0" start ;;
+status) /usr/local/sbin/flip-sim-watch status ;;
+*) echo "usage: $0 start|stop|restart|status"; exit 2 ;;
+esac

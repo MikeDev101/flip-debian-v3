@@ -1,0 +1,39 @@
+#!/bin/sh
+# The person's data is the GUI's user's (flip-ui; docs/platform/privileges.md, step 3 (c2)). Run at every boot by
+# flip-hw (rcS), before any writer: hands the existing stores over once and whatever a root writer left since (only
+# what is not flip-ui's is touched). /var/lib/flip becomes root:flip-ui 3771: the GUI may add its own files, never
+# remove root's (sticky), and new files there take its group (setgid). The radio's (messages/, radio/), deploy,
+# regress and the root daemons' records stay as they are. Never follows a link (chown -h; find does not descend
+# into one). No flip-ui user (an image without it): nothing changes. A fresh image has no /var/lib/flip yet (it runs
+# before flip-firstboot): it is made here, so the first boot of a new install hands over the same as any other (and
+# /etc/flip below is never skipped: a fresh golden root would keep a root-only /etc/flip on its first boot).
+#   FLIP_PERSON_ROOT   host tests: the tree instead of /
+set -u
+D=${FLIP_PERSON_ROOT:-}/var/lib/flip
+uid=$(id -u flip-ui 2>/dev/null) && gid=$(id -g flip-ui 2>/dev/null) || exit 0
+status=0
+[ -e "$D" ] || [ -L "$D" ] || mkdir -m 0755 "$D" || status=1
+if [ -d "$D" ] && [ ! -L "$D" ] && chown root:flip-ui "$D" && chmod 3771 "$D"; then
+for name in calls.sqlite calls.sqlite-journal .calls.lock contacts contact-photos lock media messages.sqlite \
+		messages.sqlite-journal mms mms-operation.lock sms-index.lock music shared-contacts wallpaper; do
+	[ -e "$D/$name" ] && [ ! -L "$D/$name" ] || continue
+	find "$D/$name" \( ! -uid "$uid" -o ! -gid "$gid" \) -exec chown -h "$uid:$gid" {} + || status=1
+done
+else
+	status=1
+fi
+# The person's settings in /etc/flip (the GUI's Settings): theirs, so the GUI replaces them as flip-ui; the group is
+# kept (radio for the three flip-mobiled reads). /etc/flip root:flip-ui 3775: the GUI adds its own settings, never
+# removes or replaces the system's (sticky); root's files there stay root's.
+E=${FLIP_PERSON_ROOT:-}/etc/flip
+if [ -d "$E" ] && [ ! -L "$E" ]; then
+	chown root:flip-ui "$E" && chmod 3775 "$E" || status=1
+	for name in alarms alert_extreme alert_master alert_severe alert_vibration auto_time auto_time_zone brightness \
+			call_sound call_vibration data_roaming flight_mode lock_notifications lock_sensitive menu message_preview \
+			message_tone mobile_data predictive_text ringer_mode screen_timeout shortcuts terminal_text_size theme \
+			time_format volume; do
+		[ -f "$E/$name" ] && [ ! -L "$E/$name" ] || continue
+		[ "$(stat -c %u "$E/$name")" = "$uid" ] || chown -h "$uid" "$E/$name" || status=1
+	done
+fi
+exit $status

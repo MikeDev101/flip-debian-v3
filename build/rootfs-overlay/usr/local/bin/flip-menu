@@ -1,0 +1,83 @@
+#!/bin/bash
+# Keypad-friendly system menu for the TCL flip (whiptail; d-pad + OK, BACK/CALL=Esc).
+W=whiptail
+H=22; WD=38
+
+battery() {
+	local p=/sys/class/power_supply/battery
+	echo "$(cat $p/capacity 2>/dev/null)% $(cat $p/status 2>/dev/null)"
+}
+
+wifi_menu() {
+	$W --infobox "Starting WiFi..." 6 $WD
+	flip-wifi up >/tmp/flip-wifi.log 2>&1 || { $W --msgbox "WiFi failed:\n$(tail -5 /tmp/flip-wifi.log)" $H $WD; return; }
+	$W --infobox "Scanning..." 6 $WD
+	mapfile -t nets < <(iw dev wlan0 scan 2>/dev/null | sed -n 's/^\s*SSID: //p' | grep -v '^$' | sort -u | head -30)
+	[ ${#nets[@]} -gt 0 ] || { $W --msgbox "No networks found" 8 $WD; return; }
+	local items=() n
+	for n in "${nets[@]}"; do items+=("$n" ""); done
+	local ssid psk
+	ssid=$($W --title "WiFi" --menu "Network:" $H $WD 14 "${items[@]}" 3>&1 1>&2 2>&3) || return
+	psk=$($W --title "$ssid" --passwordbox "Password (* = mode, # = space):" 10 $WD 3>&1 1>&2 2>&3) || return
+	$W --infobox "Connecting to $ssid..." 6 $WD
+	if flip-wifi connect "$ssid" "$psk" >/tmp/flip-wifi.log 2>&1; then
+		$W --msgbox "Connected:\n$(ip -4 -br addr show wlan0)" 10 $WD
+	else
+		$W --msgbox "Failed:\n$(tail -6 /tmp/flip-wifi.log)" $H $WD
+	fi
+}
+
+bt_menu() {
+	$W --infobox "Starting Bluetooth..." 6 $WD
+	flip-bt up >/tmp/flip-bt.log 2>&1 || { $W --msgbox "Bluetooth failed:\n$(tail -5 /tmp/flip-bt.log)" $H $WD; return; }
+	$W --infobox "Scanning (10 s)..." 6 $WD
+	bluetoothctl --timeout 10 scan on >/dev/null 2>&1
+	$W --title "Bluetooth" --msgbox "$(bluetoothctl show | sed -n 's/^\s*\(Name\|Powered\|Address\):/\1:/p')\n\nDevices:\n$(bluetoothctl devices | cut -d' ' -f3- | head -12)\n\nPair from Terminal: bluetoothctl" $H $WD
+}
+
+info() {
+	$W --title "System" --msgbox "$(printf 'Battery: %s\nUptime:%s\nRoot: %s\nIP usb0: %s\nIP wlan0: %s\nMem free: %s MB\nDisk /: %s free' \
+		"$(battery)" "$(uptime -p | sed 's/up//')" "$(cat /run/flip-root 2>/dev/null)" \
+		"$(ip -4 -br addr show usb0 2>/dev/null | awk '{print $3}')" \
+		"$(ip -4 -br addr show wlan0 2>/dev/null | awk '{print $3}')" \
+		"$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)" \
+		"$(df -h / | awk 'NR==2{print $4}')")" $H $WD
+}
+
+brightness() {
+	local v
+	v=$($W --title "Brightness" --menu "Level:" 14 $WD 5 40 "dim" 80 "low" 120 "normal" 180 "high" 255 "max" 3>&1 1>&2 2>&3) || return
+	echo "$v" > /sys/class/leds/lcd-backlight/brightness
+}
+
+while true; do
+	c=$($W --title "Flip  $(date +%H:%M)  $(battery)" --menu "" $H $WD 10 \
+		shell "Terminal" \
+		wifi "WiFi" \
+		bt "Bluetooth" \
+		sound "Sound test" \
+		info "System info" \
+		light "Brightness" \
+		reboot "Reboot" \
+		off "Power off" 3>&1 1>&2 2>&3) || exit 0
+	case $c in
+	shell) clear; echo "type 'exit' to return to the menu"; bash -l ;;
+	wifi) wifi_menu ;;
+	bt) bt_menu ;;
+	sound)
+		result=$(flip-audio test 2>&1)
+		case $? in
+		0) ;;
+		2) case "$result" in
+		   "SKIPPED volume muted") $W --msgbox "Volume muted" 8 $WD ;;
+		   "SKIPPED audio busy") $W --msgbox "Audio busy" 8 $WD ;;
+		   esac ;;
+		*) $W --msgbox "Audio unavailable" 8 $WD ;;
+		esac ;;
+
+	info) info ;;
+	light) brightness ;;
+	reboot) $W --yesno "Reboot?" 7 $WD && reboot ;;
+	off) $W --yesno "Power off?" 7 $WD && poweroff ;;
+	esac
+done

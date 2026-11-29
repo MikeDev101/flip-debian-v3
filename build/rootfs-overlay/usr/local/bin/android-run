@@ -1,0 +1,11 @@
+#!/bin/sh
+# Run a stock (bionic) vendor binary on Debian: property reads are answered by
+# libpropshim.so (/run/android-props, /etc/android-props.defaults); logd and
+# property_set go to android-shim (started by flip-wifi/flip-modem).
+export LD_PRELOAD=libpropshim.so
+export LD_LIBRARY_PATH=/system/lib:/vendor/lib
+if [ "${1:-}" = --logged ]; then
+	shift
+	exec /usr/local/sbin/android-shim --log-exec "$@"
+fi
+exec "$@"

@@ -1,0 +1,58 @@
+#!/bin/sh
+# Battery: the kernel's readings are present and within the bounds the battery guard accepts, the files the status
+# bar reads are readable, and the battery guard's own published state is sane. SILENT: reads sysfs and /run only.
+# Fields, accepted values and bounds: build/tools/flip-battery-guard.c (parse_sample, print_status, watch);
+# status-bar files: build/gui/platform.c (plat_battery, plat_battery_status).
+#   FLIP_ROOT   fixture tree for the host tests (empty on the phone)
+set -u
+. "${0%/*}/../checklib.sh"
+need_tools sed grep tail
+BAT=$R/sys/class/power_supply/battery
+GUARD=$R/run/flip-battery-guard.status
+status=""
+
+field() { sed -n "s/^POWER_SUPPLY_$1=//p" "$BAT/uevent" 2>/dev/null | tail -n 1; }
+# within NAME VALUE MIN MAX: an integer (optionally negative) inside the guard's bounds
+within() { case "$2" in '' | - | -*[!0-9]* | [!-0-9]* | ?*[!0-9]*) return 1 ;; esac; [ "$2" -ge "$3" ] && [ "$2" -le "$4" ]; }
+
+if [ "$(field NAME)" != battery ]; then
+	say FAIL battery-readings "$BAT/uevent missing or not the battery"
+	for item in battery-present battery-level battery-voltage battery-temperature charging-state; do say TODO "$item" "not checked: no battery readings"; done
+else
+	say PASS battery-readings "kernel battery readings present"
+	present=$(field PRESENT); level=$(field CAPACITY); voltage=$(field VOLTAGE_NOW); temp=$(field TEMP); status=$(field STATUS)
+	[ "$present" = 1 ] && say PASS battery-present "battery present" || say FAIL battery-present "present=${present:-missing}"
+	within level "$level" 0 100 && say PASS battery-level "$level%" || say FAIL battery-level "capacity '${level:-missing}' not 0..100"
+	within voltage "$voltage" 1000000 6000000 && say PASS battery-voltage "$((voltage / 1000)) mV" || say FAIL battery-voltage "voltage '${voltage:-missing}' µV outside 1..6 V"
+	# -127 C (-1270) is the kernel's unavailable-sensor value: outside the bounds, so it fails here (guard comment).
+	within temp "$temp" -1000 1500 && say PASS battery-temperature "$((temp / 10)) °C" || say FAIL battery-temperature "temperature '${temp:-missing}' (0.1 °C) outside -100..150 °C"
+	case "$status" in
+	Charging | Discharging | Full | "Not charging") say PASS charging-state "$status" ;;
+	Unknown) say INFO charging-state "the kernel reports Unknown" ;;
+	*) say FAIL charging-state "status '${status:-missing}' is not one the battery guard accepts" ;;
+	esac
+fi
+
+# What the status bar shows comes from two separate files.
+v=""; read -r v 2>/dev/null < "$BAT/capacity"; s=""; read -r s 2>/dev/null < "$BAT/status"
+if within level "$v" 0 100 && [ -n "$s" ]; then say PASS status-bar-sources "capacity and status files readable"
+else say FAIL status-bar-sources "$BAT/capacity or status unreadable: the status bar shows no level"; fi
+
+# The guard rewrites its status on every power_supply event (one JSON line, fixed format from print_status).
+if [ ! -s "$GUARD" ]; then say FAIL guard-state "$GUARD missing: the battery guard published nothing"
+elif ! grep -q '"valid":true' "$GUARD"; then say FAIL guard-state "the battery guard has no valid sample"
+elif ! grep -q '"shutdown_requested":false' "$GUARD"; then say FAIL guard-state "the battery guard has requested a shutdown"
+else
+	reason=$(sed -n 's/.*"reason":"\([a-z-]*\)".*/\1/p' "$GUARD")
+	[ "$reason" = normal ] && say PASS guard-state "valid sample, no shutdown reason" || say FAIL guard-state "shutdown reason: ${reason:-unreadable}"
+fi
+
+# The guard publishes "charge" = 1 while Charging or Full (flip_device_publish in watch()), for the radio's policy.
+c=""; read -r c 2>/dev/null < "$R/run/flip-device/charge"
+case "${status:-}:$c" in
+Charging:1 | Full:1 | Discharging:0 | "Not charging:0" | Unknown:0) say PASS charge-flag "published charge state agrees with the kernel" ;;
+:*) say TODO charge-flag "not checked: no kernel status to compare" ;;
+*:) say FAIL charge-flag "/run/flip-device/charge missing" ;;
+*) say FAIL charge-flag "published charge=$c but the kernel says ${status} (or it changed during the check)" ;;
+esac
+finish

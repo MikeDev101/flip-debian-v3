@@ -1,0 +1,68 @@
+#!/bin/sh
+# Inbound firewall (docs/SECURITY.md plan 1; docs/platform/firewall.md), IPv4 and IPv6, iptables-legacy (this
+# kernel has no nf_tables):
+#   USB link (rndis*/usb*) and loopback   everything, as before
+#   ssh (TCP 22)                          only over the USB link: dropped on every other interface
+#   station Wi-Fi (wlan*)                 default deny: replies to our own traffic, ICMP/ICMPv6 (neighbour discovery,
+#                                         path MTU, ping) and DHCP/DHCPv6 answers; nothing else
+#   cellular (ccmni*)                     as stock Android (netd has no inbound default deny): the IMS stack must
+#                                         receive new SIP/IPsec traffic from the network for incoming calls
+#   hotspot (ap0)                         its own chain, made by flip-hotspot while the hotspot is on
+# Its chains are flip_in and flip_wifi_in, one jump from INPUT; nothing else of the tables is touched.
+#   flip-firewall start    install or refresh (atomic per family; idempotent)
+#   flip-firewall stop     remove every rule and chain it made
+#   flip-firewall status   "on" (exit 0) when both families jump to flip_in, else "off" (exit 1)
+#   FLIP_IPTABLES / FLIP_IP6TABLES   the iptables-legacy programs (host tests)
+set -u
+IPT4=${FLIP_IPTABLES:-iptables-legacy}
+IPT6=${FLIP_IP6TABLES:-ip6tables-legacy}
+
+rules() {
+	if [ "$1" = 4 ]; then icmp="-p icmp"; dhcp="-p udp --sport 67 --dport 68"
+	else icmp="-p ipv6-icmp"; dhcp="-p udp --sport 547 --dport 546"; fi
+	# ICMP and DHCP come before anything that looks at connection state: neighbour discovery is not tracked
+	cat <<EOF
+*filter
+:flip_in - [0:0]
+:flip_wifi_in - [0:0]
+-A flip_in -i lo -j RETURN
+-A flip_in -i rndis+ -j RETURN
+-A flip_in -i usb+ -j RETURN
+-A flip_in -p tcp --dport 22 -j DROP
+-A flip_in -i wlan+ -j flip_wifi_in
+-A flip_wifi_in $icmp -j ACCEPT
+-A flip_wifi_in $dhcp -j ACCEPT
+-A flip_wifi_in -m state --state ESTABLISHED,RELATED -j ACCEPT
+-A flip_wifi_in -j DROP
+COMMIT
+EOF
+}
+
+start() {
+	rc=0
+	for family in 4 6; do
+		if [ $family = 4 ]; then ipt=$IPT4; else ipt=$IPT6; fi
+		# declaring the chains in the input flushes them: a refresh never doubles a rule
+		if ! rules $family | "$ipt-restore" --noflush; then echo "flip-firewall: IPv$family rules not installed" >&2; rc=1; continue; fi
+		"$ipt" -C INPUT -j flip_in 2>/dev/null || "$ipt" -I INPUT 1 -j flip_in || { echo "flip-firewall: IPv$family jump not installed" >&2; rc=1; }
+	done
+	return $rc
+}
+
+stop() {
+	for ipt in "$IPT4" "$IPT6"; do
+		while "$ipt" -D INPUT -j flip_in 2>/dev/null; do :; done
+		for chain in flip_in flip_wifi_in; do "$ipt" -F "$chain" 2>/dev/null; done
+		for chain in flip_in flip_wifi_in; do "$ipt" -X "$chain" 2>/dev/null; done
+	done
+	return 0
+}
+
+case "${1:-}" in
+start) start ;;
+stop) stop ;;
+status)
+	if "$IPT4" -C INPUT -j flip_in 2>/dev/null && "$IPT6" -C INPUT -j flip_in 2>/dev/null; then echo on; exit 0; fi
+	echo off; exit 1 ;;
+*) echo "usage: flip-firewall start|stop|status" >&2; exit 2 ;;
+esac

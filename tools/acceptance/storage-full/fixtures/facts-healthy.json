@@ -1,0 +1,12 @@
+{
+  "_about": "Synthetic facts of a healthy phone as the journey's PHONE facts mode reports them: userdata 4709 MiB of 4 KiB blocks, 5 % reserved for root (mkfs default, kept by resize2fs), 1 GiB used; the radio bridge as stock's RIL identity (radio, its groups, no CAP_SYS_RESOURCE); the SMS memory report settled available. No value comes from a real phone.",
+  "space": {"frsize": 4096, "blocks": 1205504, "bfree": 943360, "bavail": 883085, "readonly": false},
+  "same_filesystem": true,
+  "root": "main",
+  "reserve_owners": {"uid": 0, "gid": 0},
+  "radio": {"uid": 1001, "gid": 1001, "groups": [1001, 3005, 3004, 2001, 3003, 9997, 1005, 1007, 3009, 3010, 1028, 1015, 1000], "sys_resource": false},
+  "memory": {"blocked": 0, "desired": 1, "applied": 1, "inflight": 0, "errors": 0, "recovery_pending": 0, "probe_inflight": 0},
+  "ballast_entries": 0,
+  "keepers": 0,
+  "spool": 0
+}

@@ -1,0 +1,326 @@
+#!/bin/busybox sh
+# Boot ramdisk for Debian on the TCL flip (MT6739, stock 4.14 kernel).
+#
+# Fail-safe design (nobody can touch the phone):
+#  * USB gadget (RNDIS 172.16.42.1 + ACM serial) comes up first, always.
+#  * State partition ('cache', ext4 'flip-state') holds a boot-attempt counter.
+#    Debian resets it ("commit") once the host has confirmed it can log in.
+#      attempts 1-3 -> main root ('userdata'), falling back to golden
+#      attempts 4-6 -> golden root ('super')
+#      attempts >6, /state/force_rescue, or no root -> rescue shell
+#  * Rescue: telnetd on 172.16.42.1:23 + shell on ttyGS0. Reboots itself if no
+#    host has connected for RESCUE_IDLE_MIN minutes (gives mtkclient a BROM
+#    window and retries the boot).
+#  * pstore (previous boot's kernel log) is archived to /state/logs each boot.
+/bin/busybox mkdir -p /bin /sbin /usr/bin /usr/sbin /proc /sys /dev /tmp /run /newroot /state
+/bin/busybox --install -s
+export PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+
+FLAVOUR=boot                      # replaced with "rescue" in the recovery image
+RESCUE_IDLE_MIN=20
+MAX_MAIN=3
+MAX_GOLDEN=6
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t tmpfs -o mode=0755,size=4m dev /dev
+mkdir -p /dev/pts /dev/shm
+mount -t devpts -o gid=5,mode=620,ptmxmode=666 devpts /dev/pts
+# /run is handed to Debian (moved at switch_root; Debian's mount_run leaves a mounted /run as it is, and a tmpfs
+# remount never changes its mode). root:flip-run 1775, not tmpfs's default 1777: only root and the group flip-run
+# (usr/share/flip/our-ids; android-as gives it to the radio and the audio service, usr/share/flip/extra-groups) create
+# names there, and none removes another's
+mount -t tmpfs -o mode=1775,gid=2900 tmpfs /run
+mdev -s
+mdev -d
+# VM test harness only (the phone's ramdisk has no /test): load the VM's disk/net
+# drivers so the same boot logic can be exercised under qemu-system-arm
+if [ -d /test ]; then
+	for m in $(cat /test/modules/order 2>/dev/null); do insmod /test/modules/$m 2>/dev/null; done
+	sleep 1; mdev -s
+fi
+
+LOG=/run/initramfs.log
+log() { echo "flipinit: $*" > /dev/kmsg; echo "$(cat /proc/uptime | cut -d' ' -f1) $*" >> $LOG; }
+log "ramdisk ($FLAVOUR) started, kernel $(uname -r)"
+
+# --- boot watchdog ---------------------------------------------------------------
+# Lives in /run (tmpfs that is handed to Debian), so it survives switch_root.
+# Reboots unless, within BOOT_DEADLINE s, Debian committed the boot, Debian's
+# dead-man started (it then takes over), or we entered rescue mode.
+BOOT_DEADLINE=300
+case "$(cat /proc/cmdline)" in *flip.deadline=*)
+	BOOT_DEADLINE=$(sed -n 's/.*flip\.deadline=\([0-9]*\).*/\1/p' /proc/cmdline) ;;
+esac
+mkdir -p /run/flip-wd
+# A small tmpfs of its own: Debian's init remounts /run noexec (lib/init/mount-functions.sh), and a program there can
+# no longer run. Stage 2's watchdog runs this busybox after switch_root; on /run itself its every command failed at once
+# from then on, so it never slept, never saw the commit and never could reboot: it spun on one core from every boot
+# (found 2026-11-28). A mount below /run moves with it at switch_root and keeps its own options.
+mount -t tmpfs -o mode=0700,size=2m flip-wd /run/flip-wd
+cp /bin/busybox /run/flip-wd/busybox
+# stage 1: covers hangs inside this ramdisk (killed right before switch_root)
+(
+	t=0
+	while [ ! -e /run/flip-rescue ]; do
+		[ $t -ge $BOOT_DEADLINE ] && {
+			echo "flipinit: watchdog-1: ramdisk stuck ${t}s - rebooting" > /dev/kmsg
+			sync; reboot -f
+		}
+		sleep 10; t=$((t + 10))
+	done
+) &
+WD1=$!
+log "boot watchdog armed (${BOOT_DEADLINE}s)"
+
+# Why the bootloader started the kernel: the MediaTek boot tag {size, tag, mode}; mode 8 (charger plugged into a
+# phone that was off) or 9 (the same with a low battery) is power-off charging (docs/platform/power-off-charging.md).
+# Debian then starts in runlevel 4 (flip-charger, no radio, Wi-Fi, Bluetooth or GUI) and no boot animation runs.
+# $1: the tag; little-endian u32s, as the bootloader writes it
+boot_mode() {
+	od -An -tu4 -j8 -N4 "$1" 2>/dev/null | tr -d ' '
+}
+BOOT_MODE=$(boot_mode /proc/device-tree/chosen/atag,boot)
+RUNLEVEL=""
+case "$BOOT_MODE" in 8|9) RUNLEVEL=4 ;; esac
+log "boot mode ${BOOT_MODE:-unknown}${RUNLEVEL:+: charging, runlevel $RUNLEVEL}"
+stage() { fbkeys fill "$1" /dev/fb0 >/dev/null 2>&1; }
+# Keep the boot display useful without a desktop or GPU. The helper is static.
+cp /bin/flip-bootanim /run/flip-bootanim
+SPLASH=""
+if [ -z "$RUNLEVEL" ]; then
+	echo 120 > /sys/class/leds/lcd-backlight/brightness 2>/dev/null
+	/bin/flip-bootanim &
+	SPLASH=$!
+fi
+end_splash() { [ -z "$SPLASH" ] || { kill "$SPLASH" 2>/dev/null; wait "$SPLASH" 2>/dev/null; }; }
+
+# A stable, locally administered USB network address for this phone, one per side (dev = phone, host = computer),
+# derived from the eMMC CID (never shown). With the kernel's random default the computer saw a new interface each
+# boot, and until it was configured the phone's address was routed elsewhere. $2: CID file (tests).
+usb_mac() {
+	{ cat "${2:-/sys/block/mmcblk0/device/cid}" 2>/dev/null; echo "$1"; } | md5sum |
+		sed -E 's/^(..)(..)(..)(..)(..).*/02:\1:\2:\3:\4:\5/'
+}
+part_by_name() {
+	for u in /sys/class/block/*/uevent; do
+		grep -q "^PARTNAME=$1\$" "$u" && { echo /dev/$(basename "$(dirname "$u")"); return 0; }
+	done
+	return 1
+}
+
+# --- USB gadget ---------------------------------------------------------------
+usb_up() {
+	mkdir -p /sys/kernel/config
+	mount -t configfs none /sys/kernel/config 2>/dev/null
+	G=/sys/kernel/config/usb_gadget/g1
+	if [ ! -d $G ]; then
+		mkdir $G
+		echo 0x1d6b > $G/idVendor          # Linux Foundation
+		echo 0x0104 > $G/idProduct         # Multifunction Composite Gadget
+		echo 0x0200 > $G/bcdUSB
+		mkdir -p $G/strings/0x409
+		echo "flip-debian" > $G/strings/0x409/serialnumber
+		echo "TCL" > $G/strings/0x409/manufacturer
+		echo "Flip Debian" > $G/strings/0x409/product
+		mkdir -p $G/configs/c.1/strings/0x409
+		echo "rndis+acm" > $G/configs/c.1/strings/0x409/configuration
+		echo 500 > $G/configs/c.1/MaxPower
+		# the addresses are writable only until the function is linked into a configuration (it is then in use)
+		mkdir $G/functions/rndis.usb0
+		usb_mac dev > $G/functions/rndis.usb0/dev_addr
+		usb_mac host > $G/functions/rndis.usb0/host_addr
+		ln -s $G/functions/rndis.usb0 $G/configs/c.1/
+		mkdir $G/functions/acm.gs0 && ln -s $G/functions/acm.gs0 $G/configs/c.1/
+		echo 1 > /sys/module/musb_hdrc/parameters/kernel_init_done 2>/dev/null
+		echo musb-hdrc > $G/UDC
+		# make sure the host actually enumerated us; MTK musb sometimes needs a
+		# soft reconnect (cmode), and as a last resort drop to RNDIS only
+		U=/sys/class/udc/musb-hdrc
+		tries="1 2 3"
+		[ "$(cat /sys/class/power_supply/usb/online 2>/dev/null)" = 0 ] && tries=""   # no cable: don't wait
+		[ -d "$U" ] && [ -d $G ] || tries=""                                          # no UDC/gadget: nothing to wait for
+		for try in $tries; do
+			i=0
+			while [ $i -lt 10 ]; do
+				[ "$(cat $U/state 2>/dev/null)" = configured ] && break 2
+				sleep 1; i=$((i + 1))
+			done
+			log "usb not configured (state=$(cat $U/state 2>/dev/null)), retry $try"
+			echo "" > $G/UDC 2>/dev/null
+			echo 0 > $U/device/cmode 2>/dev/null; sleep 1
+			echo 1 > $U/device/cmode 2>/dev/null
+			[ $try = 2 ] && rm -f $G/configs/c.1/acm.gs0   # composite -> RNDIS only
+			echo musb-hdrc > $G/UDC
+		done
+		log "usb udc state: $(cat $U/state 2>/dev/null)"
+	fi
+	IF=$(cat $G/functions/rndis.usb0/ifname 2>/dev/null)
+	[ -n "$IF" ] || IF=usb0
+	ip link set lo up
+	ip link set "$IF" up
+	ip addr add 172.16.42.1/24 dev "$IF" 2>/dev/null
+	# DHCP for the computer on the other end. The one configuration lives in /run, which Debian inherits
+	# (flip-hw serves it again after switch_root). Leases are per boot: a lease kept on disk tied the address to
+	# the previous computer for days, so a new one never got an address and its network manager kept dropping
+	# the link. The computer's side of the link has the address this phone gave it (usb_mac host), reserved for
+	# 172.16.42.2 (the host tools' address; udhcpd otherwise picks one by MAC hash).
+	printf 'start 172.16.42.2\nend 172.16.42.10\ninterface %s\noption subnet 255.255.255.0\nlease_file /run/udhcpd.leases\nstatic_lease %s 172.16.42.2\n' "$IF" "$(usb_mac host)" > /run/udhcpd.conf
+	touch /run/udhcpd.leases
+	udhcpd /run/udhcpd.conf
+	log "usb gadget up on $IF"
+}
+usb_up
+if [ -d /test ]; then   # VM test harness only: static address like the phone's usb0
+	ip link set eth0 up && ip addr add 172.16.42.1/24 dev eth0 && ip route add default via 172.16.42.2
+	log "test net: $(ip -br addr | tr '\n' ' ')"
+fi
+log "looking for state partition"
+
+# --- state partition ------------------------------------------------------------
+# Copy the previous boot's kernel log (pstore/ramoops) into DIR as STAMP-NAME and keep the newest 30 of those
+# copies. Only the copies: the other files in DIR belong to other writers (power records and their lock, the
+# dead-man and battery logs) and are never pruned here.
+archive_pstore() {
+	for f in "$1"/*; do
+		[ -f "$f" ] && cp "$f" "$2/$3-$(basename "$f")"
+	done
+	ls -1t "$2" | grep -E '^[0-9]{8}-[0-9]{6}-[0-9]+-' | tail -n +31 | while read -r old; do rm -f "$2/$old"; done
+}
+STATE_OK=0
+if SP=$(part_by_name cache) && mount -t ext4 -o rw,noatime,data=journal "$SP" /state 2>/dev/null; then
+	STATE_OK=1
+	log "state partition $SP mounted"
+	mkdir -p /state/logs
+	mkdir -p /sys/fs/pstore; mount -t pstore pstore /sys/fs/pstore 2>/dev/null
+	archive_pstore /sys/fs/pstore /state/logs "$(date +%Y%m%d-%H%M%S)-$$"
+	log "logs archived"
+else
+	log "no state partition (cache not ext4?) - counter disabled"
+fi
+
+rescue() {
+	log "RESCUE: $*"
+	touch /run/flip-rescue   # boot watchdog stands down; rescue has its own dead-man
+	end_splash
+	echo 120 > /sys/class/leds/lcd-backlight/brightness 2>/dev/null
+	stage ff0000   # red: rescue
+	[ $STATE_OK = 1 ] && cp $LOG /state/logs/last-initramfs.log
+	telnetd -l /bin/sh -p 23
+	# dead-man: reboot if no host connected for RESCUE_IDLE_MIN minutes
+	(
+		idle=0
+		while true; do
+			sleep 60
+			# any established TCP session to port 23 (0x0017) or ttyGS0 shell activity
+			if grep -q ':0017 [0-9A-F:]* 01 ' /proc/net/tcp 2>/dev/null || [ -e /tmp/alive ]; then
+				idle=0; rm -f /tmp/alive
+			else
+				idle=$((idle + 1))
+			fi
+			if [ $idle -ge $RESCUE_IDLE_MIN ]; then
+				log "rescue idle ${RESCUE_IDLE_MIN}m - rebooting"
+				[ $STATE_OK = 1 ] && { cp $LOG /state/logs/last-initramfs.log; umount /state; }
+				sync; reboot2 || reboot -f
+			fi
+		done
+	) &
+	# serial shell on the ACM gadget, respawned forever
+	while true; do
+		[ -c /dev/ttyGS0 ] || mdev -s
+		setsid sh -c 'exec sh </dev/ttyGS0 >/dev/ttyGS0 2>&1' 2>/dev/null
+		sleep 2
+	done
+}
+
+[ "$FLAVOUR" = rescue ] && rescue "recovery (rescue) image"
+case "$(cat /proc/cmdline)" in *flip.rescue*) rescue "flip.rescue on cmdline" ;; esac
+
+# --- boot attempt counter -------------------------------------------------------
+N=0
+if [ $STATE_OK = 1 ]; then
+	[ -e /state/force_rescue ] && { rm -f /state/force_rescue; rescue "/state/force_rescue (one-shot)"; }
+	N=$(cat /state/attempts 2>/dev/null); case "$N" in ''|*[!0-9]*) N=0 ;; esac
+	N=$((N + 1)); echo $N > /state/attempts; sync
+	log "boot attempt $N"
+	[ $N -gt $MAX_GOLDEN ] && rescue "$N failed boots"
+fi
+
+# --- choose and mount root ------------------------------------------------------
+try_root() {  # $1=name $2=device [$3=offset MiB]
+	dev=$2
+	if [ -n "${3:-}" ]; then
+		losetup -o $(($3 * 1024 * 1024)) /dev/loop7 "$2" 2>/dev/null || return 1
+		dev=/dev/loop7
+	fi
+	if mount -t ext4 -o rw,noatime "$dev" /newroot 2>/dev/null; then
+		if [ -x /newroot/sbin/init ]; then
+			ROOTNAME=$1; ROOTDEV=$dev; return 0
+		fi
+		umount /newroot
+	fi
+	[ -n "${3:-}" ] && losetup -d /dev/loop7 2>/dev/null
+	return 1
+}
+# Stage 1 puts the bring-up root in the last BRINGUP_SLOT_MIB of 'super' after checking the unit's own LP metadata
+# (tools/lpsuper.py, same constant). Its offset is derived from the partition size alone, because stage 2
+# overwrites the LP metadata with the golden root.
+BRINGUP_SLOT_MIB=436
+legacy_offset_mib() {  # $1=super device -> offset in MiB, or fail
+	s=$(cat "/sys/class/block/${1##*/}/size" 2>/dev/null)
+	case "$s" in ''|*[!0-9]*) return 1 ;; esac
+	[ $((s % 2048)) -eq 0 ] && [ $((s / 2048)) -gt $BRINGUP_SLOT_MIB ] || return 1
+	echo $((s / 2048 - BRINGUP_SLOT_MIB))
+}
+MAIN=$(part_by_name userdata); GOLD=$(part_by_name super)
+ROOTNAME=""
+if [ $N -le $MAX_MAIN ]; then order="main golden legacy"; else order="golden legacy main"; fi
+for r in $order; do
+	case $r in
+	main)   [ -n "$MAIN" ] && try_root main "$MAIN" && break ;;
+	golden) [ -n "$GOLD" ] && try_root golden "$GOLD" && break ;;
+	legacy) [ -n "$GOLD" ] && off=$(legacy_offset_mib "$GOLD") && try_root legacy "$GOLD" "$off" && break ;;
+	esac
+done
+[ -n "$ROOTNAME" ] || rescue "no bootable root"
+log "root: $ROOTNAME ($ROOTDEV)"
+
+# tell Debian how it was booted
+echo "$ROOTNAME" > /run/flip-root
+echo "$N" > /run/flip-attempt
+[ $STATE_OK = 1 ] && { cp $LOG /state/logs/last-initramfs.log; umount /state; }
+
+killall udhcpd 2>/dev/null
+kill $(pidof mdev) 2>/dev/null; killall mdev 2>/dev/null
+end_splash
+for m in /dev /proc /sys /run; do mkdir -p /newroot$m; mount --move $m /newroot$m; done
+
+# stage 2 watchdog: cwd = new root, relative paths keep resolving inside Debian
+# after switch_root. Stands down when Debian commits or its dead-man starts.
+kill $WD1 2>/dev/null
+cd /newroot
+# Relative paths keep resolving in the new root after switch_root, as below.
+# Old golden roots lack the stop protocol; leave them the last static frame.
+if [ -z "$RUNLEVEL" ] && grep -q 'flip-bootanim --stop' usr/local/bin/flip-session 2>/dev/null; then
+	./run/flip-bootanim --fb dev/fb0 --pidfile run/flip-bootanim.pid --ready run/flip-ui-ready &
+fi
+# Only root's markers stand it down (run_marker, the root's own helper carried in this ramdisk: another user's file or
+# link at these names counts as absent). Without the helper it falls back to any entry, as before.
+FLIP_RUN_SH=$(cat /lib/flip/flip-run.sh 2>/dev/null) || FLIP_RUN_SH=
+[ -n "$FLIP_RUN_SH" ] || { log "flip-run.sh missing: any entry stands the watchdog down"; FLIP_RUN_SH='run_marker() { [ -e "$1" ]; }'; }
+./run/flip-wd/busybox sh -c "$FLIP_RUN_SH"'
+	FLIP_RUN_OWNER=0 FLIP_RUN_STAT="run/flip-wd/busybox stat"
+	t=0
+	while true; do
+		run_marker run/flip-committed && exit 0
+		run_marker run/flip-deadman.pid && exit 0
+		if [ $t -ge '$BOOT_DEADLINE' ]; then
+			echo "flipinit: watchdog-2: Debian not committed and no dead-man after ${t}s - rebooting" > dev/kmsg
+			run/flip-wd/busybox sync; run/flip-wd/busybox reboot -f
+		fi
+		run/flip-wd/busybox sleep 10 || {   # it cannot run its programs: say so once and stand down, never spin
+			echo "flipinit: watchdog-2: cannot run run/flip-wd/busybox - standing down" > dev/kmsg; exit 1; }
+		t=$((t + 10))
+	done' &
+echo "${BOOT_MODE:-0}" > run/flip-boot-mode
+exec switch_root /newroot /sbin/init $RUNLEVEL

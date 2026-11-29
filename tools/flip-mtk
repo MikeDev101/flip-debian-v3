@@ -1,0 +1,22 @@
+#!/bin/bash
+# mtkclient wrapper for the flip phone. Identical to `mtk`, except that
+# `reset` REBOOTS the phone (DA shutdown bootmode=1 "home screen") instead of
+# powering it off (bootmode=0), which would strand a phone nobody can touch.
+#   flip-mtk reset         -> reboot into normal boot
+#   FLIP_MTK_BOOTMODE=2    -> reboot into fastboot instead
+#   FLIP_MTKCLIENT=DIR     -> mtkclient's checkout (default ~/mtkclient, with its .venv)
+export FLIP_MTKCLIENT="${FLIP_MTKCLIENT:-$HOME/mtkclient}"
+cd "$FLIP_MTKCLIENT" || exit 1
+exec "$FLIP_MTKCLIENT/.venv/bin/python" - "$@" <<'PY'
+import os, runpy, sys
+sys.path.insert(0, os.environ["FLIP_MTKCLIENT"])
+from mtkclient.Library.DA import mtk_daloader
+_orig = mtk_daloader.DAloader.shutdown
+def _reboot(self, bootmode=0):
+    mode = int(os.environ.get("FLIP_MTK_BOOTMODE", "1"))
+    print(f"[flip-mtk] DA shutdown with bootmode={mode} (1=reboot, 2=fastboot)")
+    return _orig(self, bootmode=mode)
+mtk_daloader.DAloader.shutdown = _reboot
+sys.argv = ["mtk.py"] + sys.argv[1:]
+runpy.run_path(os.path.join(os.environ["FLIP_MTKCLIENT"], "mtk.py"), run_name="__main__")
+PY

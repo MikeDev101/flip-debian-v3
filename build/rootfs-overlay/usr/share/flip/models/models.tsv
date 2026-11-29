@@ -1,0 +1,11 @@
+# TCL Flip 2 firmware families (docs/audit/variants/flip2-matrix.md, tools/platform/multi-model/README.md).
+# Read by flip-model at boot and by tools/install-stage1-android.sh. Columns (tab-separated):
+#   lk     two letters after the "U" of the stock lk's androidboot.bootloader (= ro.boot.bootloader)
+#   family property set /usr/share/flip/models/<family>.props; the model the stock firmware reports
+#   skus   5-character SKU model prefixes (proinfo 0xa6) that ship with this firmware, first = default
+#   proof  E = the prefix was read in that family's stock lk; I = inferred from ro.tct.sys.ver only
+UP	4058G	4058G	E
+NH	4058R	4058R 4058C	E
+QK	4058E	4058E	E
+PJ	4058L	4058L	E
+KE	T408DL	T408D	E

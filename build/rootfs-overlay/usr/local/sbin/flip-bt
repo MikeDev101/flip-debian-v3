@@ -1,0 +1,184 @@
+#!/bin/sh
+# Bluetooth on the TCL flip: stock MTK bt_drv.ko (/dev/stpbt) configured by the stock vendor library and bridged
+# to the kernel's virtual HCI (/dev/vhci), so BlueZ sees hci0.
+#   flip-bt-chip (bionic, stock libbt-vendor.so) opens the controller, runs the stock firmware configuration
+#   (NVRAM address, voice/PCM, radio, coexistence), then starts stpbt-vhci with the controller as fd 3 and stays
+#   to take it down in the stock order. A refused configuration fails visibly and releases the controller.
+# The stock kernel has no Bluetooth stack (CONFIG_BT off); bluetooth.ko, hci_vhci.ko & co. are built from TCL's
+# tree with the stock config (module ABI verified) and installed under /lib/modules/$(uname -r)/extra.
+#
+#   flip-bt up       connsys + bt_drv + bluetooth/hci_vhci + chip init + bridge + bluetoothd
+#   flip-bt down     bluetoothd off, bridge and chip released (bounded), modules stay
+#   flip-bt pause    airplane mode on: down, and remembered to come back if it was on
+#   flip-bt resume   airplane mode off: up again if it was on before or turned on since
+#   flip-bt status
+# up and down save the choice for the next start (radio-preference); exit 3: done, but not saved.
+set -u
+umask 077
+ROOT=${FLIP_BT_ROOT:-}                  # tests only: a sandbox prefix for /dev, /sys, /run, /proc, /var/log
+M=/opt/android/vendor/lib/modules
+PIDFILE=$ROOT/run/flip-bt-chip.pid
+CHIP_LIB=/usr/local/lib/flip/libflip-bt-chip.so
+BLUETOOTHD=${FLIP_BT_BLUETOOTHD:-/usr/libexec/bluetooth/bluetoothd}
+AS=${FLIP_BT_AS-/usr/local/bin/android-as}  # tests: empty (bluetoothd as the caller)
+BUSYBOX=${FLIP_BT_BUSYBOX:-/usr/local/sbin/busybox}
+BOUNDED_LOG=${FLIP_BOUNDED_LOG:-${0%/*}/../lib/flip/bounded-log.sh}
+[ -r "$BOUNDED_LOG" ] || BOUNDED_LOG=/usr/local/lib/flip/bounded-log.sh
+. "$BOUNDED_LOG"
+RUN_FILE=${FLIP_RUN_FILE:-${0%/*}/../lib/flip/flip-run.sh}
+[ -r "$RUN_FILE" ] || RUN_FILE=/usr/local/lib/flip/flip-run.sh
+. "$RUN_FILE"
+PREFERENCE=${FLIP_RADIO_PREFERENCE:-${0%/*}/../lib/flip/radio-preference}
+[ -r "$PREFERENCE" ] || PREFERENCE=/usr/local/lib/flip/radio-preference
+. "$PREFERENCE"
+log() { echo "flip-bt: $*"; echo "flip-bt: $*" > "$ROOT/dev/kmsg" 2>/dev/null; }
+die() { log "ERROR: $*"; exit 1; }
+wait_for() { t=$1; shift; while [ "$t" -gt 0 ]; do "$@" && return 0; sleep 1; t=$((t - 1)); done; return 1; }
+loaded() { grep -q "^$1 " "$ROOT/proc/modules"; }
+
+# BlueZ's configuration: Debian's (every setting at its default) plus the name the stock phone gives itself over
+# Bluetooth, ro.product.publicname (the stock stack's libbluetooth reads it: "TCL FLIP 2", "TCL CLASSIC", ...; BlueZ's
+# own would be "BlueZ 5.82"). The family's properties are in /run/android-props (flip-model); none: BlueZ's own.
+bluez_config() {
+	name=$(grep '^ro\.product\.publicname=' "$ROOT/run/android-props" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '\000-\037')
+	[ -n "$name" ] || return 1
+	run_dir "$ROOT/run/flip-bt" 0755 || return 1          # root's folder only
+	printf '[General]\nName = %s\n' "$name" > "$ROOT/run/flip-bt/main.conf" && chmod 0644 "$ROOT/run/flip-bt/main.conf" &&
+		echo "$ROOT/run/flip-bt/main.conf"
+}
+
+chip_pid() {
+	[ -s "$PIDFILE" ] || return 1
+	pid=$(cat "$PIDFILE")
+	case $pid in ''|*[!0-9]*) return 1 ;; esac
+	[ "$(cat "$ROOT/proc/$pid/comm" 2>/dev/null)" = flip-bt-chip ] || return 1
+	echo "$pid"
+}
+
+# The helper as a bionic program: LD_PRELOADed into a stock executable, as flip-audiod. It stays, so it writes to
+# the bounded collector (bounded-log.sh), as the stock-executable launch below always did. It does the stock
+# Bluetooth HAL's job, so it runs as that HAL (bluetooth-1-0: user and group bluetooth, SYS_NICE), and so does the
+# bridge it starts: /dev/stpbt, the NVRAM address and /dev/vhci are the bluetooth group's (docs/platform/privileges.md).
+start_chip() {
+	if [ -n "${FLIP_BT_CHIP_CMD:-}" ]; then
+		logged $FLIP_BT_CHIP_CMD < /dev/null &
+	else
+		/usr/local/bin/android-as bluetooth-1-0 env LD_PRELOAD="libpropshim.so:$CHIP_LIB" \
+			LD_LIBRARY_PATH="/vendor/lib:/apex/com.android.vndk.current/lib:/system/lib" \
+			/usr/local/sbin/android-shim --log-exec /vendor/bin/wmt_loader < /dev/null &
+	fi
+	echo $! > "$PIDFILE"
+}
+
+chip_failure() {
+	case $1 in
+	2) echo "stock Bluetooth library missing or incompatible" ;;
+	3) echo "controller refused to start" ;;
+	4) echo "firmware configuration failed" ;;
+	5) echo "firmware configuration timed out" ;;
+	6) echo "bridge failed" ;;
+	7) echo "stopped during setup" ;;
+	*) echo "chip init ended ($1)" ;;
+	esac
+}
+
+up() {
+	if [ -z "${FLIP_BT_CHIP_CMD:-}" ]; then
+		[ -r "$CHIP_LIB" ] && [ -r /vendor/lib/libbt-vendor.so ] || die "Bluetooth controller software unavailable"
+	fi
+	flip-wifi connsys || die "connsys"
+	loaded bt_drv || insmod $M/bt_drv.ko || die "insmod bt_drv"
+	for m in ecdh_generic bluetooth hci_vhci rfcomm bnep hidp; do
+		modprobe $m 2>/dev/null || log "modprobe $m failed"
+	done
+	"$BUSYBOX" mdev -s
+	wait_for 10 test -c "$ROOT/dev/stpbt" || die "/dev/stpbt missing"
+	[ -c "$ROOT/dev/vhci" ] || die "/dev/vhci missing (hci_vhci.ko?)"
+	if ! chip_pid >/dev/null; then
+		[ ! -d "$ROOT/sys/class/bluetooth/hci0" ] || die "Bluetooth controller already owned"
+		start_chip || die "could not start chip helper"
+		pid=$(cat "$PIDFILE")
+		t=30
+		while [ ! -d "$ROOT/sys/class/bluetooth/hci0" ]; do
+			if ! kill -0 "$pid" 2>/dev/null || [ "$(cut -d' ' -f3 "$ROOT/proc/$pid/stat" 2>/dev/null)" = Z ]; then
+				wait "$pid"; code=$?
+				rm -f "$PIDFILE"
+				die "$(chip_failure $code); see /var/log/android-shim.log"
+			fi
+			[ $t -gt 0 ] || { stop_chip; die "hci0 did not appear"; }
+			sleep 1; t=$((t - 1))
+		done
+	fi
+	# BlueZ as Android's bluetooth user (usr/share/flip/our-identities): its pairing store becomes that user's
+	if ! pgrep -x bluetoothd >/dev/null; then
+		config=$(bluez_config) && set -- -f "$config" || set --
+		if [ -n "$AS" ]; then
+			mkdir -p "$ROOT/var/lib/bluetooth" && chown -R 1002:1002 "$ROOT/var/lib/bluetooth" \
+				&& chmod 0700 "$ROOT/var/lib/bluetooth" || die "Bluetooth pairing store unavailable"
+			logged $AS bluetoothd "$BLUETOOTHD" -n "$@" &
+		else
+			logged "$BLUETOOTHD" -n "$@" &
+		fi
+	fi
+	if ! wait_for 4 controller_power_on; then
+		down
+		die "Bluetooth controller did not power on"
+	fi
+	log "hci0 up"
+}
+
+controller_power_on() {
+	timeout 4 bluetoothctl power on >/dev/null 2>&1 || return 1
+	LC_ALL=C timeout 4 bluetoothctl show 2>/dev/null | grep -q '^[[:space:]]*Powered: yes$'
+}
+
+# Bounded: the helper stops the bridge (2 s), then epilog, close and power off; 8 s in all before SIGKILL,
+# which still releases the controller (the kernel closes the descriptor).
+stop_chip() {
+	pid=$(chip_pid) || { rm -f "$PIDFILE"; pkill -x stpbt-vhci 2>/dev/null; return 0; }
+	kill -TERM "$pid" 2>/dev/null
+	t=16
+	while kill -0 "$pid" 2>/dev/null && [ "$(cut -d' ' -f3 "$ROOT/proc/$pid/stat" 2>/dev/null)" != Z ] && [ $t -gt 0 ]; do
+		sleep 0.5; t=$((t - 1))
+	done
+	if kill -0 "$pid" 2>/dev/null && [ "$(cut -d' ' -f3 "$ROOT/proc/$pid/stat" 2>/dev/null)" != Z ]; then
+		log "chip helper did not stop: killed"
+		kill -KILL "$pid" 2>/dev/null
+	fi
+	pkill -x stpbt-vhci 2>/dev/null           # a bridge left behind by a killed helper
+	rm -f "$PIDFILE"
+}
+
+down() {
+	timeout 4 bluetoothctl power off >/dev/null 2>&1
+	pkill -x bluetoothd
+	stop_chip
+	log "down"
+}
+
+status() {
+	for m in bt_drv bluetooth hci_vhci; do loaded $m && echo "module $m: loaded" || echo "module $m: -"; done
+	if pid=$(chip_pid); then echo "chip: configured (helper $pid)"; else echo "chip: -"; fi
+	pgrep -a stpbt-vhci; pgrep -a bluetoothd
+	bluetoothctl show 2>/dev/null | head -8
+}
+
+locked() {
+	mkdir -p "$ROOT/run/lock" || die "Bluetooth lock unavailable"
+	flock -w 75 -E 75 -o "$ROOT/run/lock/flip-bt-operation.lock" "$0" "$1"
+	status=$?
+	[ "$status" -ne 75 ] || die "Bluetooth is busy"
+	return "$status"
+}
+
+saved=0
+preference() { [ "$saved" = 0 ] || log "WARNING: done, but the choice could not be saved for the next start"; return "$saved"; }
+case "${1:-status}" in
+up|down|pause|resume) locked "_$1" ;;
+_up) up; pref_on bt || saved=3; preference ;;
+_down) pref_off bt || saved=3; down; preference ;;
+_pause) pref_pause bt || saved=3; down; preference ;;
+_resume) if pref_wanted bt; then pref_on bt || saved=3; up; fi; preference ;;
+status) status ;;
+*) echo "usage: $0 up|down|pause|resume|status"; exit 2 ;;
+esac

@@ -1,0 +1,249 @@
+#!/usr/bin/python3 -B
+"""SMS submission using the stock MediaTek RIL's inline PDU command format.
+
+`flip-sms ingest` stores the native spool (MessageStore.ingest) and prints its counts on one line,
+"messages N consumed N unread N" (message_store.IngestSummary); exit 3 when the spool is not settled."""
+import fcntl
+import math
+import os
+import re
+import secrets
+import socket
+import sqlite3
+import sys
+from pathlib import Path
+from datetime import datetime
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib/flip"))
+from message_store import MessageStore
+from sqlite_durable import CommitUncertain, catch_up
+
+GSM = ("@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞ\x1bÆæßÉ"
+       " !\"#¤%&'()*+,-./0123456789:;<=>?¡"
+       "ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà")
+EXT = {"\f": 10, "^": 20, "{": 40, "}": 41, "\\": 47,
+       "[": 60, "~": 61, "]": 62, "|": 64, "€": 101}
+ALPHABET = {c: i for i, c in enumerate(GSM) if c != "\x1b"}
+
+
+def chunks(units, capacity):
+    result, current, used = [], [], 0
+    for unit in units:
+        if used + len(unit) > capacity:
+            result.append(current)
+            current, used = [], 0
+        current.extend(unit)
+        used += len(unit)
+    if current:
+        result.append(current)
+    return result
+
+
+def submit_pdus(number, text, reference=None):
+    """Return (TPDU byte length, full PDU hex) for every SMS segment.
+
+    Split on characters, preserving GSM escape pairs and UTF-16 surrogate pairs.
+    The SMSC field is empty so the SIM/modem supplies its configured address.
+    """
+    if not re.fullmatch(r"\+?[0-9]{1,20}", number):
+        raise ValueError("Enter a valid phone number")
+    if not text:
+        raise ValueError("Enter a message")
+    digits = number.lstrip("+")
+    padded = digits + ("F" if len(digits) % 2 else "")
+    address = bytes(int(padded[i + 1] + padded[i], 16) for i in range(0, len(padded), 2))
+    prefix = bytes([0, len(digits), 0x91 if number.startswith("+") else 0x81]) + address
+    gsm = all(c in ALPHABET or c in EXT for c in text)
+    if gsm:
+        units = [[ALPHABET[c]] if c in ALPHABET else [27, EXT[c]] for c in text]
+        segments = chunks(units, 160 if sum(map(len, units)) <= 160 else 153)
+    else:
+        units = [list(c.encode("utf-16-be")) for c in text]
+        segments = chunks(units, 140 if sum(map(len, units)) <= 140 else 134)
+    if len(segments) > 255:
+        raise ValueError("Message is too long")
+    reference = secrets.randbits(8) if reference is None else reference
+    result = []
+    for index, body in enumerate(segments, 1):
+        header = bytes([5, 0, 3, reference, len(segments), index]) if len(segments) > 1 else b""
+        if gsm:
+            start = math.ceil(len(header) * 8 / 7) * 7
+            packed = int.from_bytes(header, "little")
+            for position, value in enumerate(body):
+                packed |= value << (start + position * 7)
+            payload = packed.to_bytes(math.ceil((start + len(body) * 7) / 8), "little")
+            length = len(body) + start // 7
+        else:
+            payload = header + bytes(body)
+            length = len(payload)
+        # TP-SRR requests an actual delivery report. Acceptance alone is Sent;
+        # only a successful status report can change history to Delivered.
+        tpdu = bytes([0x61 if header else 0x21]) + prefix + bytes([0, 0 if gsm else 8, length]) + payload
+        result.append((len(tpdu), (b"\0" + tpdu).hex().upper()))
+    return result
+
+
+class Refused(RuntimeError):
+    """Certainly not done: the command never reached the modem, or the modem's final answer says it failed."""
+
+
+def at(command, submits=False):
+    """The modem's answer to COMMAND. Refused when it certainly did nothing; any other failure leaves it unknown. For a
+    command that SUBMITS (the PDU goes with it), only a coded +CMS/+CME ERROR is a certain refusal: a bare ERROR, an
+    empty, unfinished or oversized answer, or a broken connection after the write may follow a submission."""
+    if "\n" in command or "\r" in command:
+        raise ValueError("Invalid modem command")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(70)
+        try:
+            connection.connect(os.environ.get("FLIP_MODEM_SOCK", "/run/flip-modem.sock"))
+        except OSError as error:
+            raise Refused("Modem unavailable") from error
+        connection.sendall(command.encode("ascii") + b"\n")
+        connection.shutdown(socket.SHUT_WR)
+        data = bytearray()
+        while part := connection.recv(4096):
+            data.extend(part)
+            if len(data) > 1024 * 1024:
+                raise RuntimeError("Modem response is too large")
+    response = data.decode("utf-8", errors="replace").replace("\r", "")
+    lines = response.strip().splitlines()
+    if not lines or lines[-1] != "OK":
+        final = lines[-1] if lines else ""
+        if final.startswith(("+CMS ERROR:", "+CME ERROR:")) or (final == "ERROR" and not submits):
+            raise Refused("Modem rejected the request" + (": " + final if final != "ERROR" else ""))
+        raise RuntimeError("No SMS confirmation; check before resending" if submits else "Modem did not answer")
+    return response
+
+
+class Unconfirmed(RuntimeError):
+    """The network may have taken the message, or took (part of) it: exit 3, never "not sent", never resent."""
+
+
+def send(number, text, resend=None):
+    """Send a new message, or (resend: its identifier) again a message that certainly did not go, in its own row."""
+    store = MessageStore()
+    try:
+        # this process holds the modem lock: a row still Sending now was left by a sender that died
+        catch_up(store.db, lambda: store.settle_stale_sending(held=("message",)), "Settling unsent messages")
+        if resend:
+            row = store.get(resend)
+            number, text = row["peer"], row["body"]
+        pdus = submit_pdus(number, text)
+        identifier = store.retry(resend, len(pdus)) and resend if resend else store.outgoing(number, text, len(pdus))
+    except BaseException:
+        store.close()
+        raise
+    references, unrecorded, submitting = [], None, False
+    try:
+        at("AT+CMGF=0")                               # nothing submitted yet: any failure here is certain
+        for sequence, (length, pdu) in enumerate(pdus, 1):
+            submitting = True
+            response = at(f'AT+CMGS={length},"{pdu}"', submits=True)
+            match = re.search(r"(?m)^\+CMGS:\s*(\d+)\s*$", response)
+            if not match:
+                raise RuntimeError("No SMS confirmation; check before resending")
+            references.append(int(match[1]))
+            try:
+                store.accepted(identifier, sequence, len(pdus), references[-1])
+            except sqlite3.Error as error:
+                # The network took this part. A record that failed or is unconfirmed never makes it unsent: the row
+                # stays as last stored (Sending, never Failed, so Resend refuses it) and the other parts still go.
+                unrecorded = error
+    except (OSError, RuntimeError) as error:
+        uncertain = submitting and not isinstance(error, Refused)     # only a certain refusal may become Failed
+        try:
+            store.failed(identifier, len(references), len(pdus), uncertain=uncertain)   # never Failed once a part went
+        except sqlite3.Error:
+            pass
+        if references:
+            raise Unconfirmed(f"Sent {len(references)} of {len(pdus)} parts; avoid resending the whole message") from error
+        if uncertain:
+            raise Unconfirmed(str(error)) from error
+        raise
+    finally:
+        store.close()
+    if unrecorded:
+        raise Unconfirmed("Message sent; its history is unconfirmed") from unrecorded
+    # Print success only after ALL parts have an acknowledgement. The GUI must
+    # keep the draft on partial failure; never retry an ambiguous submission.
+    return "".join(f"+CMGS: {reference}\n" for reference in references) + "OK\n"
+
+
+def escaped(value):
+    return str(value).replace("\\", "\\\\").replace("\t", "\\t").replace("\r", "\\r").replace("\n", "\\n").replace("\0", "�")
+
+
+def ui_row(row, full=False):
+    try:
+        clock_24h = Path("/etc/flip/time_format").read_text().strip() == "24"
+    except OSError:
+        clock_24h = False
+    date = datetime.fromtimestamp(row["created"]).astimezone().strftime("%b %d, %H:%M" if clock_24h else "%b %d, %I:%M %p")
+    body = row["body"] if full else row["body"].replace("\n", " ").replace("\r", " ")[:60]
+    peer = "".join(" " if ord(c) < 32 else c for c in row["peer"])
+    return "\t".join(escaped(row[key]) for key in ("id", "direction", "status")) + "\t" + \
+        "\t".join(escaped(value) for value in (date, peer, body)) + "\n"
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] not in ("send", "resend", "list", "list-ui", "show-ui", "delete", "ingest"):
+        raise ValueError("usage: flip-sms send NUMBER TEXT | resend ID | list | list-ui | show-ui ID | delete ID | ingest")
+    if sys.argv[1] not in ("send", "resend"):
+        store = MessageStore()
+        try:
+            # unconfirmed: what is not settled stays for the next ingest (the command "ingest" itself says so, exit 3)
+            ingested = store.ingest() if sys.argv[1] == "ingest" else \
+                catch_up(store.db, store.ingest, "Message processing")
+            if sys.argv[1] == "list-ui":
+                output = "".join(ui_row(row) for row in store.list(100))
+            elif sys.argv[1] == "list":
+                output = "\n".join(f'{r["peer"]} ({r["status"]})\n{r["body"]}\n' for r in store.list())
+            elif sys.argv[1] == "ingest":               # counts (message_store.IngestSummary), not message ids
+                output = f"messages {ingested.messages} consumed {ingested.consumed} unread {ingested.unread}\n"
+            else:
+                if len(sys.argv) != 3 or not re.fullmatch(r"[a-f0-9]{32,64}", sys.argv[2]):
+                    raise ValueError("Invalid message identifier")
+                if sys.argv[1] == "delete":
+                    store.delete(sys.argv[2]); output = "OK\n"
+                else:
+                    store.mark_read(sys.argv[2]); output = ui_row(store.get(sys.argv[2]), full=True)
+            sys.stdout.write(output)
+        finally:
+            store.close()
+        return
+    # Exclude SIM reconfiguration and another SMS list/send across mode changes.
+    os.makedirs("/run/lock", exist_ok=True)
+    with open("/run/lock/flip-modem.lock", "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("Radio is busy; try again shortly") from None
+        if sys.argv[1] == "resend":
+            if len(sys.argv) != 3 or not re.fullmatch(r"[a-f0-9]{32,64}", sys.argv[2]):
+                raise ValueError("Invalid message identifier")
+            output = send(None, None, resend=sys.argv[2])
+        else:
+            if len(sys.argv) != 4:
+                raise ValueError("Number and message are required")
+            output = send(sys.argv[2], sys.argv[3])
+    sys.stdout.write(output)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Unconfirmed as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(3)
+    except CommitUncertain:
+        # send and resend: only their first record (before the modem) can get here; nothing was sent
+        print("Message not sent: storage unconfirmed" if sys.argv[1] in ("send", "resend") else
+              "Message storage unconfirmed", file=sys.stderr)
+        sys.exit(1 if sys.argv[1] in ("send", "resend") else 3)
+    except sqlite3.Error:
+        print("Message storage unavailable; check before resending", file=sys.stderr)
+        sys.exit(1)
+    except (OSError, RuntimeError, ValueError) as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(1)

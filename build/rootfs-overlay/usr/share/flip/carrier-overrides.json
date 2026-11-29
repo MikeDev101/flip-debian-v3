@@ -1,0 +1,43 @@
+{
+  "2641": {
+    "source": "https://www.usmobile.com/help/docs/troubleshooting-and-setup/apn-settings",
+    "apns": [
+      {
+        "carrier": "US Mobile Warp",
+        "mcc": "311",
+        "mnc": "480",
+        "apn": "vzwinternet",
+        "type": "default,supl",
+        "protocol": "IPV4V6",
+        "roaming_protocol": "IPV4V6"
+      },
+      {
+        "carrier": "US Mobile Warp IMS",
+        "mcc": "311",
+        "mnc": "480",
+        "apn": "VZWIMS",
+        "type": "ims,ia",
+        "protocol": "IPV4V6",
+        "roaming_protocol": "IPV4V6"
+      },
+      {
+        "carrier": "US Mobile Warp MMS",
+        "mcc": "311",
+        "mnc": "480",
+        "apn": "VZWAPP",
+        "type": "cbs,mms",
+        "protocol": "IPV4V6",
+        "roaming_protocol": "IPV4V6",
+        "mmsc": "http://mms.vtext.com/servlets/mms",
+        "mmsport": "80",
+        "profile_id": "4",
+        "modem_cognitive": "true"
+      }
+    ],
+    "mms_settings": {
+      "uaProfTagName": "Profile",
+      "maxMessageSize": "1200000",
+      "uaProfUrl": "http://uaprof.vtext.com/tcl/tcl4058g/tcl4058g.xml"
+    }
+  }
+}

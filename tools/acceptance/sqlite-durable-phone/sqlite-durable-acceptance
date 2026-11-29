@@ -1,0 +1,590 @@
+#!/usr/bin/python3 -B
+"""Actual-store durability acceptance on disposable files; never a network/send test."""
+import argparse
+import contextlib
+import errno
+import gc
+import hashlib
+import importlib.machinery
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import sqlite3
+import stat
+import sys
+import tempfile
+import types
+import unittest
+from unittest import mock
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+HELLO = "00040A9121436587090000621151320300000AE8329BFD4697D9EC37"
+REAL_FSYNC = os.fsync
+CLI_OUTCOMES = []
+
+
+def admitted_root(host):
+    supplied = os.environ.get("CAL_TEST_TMPDIR", "")
+    if not supplied:
+        raise ValueError("CAL_TEST_TMPDIR is required")
+    root = Path(supplied)
+    if root.is_symlink() or root.resolve() != root or not root.is_dir():
+        raise ValueError("fixture data must be an existing canonical directory")
+    if host:
+        if os.geteuid() == 0:
+            raise ValueError("host fixture requires an unprivileged uid")
+        if os.uname().machine.startswith(("arm", "aarch")):
+            raise ValueError("host bypass is not allowed on ARM")
+        if root.name != "data" or not root.parent.name.startswith("sqlite-durable-host-"):
+            raise ValueError("host data is not an admitted disposable directory")
+    elif os.geteuid() != 10100 or not re.fullmatch(r"/var/tmp/flip-run\.[A-Za-z0-9]+/data", str(root)):
+        raise ValueError("phone fixture requires uid10100 and private flip-run data")
+    if root.stat().st_uid != os.geteuid() or list(root.iterdir()):
+        raise ValueError("fixture data must be owned by this uid and empty")
+    return root
+
+
+def install_guard(root):
+    def inside(value, directory_fd=None):
+        if isinstance(value, int) and value >= 0:
+            value = os.readlink("/proc/self/fd/" + str(value))
+        if not isinstance(value, (str, bytes, os.PathLike)):
+            return False
+        value = os.fsdecode(value)
+        path = Path(value)
+        if not path.is_absolute() and isinstance(directory_fd, int) and directory_fd >= 0:
+            path = Path(os.readlink("/proc/self/fd/" + str(directory_fd))) / path
+        return value != ":memory:" and not value.startswith("file:") and path.resolve().is_relative_to(root)
+
+    def guard(event, args):
+        if event in ("socket.__new__", "socket.getaddrinfo", "subprocess.Popen", "os.exec"):
+            raise PermissionError("fixture forbids network and child execution")
+        if event == "sqlite3.connect" and not inside(args[0]):
+            raise PermissionError("SQLite path is outside private fixture data")
+        if event == "open" and isinstance(args[0], (str, bytes, os.PathLike)):
+            path = Path(os.fsdecode(args[0])).resolve()
+            if any(path.is_relative_to(Path(p)) for p in ("/run", "/var/lib/flip", "/usr/local/lib/flip")):
+                raise PermissionError("fixture forbids real runtime and person data")
+            mode, flags = args[1], args[2]
+            writing = (isinstance(mode, str) and any(c in mode for c in "wa+x")) or \
+                      (isinstance(flags, int) and flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC))
+            if writing and not inside(path):
+                raise PermissionError("fixture write is outside private data")
+        index = {"os.mkdir": 2, "os.rmdir": 1, "os.remove": 1, "os.chmod": 2, "os.chown": 3}.get(event)
+        if index is not None and not inside(args[0], args[index]):
+            raise PermissionError("fixture mutation is outside private data")
+        if event in ("os.rename", "os.link") and not all(inside(args[i], args[i + 2]) for i in range(2)):
+            raise PermissionError("fixture publication is outside private data")
+        if event == "os.symlink":
+            raise PermissionError("fixture publication is outside private data")
+
+    sys.addaudithook(guard)
+
+
+class DirectoryFault:
+    """Only Python os.fsync of this directory; SQLite's native C syncs remain real."""
+    def __init__(self, directory):
+        self.directory = directory.stat()
+        self.calls = 0
+        self.failures = set()
+
+    def fail(self, *calls):
+        self.failures = {self.calls + c for c in calls}
+
+    def __call__(self, fd):
+        info = os.fstat(fd)
+        if stat.S_ISDIR(info.st_mode) and os.path.samestat(info, self.directory):
+            self.calls += 1
+            if self.calls in self.failures:
+                raise OSError(errno.EIO, "fixture parent-sync fault")
+        return REAL_FSYNC(fd)
+
+
+class Acceptance(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="case-", dir=BASE)
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.stack = contextlib.ExitStack()
+        self.addCleanup(self.stack.close)
+        self.fault = DirectoryFault(self.root)
+        self.stack.enter_context(mock.patch("os.fsync", self.fault))
+
+    def connection(self):
+        db = durable.connect(self.root / "probe.sqlite")
+        self.stack.callback(db.close)
+        db.executescript("CREATE TABLE probe(value INTEGER PRIMARY KEY)")
+        with db:
+            db.execute("INSERT INTO probe VALUES(0)")
+        return db
+
+    def fresh_values(self, name="probe.sqlite"):
+        with contextlib.closing(sqlite3.connect(self.root / name)) as db:
+            return [r[0] for r in db.execute("SELECT value FROM probe ORDER BY value")]
+
+    def messages(self):
+        store = message_store.MessageStore(self.root)
+        self.stack.callback(store.close)
+        (self.root / "messages").mkdir()
+        return store
+
+    def spool(self, name="synthetic"):
+        path = self.root / "messages" / (name + ".pdu")
+        path.write_text(HELLO + "\n")
+        return path
+
+    def counts(self, db):
+        return tuple(db.execute("SELECT COUNT(*) FROM " + table).fetchone()[0]
+                     for table in ("messages", "raw_pdus", "message_notification_outbox"))
+
+    def cli_describe(self, root):
+        out, err = io.StringIO(), io.StringIO()
+        escaped = None
+        status = None
+        with mock.patch.dict(os.environ, {"FLIP_SMS_STORE": str(root)}):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                try:
+                    status = mms_cli.main(["describe", "synthetic-id"])
+                except BaseException as error:
+                    escaped = type(error).__name__
+        outcome = dict(case=self._testMethodName, status=status)
+        if escaped:
+            outcome["escaped_exception"] = escaped
+        CLI_OUTCOMES.append(outcome)
+        self.assertIsNone(escaped, "actual flip-mms main leaked a constructor exception: " + str(escaped))
+        self.assertNotIn("Traceback", out.getvalue() + err.getvalue())
+        self.assertNotIn(str(self.root), out.getvalue() + err.getvalue())
+        self.assertNotIn(str(HERE), out.getvalue() + err.getvalue())
+        parsed = json.loads(out.getvalue())
+        self.assertIsInstance(parsed, dict)
+        outcome["json"] = parsed
+        return status, parsed
+
+    def test_actual_mms_cli_healthy_describe(self):
+        store = self.messages()
+        mms = mms_store.MmsStore(self.root)
+        self.stack.callback(mms.db.close)
+        with store.db:
+            store.db.execute("INSERT INTO messages VALUES(?,?,?,?,?,?,?)",
+                             ("synthetic-id", "outgoing", "+15550100000", 1, "synthetic text", "Sent", "mms"))
+        status, result = self.cli_describe(self.root)
+        self.assertEqual(status, 0)
+        self.assertEqual(result["id"], "synthetic-id")
+        self.assertEqual(result["status"], "Sent")
+        self.assertEqual(result["parts"], [])
+        gc.collect()                       # main is tested in-process; its production entry is one-shot
+
+    def test_actual_mms_cli_readonly_constructor_failure(self):
+        directory = self.root / "readonly-cli-store"
+        directory.mkdir()
+        with contextlib.closing(sqlite3.connect(directory / "messages.sqlite")) as db:
+            db.execute("CREATE TABLE constructor_probe(value)")
+            db.commit()
+        directory.chmod(0o500)
+        try:
+            status, result = self.cli_describe(directory)
+        finally:
+            directory.chmod(0o700)
+            gc.collect()
+        self.assertEqual(status, 1)
+        self.assertIsInstance(result.get("error"), str)
+        self.assertTrue(result["error"])
+        self.assertNotIn("not sent", json.dumps(result).lower())
+        self.assertNotIn(result.get("status"), ("Sent", "Received", "Unknown"))
+        with contextlib.closing(sqlite3.connect(directory / "messages.sqlite")) as db:
+            self.assertFalse(db.execute("SELECT 1 FROM sqlite_master WHERE name='mms'").fetchone())
+
+    def test_actual_mms_cli_native_constructor_uncertainty(self):
+        if not NATIVE:
+            self.skipTest("native interposer not requested")
+        directory = self.root / "native-cli-store"
+        directory.mkdir()
+        target = directory / "messages.sqlite"
+        with contextlib.closing(sqlite3.connect(target)) as db:
+            db.execute("CREATE TABLE constructor_probe(value)")
+            db.commit()
+        trace = self.root / "native-cli-trace"
+        with mock.patch.dict(os.environ, {"SQLITE_AUDIT_DB": str(target), "SQLITE_AUDIT_LOG": str(trace),
+                                         "SQLITE_AUDIT_FAULT": "db-all"}):
+            status, result = self.cli_describe(directory)
+            os.environ["SQLITE_AUDIT_FAULT"] = "off"
+        self.assertEqual(status, 3)          # approved local-storage uncertainty; describe never submitted anything
+        self.assertEqual(result.get("status"), "Unconfirmed")
+        self.assertIsInstance(result.get("error"), str)
+        self.assertTrue(result["error"])
+        self.assertNotIn("not sent", json.dumps(result).lower())
+        self.assertTrue(any(line.split(" ", 2)[1:] == ["1", str(target)]
+                            for line in trace.read_text().splitlines()))
+        gc.collect()
+        with contextlib.closing(durable.connect(target)) as reopened:
+            reopened.barrier()
+            self.assertEqual(reopened.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+
+    def test_admission_negative_controls(self):
+        with self.assertRaises(PermissionError):
+            sqlite3.connect("/var/lib/flip/fixture-must-not-open.sqlite")
+        with self.assertRaises(PermissionError):
+            open("/run/flip-modem.events", "a")
+        with self.assertRaises(PermissionError):
+            socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+
+    def test_healthy_schema_and_all_store_write_delete(self):
+        store = self.messages()
+        self.assertEqual(sms_pdu.decode_pdu(HELLO)["text"], "hellohello")
+        mid = store.outgoing("+15550100000", "synthetic text", 1)
+        store.accepted(mid, 1, 1, 7)
+        self.assertEqual(store.get(mid)["status"], "Sent")
+        store.delete(mid)
+        self.assertEqual(self.counts(store.db), (0, 0, 0))
+        mms = mms_store.MmsStore(self.root)
+        self.stack.callback(mms.db.close)
+        mid = mms.create_outgoing(["+15550100000"], "synthetic MMS",
+                                  [("text/plain", "synthetic.txt", b"synthetic attachment")])
+        mms.finish_outgoing(mid, "Sent", "sent", "synthetic-transaction", "synthetic-network-id")
+        self.assertEqual(store.get(mid)["status"], "Sent")
+        self.assertEqual(mms.describe(mid)["parts"][0]["size"], 20)
+        store.delete(mid)
+        self.assertFalse((self.root / "mms" / mid).exists())
+        self.assertEqual(mms.db.execute("SELECT COUNT(*) FROM mms").fetchone()[0], 0)
+        self.assertEqual(mms.db.execute("SELECT COUNT(*) FROM mms_parts").fetchone()[0], 0)
+        # The actual stock-config parser reads a fixture file instead of /run.
+        config = self.root / "carrier.json"
+        config.write_text("{}\n")
+        self.stack.enter_context(mock.patch.object(call_store.emergency_calls_logged, "__defaults__", (str(config),)))
+        calls = call_store.CallStore(self.root, boot="synthetic-boot")
+        self.stack.callback(calls.close)
+        events = self.root / "events"
+        events.write_text('1 +FLIPCALLID: 1,0123456789abcdef.1\n'
+                          '1 +FLIPCALL: 4,1,1,"+15550100000"\n'
+                          '2 +FLIPCALL: idle\n')
+        calls.sync(events)
+        rows = calls.list()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["status"], "Missed")
+        self.assertEqual(calls.delete(rows[0]["id"]), 1)
+        calls.sync(events)
+        self.assertEqual(calls.list(), [])
+        for db in (store.db, mms.db, calls.db):
+            self.assertEqual(db.execute("PRAGMA journal_mode").fetchone()[0], "delete")
+            self.assertEqual(db.execute("PRAGMA synchronous").fetchone()[0], 3)
+            self.assertEqual(db.execute("PRAGMA cache_spill").fetchone()[0], 0)
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+
+    def test_pre_parent_sync_rolls_back(self):
+        db = self.connection()
+        self.fault.fail(1)
+        with self.assertRaises(sqlite3.OperationalError) as caught:
+            with db:
+                db.execute("INSERT INTO probe VALUES(1)")
+        self.assertNotIsInstance(caught.exception, durable.CommitUncertain)
+        self.assertEqual(self.fresh_values(), [0])
+        self.assertFalse(db.in_transaction)
+        with db:
+            db.execute("INSERT INTO probe VALUES(2)")
+        self.assertEqual(self.fresh_values(), [0, 2])
+
+    def test_post_parent_sync_is_uncertain_but_readable(self):
+        db = self.connection()
+        self.fault.fail(2)
+        with self.assertRaises(durable.CommitUncertain):
+            with db:
+                db.execute("INSERT INTO probe VALUES(1)")
+        self.assertEqual(self.fresh_values(), [0, 1])
+        self.assertFalse(db.poisoned)
+        db.barrier()
+        self.assertEqual(self.fresh_values(), [0, 1])
+
+    def test_new_ingest_pre_failure_keeps_spool(self):
+        store = self.messages()
+        path = self.spool()
+        self.fault.fail(1)
+        with self.assertRaises(sqlite3.OperationalError) as caught:
+            store.ingest()
+        self.assertNotIsInstance(caught.exception, durable.CommitUncertain)
+        self.assertTrue(path.exists())
+        self.assertEqual(self.counts(store.db), (0, 0, 0))
+        self.assertEqual(store.ingest().messages, 1)
+        self.assertFalse(path.exists())
+        self.assertEqual(self.counts(store.db), (1, 1, 1))
+
+    def test_post_ingest_then_failed_dedup_barrier_and_healthy_retry(self):
+        store = self.messages()
+        path = self.spool()
+        self.fault.fail(2)
+        with self.assertRaises(durable.CommitUncertain):
+            store.ingest()
+        self.assertTrue(path.exists())
+        self.assertEqual(self.counts(store.db), (1, 1, 1))
+        self.fault.fail(1)
+        with self.assertRaises(durable.CommitUncertain):
+            store.ingest()
+        self.assertTrue(path.exists())
+        self.assertEqual(self.counts(store.db), (1, 1, 1))
+        self.assertEqual(store.ingest(), message_store.IngestSummary(0, 1, 0))      # the dedup's own barrier
+        self.assertFalse(path.exists())
+        self.assertEqual(self.counts(store.db), (1, 1, 1))
+        self.assertEqual(store.ingest(), message_store.IngestSummary(0, 0, 0))
+        # One private aggregate event, then no second event and no pending outbox.
+        events = self.root / "message-events"
+        self.assertTrue(store.notify_pending(events))
+        self.assertFalse(store.notify_pending(events))
+        self.assertEqual(events.read_text().count("+FLIPSMS: received"), 1)
+        self.assertEqual(self.counts(store.db), (1, 1, 0))
+
+    def test_call_delete_pre_and_post_parent_fault(self):
+        config = self.root / "carrier.json"
+        config.write_text("{}\n")
+        self.stack.enter_context(mock.patch.object(call_store.emergency_calls_logged, "__defaults__", (str(config),)))
+        calls = call_store.CallStore(self.root, boot="synthetic-boot")
+        self.stack.callback(calls.close)
+        events = self.root / "events"
+        events.write_text('1 +FLIPCALL: 4,1,1,"+15550100000"\n2 +FLIPCALL: idle\n')
+        calls.sync(events)
+        identifier = calls.list()[0]["id"]
+        self.fault.fail(1)
+        with self.assertRaises(sqlite3.OperationalError) as caught:
+            calls.delete(identifier)
+        self.assertNotIsInstance(caught.exception, durable.CommitUncertain)
+        self.assertEqual(len(calls.list()), 1)
+        self.fault.fail(2)
+        with self.assertRaises(durable.CommitUncertain):
+            calls.delete(identifier)
+        self.assertEqual(calls.list(), [])
+        calls.db.barrier()
+        calls.sync(events)
+        self.assertEqual(calls.list(), [])
+
+    def test_mms_status_pre_and_post_parent_fault(self):
+        messages = self.messages()
+        store = mms_store.MmsStore(self.root)
+        self.stack.callback(store.db.close)
+        mid = store.create_outgoing(["+15550100000"], "synthetic MMS", [])
+        self.fault.fail(1)
+        with self.assertRaises(sqlite3.OperationalError) as caught:
+            store.finish_outgoing(mid, "Sent", "sent", "synthetic-transaction")
+        self.assertNotIsInstance(caught.exception, durable.CommitUncertain)
+        self.assertEqual(messages.get(mid)["status"], "Sending")
+        self.assertEqual(store.describe(mid)["state"], "sending")
+        self.fault.fail(2)
+        with self.assertRaises(durable.CommitUncertain):
+            store.finish_outgoing(mid, "Sent", "sent", "synthetic-transaction")
+        self.assertEqual(messages.get(mid)["status"], "Sent")
+        self.assertEqual(store.describe(mid)["state"], "sent")
+        store.db.barrier()
+        messages.delete(mid)
+        self.assertEqual(self.counts(messages.db), (0, 0, 0))
+
+    def test_helper_constructor_failures_close_descriptors(self):
+        path = self.root / "invalid.sqlite"
+        before = len(os.listdir("/proc/self/fd"))
+        enabled = gc.isenabled()
+        gc.disable()                       # collection must not hide a constructor descriptor leak
+        try:
+            for _ in range(24):
+                with self.assertRaises(sqlite3.NotSupportedError):
+                    durable.connect(path, isolation_level=None)
+            self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+            path.write_bytes(b"synthetic invalid SQLite database" * 8)
+            for _ in range(24):
+                with self.assertRaises(sqlite3.DatabaseError):
+                    durable.connect(path)
+            self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+        finally:
+            if enabled:
+                gc.enable()
+
+    def test_three_store_setup_failures_close_descriptors(self):
+        config = self.root / "carrier.json"
+        config.write_text("{}\n")
+        self.stack.enter_context(mock.patch.object(call_store.emergency_calls_logged, "__defaults__", (str(config),)))
+        cases = (("sms", message_store.MessageStore, "messages.sqlite"),
+                 ("call", call_store.CallStore, "calls.sqlite"),
+                 ("mms", mms_store.MmsStore, "messages.sqlite"))
+        for name, factory, filename in cases:
+            with self.subTest(store=name):
+                healthy = self.root / (name + "-healthy")
+                healthy.mkdir()
+                obj = factory(healthy)              # positive control: the real constructor works when writable
+                obj.db.close()
+                directory = self.root / (name + "-readonly-parent")
+                directory.mkdir()
+                with contextlib.closing(sqlite3.connect(directory / filename)) as plain:
+                    plain.execute("CREATE TABLE fixture_setup(value)")
+                    plain.commit()
+                directory.chmod(0o500)
+                before = len(os.listdir("/proc/self/fd"))
+                enabled = gc.isenabled()
+                gc.disable()                       # deterministic cleanup admission, not a permanent-leak claim
+                try:
+                    for _ in range(8):
+                        with self.assertRaises(sqlite3.OperationalError):
+                            factory(directory)
+                    self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+                finally:
+                    directory.chmod(0o700)
+                    if enabled:
+                        gc.enable()
+                    gc.collect()                   # outside the assertion; clean even a deliberately RED run
+
+    def test_python_commit_error_poison_routing_only(self):
+        # Deliberately a Python MRO simulation, NOT a native SQLite C fault.
+        class RefusedCommit(sqlite3.Connection):
+            refusing = False
+            def commit(self):
+                if self.refusing:
+                    raise sqlite3.OperationalError("synthetic unclassified COMMIT failure")
+                return super().commit()
+        class Injected(durable.Connection, RefusedCommit):
+            pass
+        db = sqlite3.connect(self.root / "poison.sqlite", factory=Injected)
+        self.stack.callback(db.close)
+        db.executescript("CREATE TABLE probe(value)")
+        db.execute("INSERT INTO probe VALUES(1)")
+        db.refusing = True
+        with self.assertRaises(durable.CommitUncertain):
+            db.commit()
+        self.assertTrue(db.poisoned)
+        db.refusing = False
+        for action in (db.barrier, db.commit, lambda: db.execute("SELECT 1"),
+                       lambda: db.executescript("CREATE TABLE forbidden(value)")):
+            with self.assertRaises(durable.CommitUncertain):
+                action()
+
+    def test_native_commit_failure_poison_and_reopen(self):
+        if not NATIVE:
+            self.skipTest("native interposer not requested; Python simulation is separate")
+        db = self.connection()
+        trace = self.root / "native-sync-trace"
+        with mock.patch.dict(os.environ, {"SQLITE_AUDIT_DB": str(self.root / "probe.sqlite"),
+                                         "SQLITE_AUDIT_LOG": str(trace), "SQLITE_AUDIT_FAULT": "db-all"}):
+            with self.assertRaises(durable.CommitUncertain):
+                with db:
+                    db.execute("INSERT INTO probe VALUES(1)")
+            self.assertTrue(db.poisoned)
+            os.environ["SQLITE_AUDIT_FAULT"] = "off"
+            for action in (db.barrier, db.commit, lambda: db.execute("SELECT 1"),
+                           lambda: db.executescript("CREATE TABLE forbidden(value)")):
+                with self.assertRaises(durable.CommitUncertain):
+                    action()
+            db.close()
+            with contextlib.closing(durable.connect(self.root / "probe.sqlite")) as reopened:
+                reopened.barrier()
+                self.assertEqual([r[0] for r in reopened.execute("SELECT value FROM probe")], [0])
+                self.assertEqual(reopened.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+        self.assertTrue(any(line.split(" ", 2)[1:] == ["1", str(self.root / "probe.sqlite")]
+                            for line in trace.read_text().splitlines()))
+
+    def test_native_commit_ingest_keeps_spool_until_reopen(self):
+        if not NATIVE:
+            self.skipTest("native interposer not requested")
+        store = self.messages()
+        path = self.spool()
+        trace = self.root / "native-sync-trace"
+        with mock.patch.dict(os.environ, {"SQLITE_AUDIT_DB": str(self.root / "messages.sqlite"),
+                                         "SQLITE_AUDIT_LOG": str(trace), "SQLITE_AUDIT_FAULT": "db-all"}):
+            with self.assertRaises(durable.CommitUncertain):
+                store.ingest()
+            self.assertTrue(store.db.poisoned)
+            self.assertTrue(path.exists())
+            os.environ["SQLITE_AUDIT_FAULT"] = "off"
+            for action in (store.ingest, store.db.barrier):
+                with self.assertRaises(durable.CommitUncertain):
+                    action()
+            self.assertTrue(path.exists())
+            store.close()
+            reopened = message_store.MessageStore(self.root)
+            self.stack.callback(reopened.close)
+            self.assertEqual(reopened.ingest().messages, 1)
+            self.assertEqual(self.counts(reopened.db), (1, 1, 1))
+            self.assertFalse(path.exists())
+            self.assertEqual(reopened.ingest(), message_store.IngestSummary(0, 0, 0))
+        self.assertTrue(any(line.split(" ", 2)[1:] == ["1", str(self.root / "messages.sqlite")]
+                            for line in trace.read_text().splitlines()))
+
+
+def main():
+    global BASE, NATIVE, durable, message_store, call_store, mms_store, sms_pdu, mms_cli
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", action="store_true", help="native host disposable directory only")
+    parser.add_argument("--native", action="store_true", help="use the staged guarded native-sync interposer")
+    parser.add_argument("--native-child", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    BASE = admitted_root(args.host)
+    closure = json.loads((HERE / "source-closure.json").read_text())
+    for leaf, item in closure["files"].items():
+        if Path(leaf).name != leaf or hashlib.sha256((HERE / leaf).read_bytes()).hexdigest() != item["sha256"]:
+            raise ValueError("staged source closure does not match")
+    sys.path.insert(0, str(HERE))
+    import native_test_support
+    if Path(native_test_support.__file__).resolve().parent != HERE:
+        raise ValueError("native builder dependency was not loaded from staged closure")
+    architecture = "host" if args.host else "arm"
+    library = HERE / "libflip-atomic.so"
+    native_test_support.elf_identity(library.read_bytes(), architecture)
+    os.environ["FLIP_ATOMIC_LIBRARY"] = str(library)  # staged/hash-checked only; never inherited or installed fallback
+    NATIVE = args.native or args.native_child
+    if NATIVE and "sqlite-durable-fault.so" not in closure["files"]:
+        raise ValueError("native mode requires a hash-checked staged interposer")
+    if NATIVE:
+        native_test_support.elf_identity((HERE / "sqlite-durable-fault.so").read_bytes(), architecture)
+    if args.native and not args.native_child:
+        env = os.environ.copy()
+        for key in ("SQLITE_AUDIT_DB", "SQLITE_AUDIT_LOG", "SQLITE_AUDIT_FAULT"):
+            env.pop(key, None)
+        env["LD_PRELOAD"] = str(HERE / "sqlite-durable-fault.so")
+        argv = [sys.executable, "-B", str(HERE / "sqlite-durable-acceptance"), "--native-child"]
+        if args.host:
+            argv.append("--host")
+        os.execve(sys.executable, argv, env)
+    for key in ("SQLITE_AUDIT_DB", "SQLITE_AUDIT_LOG", "SQLITE_AUDIT_FAULT"):
+        os.environ.pop(key, None)
+    install_guard(BASE)
+    sys.path.insert(0, str(HERE))
+    import flip_atomic
+    native = flip_atomic._library()
+    for name in ("flip_atomic_write_file", "flip_atomic_rewrite_file", "flip_atomic_write_owned_file", "flip_atomic_write_limited_file"):
+        getattr(native, name)
+    import sqlite_durable as durable
+    import sms_pdu
+    import mms_pdu
+    # Flat flip-run packaging, actual module bytes; no alternate parser/migration implementation.
+    package = types.ModuleType("mms")
+    package.__path__ = []
+    package.mms_pdu = mms_pdu
+    sys.modules["mms"], sys.modules["mms.mms_pdu"] = package, mms_pdu
+    import message_store
+    import call_store
+    import mms_store
+    import mms_net                       # preload actual flat dependencies before the CLI prepends installed paths
+    for module in (native_test_support, flip_atomic, durable, sms_pdu, mms_pdu, message_store, call_store, mms_store, mms_net):
+        if Path(module.__file__).resolve().parent != HERE:
+            raise ValueError("CLI dependency was not loaded from its staged closure")
+    loader = importlib.machinery.SourceFileLoader("fixture_flip_mms", str(HERE / "flip-mms"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    mms_cli = importlib.util.module_from_spec(spec)
+    saved_path = list(sys.path)
+    try:
+        loader.exec_module(mms_cli)      # complete actual CLI module, not an AST/extracted substitute
+    finally:
+        sys.path[:] = saved_path
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(Acceptance)
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    clean = not list(BASE.iterdir())
+    report = dict(result="PASS" if result.wasSuccessful() and clean else "FAIL", tests=result.testsRun,
+                  failures=len(result.failures), errors=len(result.errors), uid=os.geteuid(), cleanup=clean,
+                  native_commit_fault=NATIVE, python_barrier_fault=True, python_commit_simulation=True,
+                  cli_outcomes=CLI_OUTCOMES,
+                  skipped=len(result.skipped),
+                  python=sys.version.split()[0], sqlite=sqlite3.sqlite_version,
+                  closure_sha256=hashlib.sha256((HERE / "source-closure.json").read_bytes()).hexdigest())
+    print("SQLITE_DURABLE_ACCEPTANCE " + json.dumps(report, sort_keys=True))
+    return int(report["result"] != "PASS")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

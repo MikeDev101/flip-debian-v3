@@ -1,0 +1,539 @@
+#!/usr/bin/python3 -B
+"""Bounded, one-shot media preparation, file selection and voice-note encoding."""
+import argparse
+import hashlib
+import json
+import mimetypes
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import wave
+
+ROOT = Path(os.environ.get("FLIP_MEDIA_ROOT", "/var/lib/flip/media"))
+CACHE = Path(os.environ.get("FLIP_MEDIA_CACHE", "/run/flip-media"))
+# A 3GPP file (an MMS video: stock FPMessaging's video/3gpp, stored as part-NN.3gp) holds a video, or only sound. Python
+# calls every one audio (3.13+) or nothing at all (before): a video here, until no picture is found in it.
+THREE_GPP = {".3gp": "video/3gpp", ".3gpp": "video/3gpp", ".3g2": "video/3gpp2"}
+
+
+def media_kind(path):
+    return THREE_GPP.get(path.suffix.lower()) or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+
+
+def emit(*fields):
+    print("\t".join(str(v).replace("\\", "\\\\").replace("\t", "\\t").replace("\r", "\\r").replace("\n", "\\n").replace("\0", "�") for v in fields))
+
+
+def private_dir(path):
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(path, 0o700)
+    return path
+
+
+def roots():
+    result = [(ROOT.resolve(), "Phone")]
+    try:
+        for line in Path("/proc/self/mountinfo").read_text().splitlines():
+            head, tail = line.split(" - ", 1)
+            source = tail.split()[1]
+            if source.startswith("/dev/mmcblk1"):
+                mount = head.split()[4].replace("\\040", " ").replace("\\134", "\\")
+                result.append((Path(mount).resolve(), "microSD"))
+    except (OSError, ValueError, IndexError):
+        pass
+    return result
+
+
+def regular(path):
+    path = Path(path).resolve(strict=True)
+    info = path.stat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size > 512 * 1024 * 1024:
+        raise ValueError("File unavailable")
+    return path
+
+
+def convert(arguments, timeout=40):
+    """ARGUMENTS: "-i" PATH, ffmpeg's output options (with -f), the output path. The parser runs as its own user and
+    gets only the two files, opened here (media_parser: flip-hookd bounds its memory, time and output)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib/flip"))
+    import media_parser
+    if arguments[0] != "-i" or "-f" not in arguments[2:-1]:
+        raise ValueError("Media unavailable")
+    source = os.open(arguments[1], os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK | os.O_CLOEXEC)
+    try:
+        if not stat.S_ISREG(os.fstat(source).st_mode):
+            raise ValueError("Media unavailable")
+        target = os.open(arguments[-1], os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o666)
+        try:
+            code, _ = media_parser.run(["-v", "error", "-nostdin", "-y", "-threads", "1", "-filter_threads", "1",
+                "-max_alloc", "33554432", "-protocol_whitelist", "fd", "-fd", media_parser.INPUT, "-i", "fd:",
+                *arguments[2:-1], "-threads", "1", "-fd", media_parser.OUTPUT, "fd:"], source, target, timeout)
+        finally:
+            os.close(target)
+    finally:
+        os.close(source)
+    if code:
+        raise ValueError("Media unavailable")
+
+
+def prepare(path, token):
+    path = regular(path)
+    if not re.fullmatch(r"[a-f0-9]{32}", token):
+        raise ValueError("Invalid media session")
+    directory = private_dir(private_dir(CACHE) / token)
+    kind = media_kind(path)
+    image, audio, duration = "", "", 0
+    if kind.startswith(("image/", "video/")):
+        size = 640 if kind.startswith("image/") and kind != "image/gif" else 208
+        output = directory / "image.bgra"
+        try:
+            convert(["-i", str(path), "-map", "0:v:0", "-an", "-sn", "-vf",
+                f"scale={size}:{size}:force_original_aspect_ratio=decrease:flags=bilinear,pad={size}:{size}:(ow-iw)/2:(oh-ih)/2:color=black",
+                "-frames:v", "1", "-pix_fmt", "bgra", "-c:v", "rawvideo", "-f", "rawvideo", str(output)])
+            if output.stat().st_size != size * size * 4:
+                raise ValueError("Image unavailable")
+            image = str(output)
+        except ValueError:
+            if path.suffix.lower() not in THREE_GPP:
+                raise
+            output.unlink(missing_ok=True)
+            kind = kind.replace("video/", "audio/")                  # a 3GPP file of sound only
+    if kind.startswith(("audio/", "video/")):
+        output = directory / "audio.wav"
+        try:
+            convert(["-i", str(path), "-map", "0:a:0", "-vn", "-sn", "-t", "600",
+                     "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-f", "wav", str(output)])
+            with wave.open(str(output)) as wav:
+                duration = round(wav.getnframes() * 1000 / wav.getframerate())
+            audio = str(output)
+        except (ValueError, wave.Error):
+            output.unlink(missing_ok=True)
+            if kind.startswith("audio/"):
+                raise
+    if kind.startswith("text/") or kind in ("application/json", "application/xml"):
+        # Plain-text display only. Attachments are never evaluated or executed.
+        with path.open("rb") as source: data = source.read(65536).decode("utf-8", "replace")
+        data = "".join(c if c in "\n\t" or ord(c) >= 32 else "�" for c in data)
+        image = str(directory / "text.txt")
+        Path(image).write_text(data)
+    emit(kind, image, audio, duration, path.name, str(path))
+
+
+def wallpaper(path):
+    path = regular(path)
+    if not (mimetypes.guess_type(path.name)[0] or "").startswith("image/"):
+        raise ValueError("Image unavailable")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib/flip"))
+    from flip_atomic import PublicationUnconfirmed, write_bytes
+    target = os.environ.get("FLIP_WALLPAPER_STATE", "/var/lib/flip/wallpaper")
+    # BGRA at the dimensions of the Home content area. Dim at publication
+    # rather than blending a translucent overlay for every clock redraw.
+    with tempfile.TemporaryDirectory(prefix="wallpaper-", dir=private_dir(CACHE)) as tmp:
+        output = Path(tmp) / "wallpaper.bgra"
+        convert(["-i", str(path), "-map", "0:v:0", "-an", "-sn", "-vf",
+            "scale=240:272:force_original_aspect_ratio=increase:flags=bilinear,crop=240:272",
+            "-frames:v", "1", "-pix_fmt", "bgra", "-c:v", "rawvideo", "-f", "rawvideo", str(output)])
+        if output.stat().st_size != 240 * 272 * 4:
+            raise ValueError("Image unavailable")
+        data = output.read_bytes().translate(bytes((value // 4 for value in range(256))))
+        try:
+            write_bytes(target, data, mode=0o600)
+        except PublicationUnconfirmed:
+            return 3
+    return 0
+
+
+CONTACT_PHOTO_SIDE = 96
+
+
+def contact_photo(path, contact):
+    """Stock Gallery "Set as contact photo": the photo centre-cropped to a square, CONTACT_PHOTO_SIDE pixels, as BGRA
+    in FLIP_CONTACT_PHOTOS/<contact id>.bgra (the interface draws it as it is; the contact page and the call show it)."""
+    path = regular(path)
+    if not re.fullmatch(r"[1-9][0-9]{0,9}", contact) or int(contact) >= 2**32:
+        raise ValueError("Invalid contact")
+    if not (mimetypes.guess_type(path.name)[0] or "").startswith("image/"):
+        raise ValueError("Image unavailable")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib/flip"))
+    from flip_atomic import PublicationUnconfirmed, write_bytes
+    side = CONTACT_PHOTO_SIDE
+    directory = private_dir(Path(os.environ.get("FLIP_CONTACT_PHOTOS", "/var/lib/flip/contact-photos")))
+    with tempfile.TemporaryDirectory(prefix="contact-photo-", dir=private_dir(CACHE)) as tmp:
+        output = Path(tmp) / "photo.bgra"
+        convert(["-i", str(path), "-map", "0:v:0", "-an", "-sn", "-vf",
+            f"scale={side}:{side}:force_original_aspect_ratio=increase:flags=bilinear,crop={side}:{side}",
+            "-frames:v", "1", "-pix_fmt", "bgra", "-c:v", "rawvideo", "-f", "rawvideo", str(output)])
+        if output.stat().st_size != side * side * 4:
+            raise ValueError("Image unavailable")
+        try:
+            write_bytes(directory / f"{contact}.bgra", output.read_bytes(), mode=0o600)
+        except PublicationUnconfirmed:
+            return 3
+    return 0
+
+
+def directory_entries(kind, path, newest=False):
+    """One bounded, root-checked ordering for picker, Gallery and image navigation."""
+    allowed = roots()
+    if newest and Path(path) == ROOT / "DCIM" / "Camera" and not Path(path).exists():
+        private_dir(Path(path))
+    directory = Path(path).resolve(strict=True)
+    if not any(directory.is_relative_to(root) for root, _ in allowed) or not directory.is_dir():
+        raise ValueError("Folder unavailable")
+    entries = []
+    modified = {}
+    for child in directory.iterdir():
+        if child.name.startswith("."): continue
+        if len(entries) >= 8192: raise ValueError("Folder too large")
+        try:
+            resolved = child.resolve(strict=True)
+            if not any(resolved.is_relative_to(root) for root, _ in allowed): continue
+            info = resolved.stat()
+            mime = "directory" if stat.S_ISDIR(info.st_mode) else mimetypes.guess_type(child.name)[0] or "application/octet-stream"
+            if mime != "directory":
+                if not stat.S_ISREG(info.st_mode): continue
+                if kind != "files" and not mime.startswith({"images": "image/", "videos": "video/", "audio": "audio/"}[kind]): continue
+            entries.append((child, mime, info.st_size, child.name, "", ""))
+            modified[child] = info.st_mtime_ns
+        except OSError:
+            continue
+    entries.sort(key=lambda row: (row[1] != "directory", -modified[row[0]] if newest else row[3].casefold(), row[3].casefold(), row[3]))
+    return entries
+
+
+def listing(kind, path, offset, newest=False, limit=50):
+    if limit < 1 or limit > 50 or offset < 0:
+        raise ValueError("Invalid media range")
+    if path == "":
+        for root, title in roots(): emit(root, "directory", 0, title, "", "")
+        return
+    entries = directory_entries(kind, path, newest)
+    emit("", "meta", int(offset + limit < len(entries)), offset, len(entries), "")
+    for entry in entries[offset:offset + limit]: emit(*entry)
+
+
+def neighbors(path, order):
+    """A three-entry window, not a resident copy of a potentially large album."""
+    if order not in ("gallery", "files", "favourites"):
+        raise ValueError("Invalid media order")
+    current = Path(os.path.abspath(path))
+    regular(current)
+    if order == "favourites":                  # the favourites view walks the favourites, wherever they are
+        current = current.resolve()
+        entries = favourite_images()
+    else:
+        entries = [row for row in directory_entries("images", str(current.parent), order == "gallery")
+                   if row[1].startswith("image/")]
+    if order == "files":
+        # Files' native C comparator is strcasecmp in the C locale, then strcmp.
+        # Python's Unicode casefold would reorder accented/non-ASCII filenames.
+        entries.sort(key=lambda row: (os.fsencode(row[3]).lower(), os.fsencode(row[3])))
+    index = next((i for i, row in enumerate(entries) if row[0] == current), None)
+    if index is None:
+        raise ValueError("Image unavailable")
+    emit(current, "neighbors", index + 1, len(entries),
+         entries[index - 1][0] if index else "",
+         entries[index + 1][0] if index + 1 < len(entries) else "")
+
+
+# Favourites (stock JrdGallery: Mark as favourite / Remove as favourite, View favourites): one resolved path per
+# line in a hidden file of the phone's media root, written whole and durably under a lock. A favourite whose file is
+# gone from phone storage is dropped at the next change; one on a microSD card that is not inserted is kept.
+FAVOURITES_MAX = 2000
+
+
+def favourites_file():
+    return ROOT / ".favourites"
+
+
+def favourite_lines():
+    try:
+        text = favourites_file().read_bytes().decode("utf-8")
+    except FileNotFoundError:
+        return []
+    except (OSError, UnicodeError):
+        raise ValueError("Favourites unavailable")
+    return [line for line in text.split("\n") if line.startswith("/")][:FAVOURITES_MAX]
+
+
+def favourite_images():
+    """The favourites that are images in a media root now, newest first (the Gallery's order), each once."""
+    allowed = [root for root, _ in roots()]
+    rows, seen = [], set()
+    for line in favourite_lines():
+        try:
+            path = Path(line).resolve(strict=True)
+            info = path.stat()
+        except OSError:
+            continue
+        mime = mimetypes.guess_type(path.name)[0] or ""
+        if path in seen or not stat.S_ISREG(info.st_mode) or not mime.startswith("image/"):
+            continue
+        if not any(path.is_relative_to(root) for root in allowed):
+            continue
+        seen.add(path)
+        rows.append(((path, mime, info.st_size, path.name, "", ""), info.st_mtime_ns))
+    rows.sort(key=lambda row: (-row[1], row[0][3].casefold(), row[0][3]))
+    return [row[0] for row in rows]
+
+
+def favourite(path, state):
+    import fcntl
+    path = regular(path)
+    if not (mimetypes.guess_type(path.name)[0] or "").startswith("image/") or \
+            not any(path.is_relative_to(root) for root, _ in roots()):
+        raise ValueError("Image unavailable")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib/flip"))
+    from flip_atomic import PublicationUnconfirmed, write_bytes
+    phone = ROOT.resolve()
+    with open(ROOT / ".favourites.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        kept = set()
+        for line in favourite_lines():
+            entry = Path(line)
+            if entry != path and not (entry.is_relative_to(phone) and not entry.exists()):
+                kept.add(line)
+        if state == "on":
+            kept.add(str(path))
+        if len(kept) > FAVOURITES_MAX:
+            raise ValueError("Too many favourites")
+        try:
+            write_bytes(favourites_file(), "".join(line + "\n" for line in sorted(kept)).encode("utf-8"), mode=0o600)
+        except PublicationUnconfirmed:
+            return 3
+    emit(path, "favourite", int(state == "on"), "", "", "")
+    return 0
+
+
+def favourites_listing(offset, limit=50):
+    if limit < 1 or limit > 50 or offset < 0:
+        raise ValueError("Invalid media range")
+    entries = favourite_images()
+    emit("", "meta", int(offset + limit < len(entries)), offset, len(entries), "")
+    for entry in entries[offset:offset + limit]: emit(*entry)
+
+
+SELECTION_MAX = 100                      # what a select mode of the interface holds (PAGE_PICKS)
+
+
+def selection(path, limit, favourites=False):
+    """Select all: every photo of a folder (not its sub-folders), or every favourite, newest first as the Gallery
+    shows them, at most LIMIT; the meta row says whether there are more and how many there are in all."""
+    if limit < 1 or limit > SELECTION_MAX:
+        raise ValueError("Invalid media range")
+    entries = favourite_images() if favourites else [e for e in directory_entries("images", path, True) if e[1] != "directory"]
+    emit("", "meta", int(limit < len(entries)), 0, len(entries), "")
+    for entry in entries[:limit]: emit(*entry)
+
+
+THUMB_SIDE = 70
+# 40: a row picture (Music albums); 70: the Gallery grid; 120: Now playing; 140: a photo in a conversation bubble
+THUMB_SIDES = (40, THUMB_SIDE, 120, THUMB_SIDE * 2)
+THUMB_BYTES = 64 * THUMB_SIDE * THUMB_SIDE * 4      # the cache in RAM: 64 grid tiles, or 16 bubble photos (1.2 MiB)
+# A picture inside an audio file (ID3 APIC, MP4 covr, FLAC/Vorbis picture) is its first video stream.
+AUDIO_PICTURES = {".mp3", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".flac"}
+
+
+def trim_thumbnails(directory, budget=THUMB_BYTES):
+    """Newest first, as many thumbnails as fit in the budget, whatever their sides."""
+    files = [p for p in directory.iterdir() if re.fullmatch(r'thumb-[a-f0-9]{32}\.bgra', p.name)]
+    files.sort(key=lambda p: p.lstat().st_mtime_ns, reverse=True)
+    used = 0
+    for path in files:
+        used += path.lstat().st_size
+        if used > budget:
+            path.unlink(missing_ok=True)
+
+
+def thumbnails(token, paths, side=THUMB_SIDE):
+    """One bounded worker; stream each finished thumbnail, never full images. A song gives the picture it holds, a
+    video its first frame."""
+    if not re.fullmatch(r"[a-f0-9]{32}", token) or not 1 <= len(paths) <= 12 or side not in THUMB_SIDES:
+        raise ValueError("Invalid thumbnail batch")
+    directory = private_dir(private_dir(CACHE) / token)
+    for original in paths:
+        temporary = None
+        try:
+            path = regular(original)
+            # a photo; a video's first frame (a chat bubble's poster); the picture a song holds
+            if not media_kind(path).startswith(('image/', 'video/')) and path.suffix.lower() not in AUDIO_PICTURES:
+                raise ValueError("Image unavailable")
+            info = path.stat()
+            identity = f'{path}\0{info.st_dev}\0{info.st_ino}\0{info.st_size}\0{info.st_mtime_ns}\0{info.st_ctime_ns}'
+            if side != THUMB_SIDE: identity += f'\0{side}'
+            key = hashlib.sha256(identity.encode()).hexdigest()[:32]
+            output = directory / f'thumb-{key}.bgra'
+            cached = output.lstat() if output.exists() or output.is_symlink() else None
+            if not cached or not stat.S_ISREG(cached.st_mode) or cached.st_size != side * side * 4:
+                temporary = directory / f'.thumb-{key}-{secrets.token_hex(4)}.tmp'
+                fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_CLOEXEC, 0o600)
+                os.close(fd)
+                convert(['-i', str(path), '-map', '0:v:0', '-an', '-sn', '-vf',
+                    f'scale={side}:{side}:force_original_aspect_ratio=increase:flags=bilinear,crop={side}:{side}',
+                    '-frames:v', '1', '-pix_fmt', 'bgra', '-c:v', 'rawvideo', '-f', 'rawvideo', str(temporary)], timeout=8)
+                if temporary.stat().st_size != side * side * 4:
+                    raise ValueError("Thumbnail unavailable")
+                os.replace(temporary, output)
+            os.utime(output, None, follow_symlinks=False)
+            trim_thumbnails(directory)
+            emit(original, output, 0, '', '', '')
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            emit(original, '', 1, '', '', '')
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+        sys.stdout.flush()
+
+
+def fsync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try: os.fsync(fd)
+    finally: os.close(fd)
+
+
+def save(path, name, source_fd=None):
+    if source_fd is None:
+        path = regular(path)
+        source = path.open('rb')
+    else:
+        if source_fd < 3: raise ValueError('Invalid file descriptor')
+        source = os.fdopen(source_fd, 'rb')
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 512*1024*1024:
+            source.close(); raise ValueError('File unavailable')
+    directory = private_dir(ROOT / "Downloads")
+    name = Path(name.replace('\\','/')).name.strip().lstrip(".") or Path(path).name
+    name = "".join(c for c in name if ord(c) >= 32) or "Attachment"
+    suffix = Path(name).suffix
+    if len(suffix.encode('utf-8','replace')) > 16: suffix = ''
+    stem = name[:-len(suffix)] if suffix else name
+    name = stem.encode('utf-8','replace')[:180].decode('utf-8','ignore') + suffix
+    destination = directory / name
+    temporary = directory / ('.flip-save-' + str(os.getpid()) + '-' + secrets.token_hex(8))
+    try:
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with source, os.fdopen(fd, 'wb') as output:
+            shutil.copyfileobj(source, output, 65536)
+            output.flush(); os.fsync(output.fileno())
+        for index in range(1000):
+            candidate = destination if not index else directory / f"{destination.stem} ({index}){destination.suffix}"
+            try:
+                os.link(temporary, candidate)  # atomic publish; never overwrite
+                break
+            except FileExistsError:
+                continue
+        else: raise ValueError('Storage unavailable')
+        temporary.unlink(); fsync_directory(directory)
+        emit(str(candidate), 'saved', candidate.stat().st_size, candidate.name, '', '')
+    finally:
+        source.close()
+        temporary.unlink(missing_ok=True)
+
+
+# Longer than a recording (the daemon's 120 s) plus its encoding: an older temporary is from a run that was
+# killed or lost power. A recording in progress is always younger.
+RECORDING_LEFTOVER_AGE = 600
+
+
+def sweep_recordings(directory):
+    """Removes what an interrupted recording left behind: its hidden temporaries, and the empty placeholder
+    that earlier versions created under the final name. A voice note with content is never touched."""
+    now = time.time()
+    for entry in directory.iterdir():
+        name = entry.name
+        hidden = name.startswith(".Voice note") and name.endswith((".wav", ".m4a", ".wav.stop"))
+        placeholder = name.startswith("Voice note") and name.endswith(".m4a")
+        if not (hidden or placeholder):
+            continue
+        try:
+            st = entry.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(st.st_mode) or now - st.st_mtime < RECORDING_LEFTOVER_AGE or (placeholder and st.st_size):
+            continue
+        entry.unlink(missing_ok=True)
+
+
+def record(path, session=None):
+    if session is not None and (len(session) != 32 or any(c not in "0123456789abcdef" for c in session)):
+        raise ValueError("Invalid recording")
+    directory = private_dir(ROOT / "Recordings")
+    path = Path(path).resolve()
+    if path.parent != directory.resolve() or path.suffix != ".m4a": raise ValueError("Invalid recording")
+    sweep_recordings(directory)
+    if os.path.lexists(path): raise ValueError("Invalid recording")   # never replace a voice note
+    raw = directory / ("." + path.stem + ".wav")
+    stopped = Path(str(raw) + ".stop")
+    encoded = directory / ("." + path.stem + ".m4a")
+    success = published = False
+    try:
+        if stopped.exists(): raise ValueError("Recording too short")
+        cmd = ["flip-audio-native", *(("--session", session) if session else ()), "record", str(raw)]
+        capture = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, text=True)
+        for line in capture.stdout:
+            if re.fullmatch(r'RECORDING [0-9]+\n', line):
+                print('STARTED ' + line.split()[1], flush=True)
+        if capture.wait(timeout=5): raise ValueError("Recording unavailable")
+        with wave.open(str(raw)) as wav: duration = round(wav.getnframes()*1000/wav.getframerate())
+        convert(["-i", str(raw), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "aac", "-b:a", "16k", "-f", "mp4", str(encoded)])
+        if encoded.stat().st_size == 0: raise ValueError("Recording unavailable")   # an encoder that wrote nothing
+        with encoded.open("rb") as output: os.fsync(output.fileno())
+        # The final name appears only for a complete file (no placeholder), never over another one, and
+        # survives a power cut once the directory is synced; until then the save is not reported.
+        os.link(encoded, path); published = True
+        fsync_directory(directory)
+        emit(str(path), "audio/mp4", path.stat().st_size, path.name, "", duration)
+        sys.stdout.flush()
+        success = True                    # only once the interface has been told
+    finally:
+        raw.unlink(missing_ok=True); encoded.unlink(missing_ok=True)
+        stopped.unlink(missing_ok=True)
+        if published and not success:
+            path.unlink(missing_ok=True)
+
+
+def main():
+    os.umask(0o077)
+    private_dir(ROOT)
+    for folder in ("Pictures", "Videos", "Music", "Recordings", "Downloads"): private_dir(ROOT / folder)
+    p = argparse.ArgumentParser()
+    sub = p.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("list"); a.add_argument("kind", choices=("files", "images", "videos", "audio")); a.add_argument("path", nargs="?", default=""); a.add_argument("offset", nargs="?", type=int, default=0); a.add_argument("--newest", action="store_true"); a.add_argument("--limit",type=int,default=50)
+    a = sub.add_parser("neighbors"); a.add_argument("path"); a.add_argument("order", choices=("gallery", "files", "favourites"))
+    a = sub.add_parser("favourite"); a.add_argument("path"); a.add_argument("state", choices=("on", "off"))
+    a = sub.add_parser("favourites"); a.add_argument("offset", nargs="?", type=int, default=0); a.add_argument("--limit", type=int, default=50)
+    a = sub.add_parser("paths"); a.add_argument("path", nargs="?", default=""); a.add_argument("--favourites", action="store_true"); a.add_argument("--limit", type=int, default=SELECTION_MAX)
+    a = sub.add_parser("thumbnails"); a.add_argument("--side", type=int, default=THUMB_SIDE); a.add_argument("token"); a.add_argument("paths",nargs='+')
+    a = sub.add_parser("prepare"); a.add_argument("path"); a.add_argument("token")
+    a = sub.add_parser("save"); a.add_argument("--fd", type=int); a.add_argument("path"); a.add_argument("name")
+    a = sub.add_parser("record"); a.add_argument("--session"); a.add_argument("path")
+    a = sub.add_parser("wallpaper"); a.add_argument("path")
+    a = sub.add_parser("contact-photo"); a.add_argument("path"); a.add_argument("contact")
+    a = p.parse_args()
+    if a.cmd == "list": listing(a.kind, a.path, a.offset, a.newest, a.limit)
+    elif a.cmd == "neighbors": neighbors(a.path, a.order)
+    elif a.cmd == "favourite": return favourite(a.path, a.state)
+    elif a.cmd == "favourites": favourites_listing(a.offset, a.limit)
+    elif a.cmd == "paths": selection(a.path, a.limit, a.favourites)
+    elif a.cmd == "thumbnails": thumbnails(a.token, a.paths, a.side)
+    elif a.cmd == "prepare": prepare(a.path, a.token)
+    elif a.cmd == "save": save(a.path, a.name, a.fd)
+    elif a.cmd == "wallpaper": return wallpaper(a.path)
+    elif a.cmd == "contact-photo": return contact_photo(a.path, a.contact)
+    else: record(a.path, a.session)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired, wave.Error):
+        print("Media unavailable", file=sys.stderr)
+        sys.exit(1)

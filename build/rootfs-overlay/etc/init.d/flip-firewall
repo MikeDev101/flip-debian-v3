@@ -1,0 +1,18 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          flip-firewall
+# Required-Start:    mountkernfs
+# Required-Stop:
+# X-Start-Before:    networking ssh
+# Default-Start:     S
+# Default-Stop:
+# Short-Description: Inbound firewall before any network interface is up (usr/local/sbin/flip-firewall)
+### END INIT INFO
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+case "${1:-}" in
+start|restart|force-reload) flip-firewall start || echo "flip-firewall: not fully installed" >&2 ;;
+stop) ;;                      # stays on until the power goes: an interface may still be up while the system stops
+status) exec flip-firewall status ;;
+*) echo "usage: $0 start|status" >&2; exit 2 ;;
+esac
+exit 0

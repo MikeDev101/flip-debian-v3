@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Cellular service: SIM, registration on LTE, signal bars, IMS registration, emergency numbers and alert channels.
+SILENT: reads the backend's published status file and asks the running backend four status queries over its own
+socket, exactly as the acceptance collectors do (tools/radio-reboot-check.py, tools/radio-recovery-check.py):
+AT+CIREG? (IMS registration), AT+FLIPECC=911 and AT+FLIPECC=112 (answered by flip-rild from its own list: never
+dialled), AT+FLIPCBSTATE (alert channel configuration). Never dials, sends no message, changes no setting.
+Nothing identifying is printed: no number, operator, cell or SIM identity; codes and counts only.
+
+Sources: status file "pid sim registration technology strength bars" (build/tools/flip-rild.c publish(); path =
+socket + ".status"); its meaning as the status bar reads it (build/gui/shell.c cellular_status: sim 1 ready, 0 none,
+2 locked; registration 1 home, 5 roaming, 2 searching; technology 7 or 9 = LTE; bars 0..4); "+CIREG: n,1" = IMS
+registered; ECC reply fields (flip-rild.c ecc_query; 911 and 112 always
+match, tools/telephony/emergency/ecc.c); CB reply (build/tools/rild-cb.h cb_query); radio started at boot only with
+/etc/flip/autostart-modem (build/rootfs-overlay/etc/init.d/flip-radio).
+
+    FLIP_ROOT        fixture tree for the host tests (empty on the phone)
+    FLIP_MODEM_SOCK  the backend's socket (default /run/flip-modem.sock, as in usr/local/sbin/flip-ims)"""
+import json
+import os
+import re
+import socket
+import sys
+
+ROOT = os.environ.get("FLIP_ROOT", "")
+SOCK = os.environ.get("FLIP_MODEM_SOCK") or ROOT + "/run/flip-modem.sock"
+ITEMS = ("modem-ready", "status-file", "sim", "sim-files", "registered", "lte", "signal-bars", "ims", "emergency-911",
+         "emergency-112", "emergency-list", "alert-channels", "ipv6-carrier-policy")
+fails = 0
+
+
+def say(status, item, text):
+    global fails
+    print("%-5s %-22s %s" % (status, item, text))
+    fails += status == "FAIL"
+
+
+def read(path, *, strip=True):
+    try:
+        with open(path) as handle:
+            value = handle.read()
+            return value.strip() if strip else value
+    except (OSError, UnicodeError):
+        return None
+
+
+def ask(command):
+    """The backend's reply to one command, or None. Bounded: 2 s per step, 4 KiB."""
+    try:
+        with socket.socket(socket.AF_UNIX) as connection:
+            connection.settimeout(2)
+            connection.connect(SOCK)
+            connection.sendall(command.encode() + b"\n")
+            connection.shutdown(socket.SHUT_WR)
+            data = b""
+            while len(data) < 4096:
+                block = connection.recv(1024)
+                if not block:
+                    break
+                data += block
+            return data.decode("ascii", "replace")
+    except OSError:
+        return None
+
+
+def reply_json(command):
+    """The JSON object on the line before the final OK, or None."""
+    answer = ask(command)
+    if not answer or answer.splitlines()[-1:] != ["OK"]:
+        return None
+    for line in answer.splitlines():
+        if line.startswith("{"):
+            try:
+                value = json.loads(line)
+            except ValueError:
+                return None
+            return value if isinstance(value, dict) else None
+    return None
+
+
+def check_ipv6_carrier_policy():
+    item = "ipv6-carrier-policy"
+    path = ROOT + "/proc/sys/net/optr"
+    if not os.path.exists(path):
+        say("INFO", item, "the kernel has no MediaTek operator option")
+        return
+    current = read(path)
+    properties = read(ROOT + "/run/android-props", strip=False)
+    if properties is None or current is None:
+        say("FAIL", item, "kernel setting or carrier properties are unreadable")
+        return
+    key = "persist.vendor.operator.optr="
+    operator = next((line[len(key):] for line in reversed(properties.split("\n")) if line.startswith(key)), "")
+    expected = "12" if operator in ("OP12", "OP17") else "0"  # stock netdagent.rc
+    if current == expected:
+        say("PASS", item, "kernel setting matches the carrier pack")
+    else:
+        say("FAIL", item, "kernel setting differs from the selected carrier policy")
+
+
+def main():
+    if not os.path.exists(ROOT + "/etc/flip/autostart-modem"):
+        for item in ITEMS:
+            say("TODO", item, "not checked: the radio is not set to start at boot (/etc/flip/autostart-modem absent)")
+        return
+    done = set()
+
+    def todo(reason, *items):
+        for item in items:
+            if item not in done:
+                say("TODO", item, "not checked: " + reason)
+                done.add(item)
+
+    def report(status, item, text):
+        say(status, item, text)
+        done.add(item)
+
+    boot = read(ROOT + "/sys/kernel/ccci/boot") or ""                           # flip-modem modem_ready: md1:4
+    report("PASS" if "md1:4" in boot else "FAIL", "modem-ready",
+           "modem firmware running (md1:4)" if "md1:4" in boot else "modem not in its running state")
+    check_ipv6_carrier_policy()
+
+    values = (read(SOCK + ".status") or "").split()
+    try:
+        pid, sim, registration, technology = (int(v) for v in values[:4])
+        bars = int(values[5]) if len(values) >= 6 else None
+    except ValueError:
+        values = []
+    if len(values) < 5 or read(ROOT + "/proc/%d/comm" % pid) != "flip-rild":
+        report("FAIL", "status-file", "status not published by a running flip-rild" if values else "status file missing or unreadable")
+        todo("no live status", "sim", "sim-files", "registered", "lte", "signal-bars", "ims", "emergency-list", "alert-channels")
+    else:
+        report("PASS", "status-file", "published by the running flip-rild")
+        status, text = {1: ("PASS", "SIM ready"), 0: ("FAIL", "no SIM"), 2: ("FAIL", "SIM locked (PIN or PUK)")}.get(
+            sim, ("FAIL", "SIM state unknown (%d)" % sim))
+        report(status, "sim", text)
+        if sim == 1:
+            # The SIM's files as root's tools read them (the voicemail number for "1", the phone's own number): a
+            # header read of EF_UST (6F38), nothing written. Root was refused from 056edb1e to 2026-11-23 unseen.
+            reply = ask("AT+FLIPSIMREAD=6F38,meta")
+            lines = (reply or "").splitlines()
+            if len(lines) == 2 and lines[1] == "OK" and lines[0].startswith("{"):
+                report("PASS", "sim-files", "SIM files readable by root's tools (voicemail number, own number)")
+            else:
+                report("FAIL", "sim-files", "SIM file read refused or unanswered: " +
+                       (lines[0][:60] if lines and lines[0].startswith("ERROR") else "no reply"))
+        else:
+            todo("no ready SIM", "sim-files")
+        if registration not in (1, 5):
+            report("FAIL", "registered", "searching" if registration == 2 else "not registered (state %d)" % registration)
+            todo("not registered", "lte", "signal-bars", "ims", "emergency-list", "alert-channels")
+        else:
+            report("PASS", "registered", "registered (%s)" % ("home" if registration == 1 else "roaming"))
+            lte = technology in (7, 9)
+            report("PASS" if lte else "FAIL", "lte", "on LTE" if lte else "registered but not on LTE (technology %d)" % technology)
+            if bars is None or not 0 <= bars <= 4:
+                report("FAIL", "signal-bars", "no bar count in the status")
+            elif bars == 0:
+                # 0 bars is right when the cell is below stock's lowest RSRP threshold: say so, and fail only when the
+                # adapter's own signal state shows a level the bars should have reached (the computation is broken).
+                state = re.search(r'"level":(-?\d+).*?"rsrp":(-?\d+).*?"rsrp_thresholds":\[(-?\d+)', ask("AT+FLIPSIGNALSTATE") or "")
+                if state and int(state.group(1)) == 0 and 0 < int(state.group(2)) <= 140 and -int(state.group(2)) < int(state.group(3)):
+                    report("INFO", "signal-bars", "0 of 4 bars: weak signal (RSRP -%s dBm, below the lowest bar at %s)"
+                           % (state.group(2), state.group(3)))
+                else:
+                    report("FAIL", "signal-bars", "0 of 4 bars while registered and the signal state does not explain it")
+            else:
+                report("PASS", "signal-bars", "%d of 4 bars" % bars)
+            if lte:
+                match = re.search(r"\+CIREG:\s*\d+,\s*(\d+)", ask("AT+CIREG?") or "")
+                if not match:
+                    report("FAIL", "ims", "no answer to the IMS status query")
+                elif match[1] == "1":
+                    report("PASS", "ims", "IMS registered")
+                else:
+                    report("FAIL", "ims", "IMS not registered (%s)" % match[1])
+            todo("not on LTE", "ims")
+
+    # Emergency numbers: works without SIM or registration, so asked whenever the backend answers.
+    for number in ("911", "112"):
+        value = reply_json("AT+FLIPECC=" + number)
+        item = "emergency-" + number
+        if value is None:
+            report("FAIL", item, "no answer to the emergency-number query")
+        elif value.get("candidate") is True:
+            report("PASS", item, "%s is treated as an emergency number" % number)
+        else:
+            report("FAIL", item, "%s is NOT treated as an emergency number" % number)
+        if number == "911" and value is not None and "emergency-list" not in done:
+            count = value.get("radio_count")
+            if isinstance(count, int) and count > 0:
+                report("PASS", "emergency-list", "%d numbers in the radio's list" % count)
+            else:
+                report("FAIL", "emergency-list", "the radio's emergency list has not arrived (count %s)" % count)
+    todo("no answer from the backend", "emergency-list")
+
+    if "alert-channels" not in done:
+        value = reply_json("AT+FLIPCBSTATE")
+        generation, applied = (value or {}).get("generation"), (value or {}).get("applied")
+        if value is None:
+            report("FAIL", "alert-channels", "no answer to the alert-channel query")
+        elif isinstance(generation, int) and generation > 0 and generation == applied:
+            report("PASS", "alert-channels", "alert channel configuration applied")
+        else:
+            report("FAIL", "alert-channels", "alert channels not applied (generation %s, applied %s)" % (generation, applied))
+
+
+if __name__ == "__main__":
+    main()
+    sys.exit(fails)

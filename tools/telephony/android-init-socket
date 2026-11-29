@@ -1,0 +1,51 @@
+#!/usr/bin/python3 -B
+"""android-init-socket: start a program with Android init "socket" lines.
+
+  android-init-socket [-d DIR] NAME:TYPE[:MODE[:UID[:GID]]] [...] -- PROGRAM [ARGS...]
+
+Like init's `socket NAME stream 660 user group`: create an AF_UNIX socket bound
+at DIR/NAME (default /dev/socket), chmod MODE (octal, default 660), leave it
+UNlistened (the daemon calls listen()), and pass it via ANDROID_SOCKET_NAME=<fd>,
+which bionic's android_get_control_socket() reads. TYPE: stream|dgram|seqpacket.
+"""
+import os
+import socket
+import sys
+
+TYPES = {"stream": socket.SOCK_STREAM, "dgram": socket.SOCK_DGRAM,
+         "seqpacket": socket.SOCK_SEQPACKET}
+
+
+def main(argv):
+    d = "/dev/socket"
+    if argv[:1] == ["-d"]:
+        d, argv = argv[1], argv[2:]
+    if "--" not in argv:
+        sys.exit(__doc__)
+    i = argv.index("--")
+    specs, prog = argv[:i], argv[i + 1:]
+    if not prog:
+        sys.exit(__doc__)
+    os.makedirs(d, exist_ok=True)
+    for spec in specs:
+        parts = spec.split(":")
+        name, kind = parts[0], parts[1] if len(parts) > 1 else "stream"
+        mode = int(parts[2], 8) if len(parts) > 2 else 0o660
+        path = os.path.join(d, name)
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
+        s = socket.socket(socket.AF_UNIX, TYPES[kind])
+        s.bind(path)
+        if len(parts) > 3:
+            os.chown(path, int(parts[3]), int(parts[4]) if len(parts) > 4 else -1)
+        os.chmod(path, mode)
+        fd = s.detach()
+        os.set_inheritable(fd, True)
+        os.environ["ANDROID_SOCKET_" + name] = str(fd)
+    os.execvp(prog[0], prog)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

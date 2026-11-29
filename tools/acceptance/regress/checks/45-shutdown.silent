@@ -1,0 +1,62 @@
+#!/bin/sh
+# Shutdown provenance: the request wrappers are installed, the journal is private, and the last shutdown it recorded
+# before this boot was clean; the radio shutdown of the last power-off completed. SILENT: reads the journal and the
+# radio shutdown log, and runs the installer's read-only status.
+# Sources: tools/platform/power-provenance/README.md (journal path, record format, reading rule "request + stop =
+# clean and attributed; stop only = clean, by a signal to init or telinit; neither = not clean"), docs/platform/
+# shutdown-provenance.md, build/configure-rootfs.sh (installer installed as /usr/local/sbin/flip-power-provenance),
+# build/rootfs-overlay/etc/init.d/flip-radio-shutdown and tools/radio-reboot-check.py (radio shutdown log).
+# Caller process names from the journal are printed (README: process names and PIDs only, no arguments).
+#   FLIP_ROOT          fixture tree for the host tests (empty on the phone)
+#   FLIP_POWER_STATUS  the installer's status command (default: flip-power-provenance --root / --allow-live-root status)
+set -u
+. "${0%/*}/../checklib.sh"
+need_tools awk sed grep tail cat stat
+STATUS=${FLIP_POWER_STATUS:-/usr/local/sbin/flip-power-provenance --root / --allow-live-root status}
+LOG=$R/state/logs/shutdown-requests.log
+RADIO=$R/var/log/flip-radio-shutdown.log
+
+if $STATUS > /dev/null 2>&1; then say PASS wrappers "request wrappers installed and recognised (installer status)"
+else say FAIL wrappers "installer status says the request wrappers are not (completely) installed, or it did not run"; fi
+
+boot=""; read -r boot 2>/dev/null < "$R/proc/sys/kernel/random/boot_id"
+if [ -L "$LOG" ] || { [ -e "$LOG" ] && [ ! -f "$LOG" ]; }; then
+	say FAIL journal "$LOG is not a regular file: the recorder refuses to write it"
+	say TODO last-recorded-shutdown "not checked: no usable journal"
+elif [ ! -e "$LOG" ]; then
+	say TODO journal "no journal yet: no shutdown recorded since installation"
+	say TODO last-recorded-shutdown "not checked: no journal"
+elif [ -z "$boot" ]; then
+	say FAIL journal "the current boot id is unreadable"
+	say TODO last-recorded-shutdown "not checked: current boot unknown"
+else
+	[ "$(mode "$LOG")" = 600 ] && say PASS journal "private journal (0600)" || say FAIL journal "mode $(mode "$LOG"), want 600"
+	# Records in order (rotated generation first). Only well-formed v1 records count; a fragment left by a writer
+	# that died mid-line is skipped. Prints: request|stop|none <runlevel> <first caller name>
+	verdict=$(cat "$LOG.1" "$LOG" 2>/dev/null | awk -v now="$boot" '
+		$1 == "v1" && $4 ~ /^boot=/ && $5 ~ /^action=/ && $6 ~ /^runlevel=[016-]$/ && $7 ~ /^chain=/ {
+			b = substr($4, 6); if (b == now) next
+			if (b != last) { last = b; request = ""; stop = "" }
+			level = substr($6, 10); caller = substr($7, 7); sub(/\/.*/, "", caller); sub(/^[0-9]*:/, "", caller)
+			if ($5 == "action=stop" && level != "-") stop = level; else if (level == "-") request = caller
+		}
+		END { if (last == "") print "none"; else print (request != "" ? "request" : "-"), (stop != "" ? stop : "-"), request }')
+	set -- $verdict
+	case "$1:${2:-}" in
+	none:) say TODO last-recorded-shutdown "no record from an earlier boot" ;;
+	request:[016]) say PASS last-recorded-shutdown "requested by ${3:-?} and the stop sequence (runlevel $2) ran: clean" ;;
+	-:[016]) say INFO last-recorded-shutdown "stop sequence (runlevel $2) without a request: clean, by a signal to init or telinit" ;;
+	request:-) say FAIL last-recorded-shutdown "requested by ${3:-?} but no stop sequence was recorded: not clean, or stop recording broke" ;;
+	*) say FAIL last-recorded-shutdown "journal could not be read" ;;
+	esac
+fi
+say TODO unrecorded-shutdowns "a boot that ended with no record at all (power loss, watchdog, direct system call) is invisible in this journal"
+
+# The radio shutdown client's own log of the last stop (rotated at every stop): completion line and stage results.
+if [ ! -e "$RADIO" ]; then say TODO radio-shutdown "no radio shutdown log yet"
+elif grep -q 'radio shutdown complete' "$RADIO"; then
+	say PASS radio-shutdown "the last radio shutdown completed ($(sed -n 's/.*\(dereg=[0-9]* radio=[0-9]* modem=[0-9]*\).*/\1/p' "$RADIO" | tail -n 1))"
+elif grep -q '^power-off charging boot: no radio was started$' "$RADIO" && grep -q '^radio already stopped$' "$RADIO"; then
+	say PASS radio-shutdown "the last boot was power-off charging: no radio was started, none to stop"
+else say FAIL radio-shutdown "the last radio shutdown did not complete"; fi
+finish

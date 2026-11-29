@@ -1,0 +1,34 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          flip-firstboot
+# Required-Start:    $local_fs
+# Required-Stop:
+# X-Start-Before:    ssh dbus flip-radio
+# Default-Start:     S
+# Default-Stop:
+# Short-Description: Per-phone identity and stock first-boot defaults
+### END INIT INFO
+# The image carries no per-device identity (configure-rootfs.sh removes it): each phone makes its own
+# SSH host keys and machine-id here, only when absent. Stock first-boot defaults are applied once, so a later
+# choice of the user always wins (stock def_wifi_on=true; def_bluetooth_on=false needs nothing).
+[ "$1" = start ] || exit 0
+ls /etc/ssh/ssh_host_*_key >/dev/null 2>&1 || ssh-keygen -A
+# dbus-uuidgen --ensure refuses an empty file (the image ships one), so write a new id whenever it is not valid.
+if ! grep -qxE '[0-9a-f]{32}' /etc/machine-id 2>/dev/null; then
+	dbus-uuidgen > /etc/machine-id.new && mv -f /etc/machine-id.new /etc/machine-id
+fi
+mkdir -p /var/lib/dbus /var/lib/flip
+[ -e /var/lib/dbus/machine-id ] || ln -s /etc/machine-id /var/lib/dbus/machine-id
+# Phone storage, as Files shows it. The apps make only their own folder in it (Note, Music's playlists), so on a
+# fresh install the first note could not be saved until another app had made it. Without the set-group-ID bit
+# /var/lib/flip passes on, so the apps' folders are plain 0700 too.
+[ -d /var/lib/flip/media ] || ! id flip-ui >/dev/null 2>&1 ||
+	{ install -d -m 0700 -o flip-ui -g flip-ui /var/lib/flip/media && chmod g-s /var/lib/flip/media; }
+if [ ! -e /var/lib/flip/first-boot-done ]; then
+	touch /etc/flip/autostart-wifi
+	# The setup pages (docs/ui/first-boot.md) run on this first boot only: the interface removes the mark at their
+	# end. A phone already in use never gets it (its first boot is behind it).
+	printf '1\n' > /etc/flip/setup_pending && chown flip-ui:flip-ui /etc/flip/setup_pending 2>/dev/null
+	touch /var/lib/flip/first-boot-done
+fi
+sync

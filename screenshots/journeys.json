@@ -1,0 +1,280 @@
+{
+  "about": {
+    "day": "2026-11-21",
+    "files": [
+      "20261121-052440-journey-about-software-main.png"
+    ]
+  },
+  "alarm": {
+    "day": "2026-11-20",
+    "files": [
+      "20261120-175236-journey-alarm-new-main.png",
+      "20261120-175240-journey-alarm-set-main.png",
+      "20261120-175249-journey-alarm-options-main.png",
+      "20261120-175255-journey-alarm-delete-question-main.png",
+      "20261120-175312-journey-alarm-deleted-main.png"
+    ]
+  },
+  "alarm_ring": {
+    "day": "2026-11-25",
+    "files": [
+      "20261125-102204-journey-alarm-ring-ringing-main.png"
+    ]
+  },
+  "alert_page": {
+    "day": "2026-11-21",
+    "files": [
+      "20261121-052656-journey-alert-page-alert-main.png"
+    ]
+  },
+  "bluetooth_scan": {
+    "day": "2026-11-22",
+    "files": [
+      "20261122-075738-journey-bluetooth-scan-bluetooth-no-devices-main.png"
+    ]
+  },
+  "calculator": {
+    "day": "2026-11-23",
+    "files": [
+      "20261123-135728-journey-calculator-empty-main.png",
+      "20261123-135735-journey-calculator-sum-42-main.png",
+      "20261123-135741-journey-calculator-sum-3-5-main.png",
+      "20261123-135747-journey-calculator-sum-0-333333333-main.png",
+      "20261123-135753-journey-calculator-sum-error-main.png",
+      "20261123-135801-journey-calculator-sum-45-main.png",
+      "20261123-135811-journey-calculator-sum-3-75-main.png",
+      "20261123-135821-journey-calculator-digit-limit-main.png",
+      "20261123-135827-journey-calculator-sign-main.png"
+    ]
+  },
+  "call_settings_readonly": {
+    "day": "2026-11-23",
+    "files": [
+      "20261123-154616-journey-call-settings-readonly-categories-main.png",
+      "20261123-154620-journey-call-settings-readonly-answer-options-main.png",
+      "20261123-154641-journey-call-settings-readonly-forwarding-refused-main.png",
+      "20261123-154715-journey-call-settings-readonly-waiting-refused-main.png"
+    ]
+  },
+  "contacts": {
+    "day": "2026-11-21",
+    "files": [
+      "20261121-051922-journey-contacts-new-main.png",
+      "20261121-051941-journey-contacts-dial-matches-main.png",
+      "20261121-051943-journey-contacts-dial-match-focused-main.png",
+      "20261121-052001-journey-contacts-search-main.png",
+      "20261121-052017-journey-contacts-edit-main.png",
+      "20261121-052026-journey-contacts-two-numbers-main.png",
+      "20261121-052040-journey-contacts-routed-main.png",
+      "20261121-052117-journey-contacts-delete-question-main.png",
+      "20261121-052233-journey-contacts-imported-main.png"
+    ]
+  },
+  "copy_text": {
+    "day": "2026-11-25",
+    "files": [
+      "20261125-114432-journey-copy-text-message-options-main.png",
+      "20261125-114528-journey-copy-text-pasted-main.png",
+      "20261125-114625-journey-copy-text-conversations-question-main.png"
+    ]
+  },
+  "dialler": {
+    "day": "2026-11-21",
+    "files": [
+      "20261121-052453-journey-dialler-short-main.png",
+      "20261121-052500-journey-dialler-fifteen-main.png",
+      "20261121-052512-journey-dialler-twenty-main.png"
+    ]
+  },
+  "display": {
+    "day": "2026-11-21",
+    "files": [
+      "20261121-051024-journey-display-light-main.png",
+      "20261121-051035-journey-display-dark-main.png"
+    ]
+  },
+  "draft": {
+    "day": "2026-11-21",
+    "files": [
+      "20261121-105107-journey-draft-typed-main.png",
+      "20261121-105130-journey-draft-restored-main.png",
+      "20261121-105148-journey-draft-counter-main.png"
+    ]
+  },
+  "dst_change": {
+    "day": "2026-11-24",
+    "files": [
+      "20261124-050750-journey-dst-change-alarm-spring-main.png",
+      "20261124-051120-journey-dst-change-alarm-fall-main.png"
+    ]
+  },
+  "far_end_delete": {
+    "day": "2026-11-20",
+    "files": [
+      "20261120-200406-journey-far-end-delete-calls-question-main.png",
+      "20261120-200511-journey-far-end-delete-conversations-question-main.png"
+    ]
+  },
+  "files": {
+    "day": "2026-11-21",
+    "files": [
+      "20261121-100151-journey-files-details-main.png",
+      "20261121-100229-journey-files-rename-main.png",
+      "20261121-100312-journey-files-delete-question-main.png"
+    ]
+  },
+  "gallery": {
+    "day": "2026-11-23",
+    "files": [
+      "20261123-032033-journey-gallery-details-main.png",
+      "20261123-032119-journey-gallery-no-favourites-main.png",
+      "20261123-032138-journey-gallery-delete-question-main.png",
+      "20261123-032226-journey-gallery-unavailable-main.png"
+    ]
+  },
+  "gallery_select_all": {
+    "day": "2026-11-21",
+    "files": [
+      "20261121-100947-journey-gallery-select-all-options-main.png",
+      "20261121-101003-journey-gallery-select-all-delete-question-main.png"
+    ]
+  },
+  "legal": {
+    "day": "2026-11-26",
+    "files": [
+      "20261126-005604-journey-legal-legal-info-main.png"
+    ]
+  },
+  "menu": {
+    "day": "2026-11-21",
+    "files": [
+      "20261121-102154-journey-menu-page-1-main.png",
+      "20261121-102200-journey-menu-page-2-main.png",
+      "20261121-102231-journey-menu-move-main.png",
+      "20261121-102305-journey-menu-hidden-main.png",
+      "20261121-102316-journey-menu-hidden-apps-main.png",
+      "20261121-102343-journey-menu-list-main.png",
+      "20261121-102404-journey-menu-reset-main.png"
+    ]
+  },
+  "note": {
+    "day": "2026-11-21",
+    "files": [
+      "20261121-051522-journey-note-empty-main.png",
+      "20261121-051526-journey-note-editor-main.png",
+      "20261121-051533-journey-note-saved-main.png",
+      "20261121-051557-journey-note-options-main.png",
+      "20261121-051609-journey-note-edited-main.png",
+      "20261121-051617-journey-note-details-main.png",
+      "20261121-051633-journey-note-selected-main.png",
+      "20261121-051642-journey-note-select-options-main.png",
+      "20261121-051648-journey-note-delete-question-main.png",
+      "20261121-051701-journey-note-deleted-main.png",
+      "20261121-051721-journey-note-delete-one-main.png"
+    ]
+  },
+  "note_editor": {
+    "day": "2026-11-21",
+    "files": [
+      "20261121-115755-journey-note-editor-new-main.png"
+    ]
+  },
+  "power": {
+    "day": "2026-11-20",
+    "files": [
+      "20261120-225604-journey-power-menu-main.png",
+      "20261120-225624-journey-power-restart-question-main.png",
+      "20261120-225634-journey-power-power-off-question-main.png"
+    ]
+  },
+  "power_off_charging": {
+    "day": "2026-11-22",
+    "files": [
+      "20261122-132217-journey-power-off-charging-power-off-charging-main.png"
+    ]
+  },
+  "recover_test_calls": {
+    "day": "2026-11-23",
+    "files": [
+      "20261123-122027-journey-recover-test-calls-confirmation-main.png"
+    ]
+  },
+  "ringer": {
+    "day": "2026-11-25",
+    "files": [
+      "20261125-114956-journey-ringer-silent-main.png",
+      "20261125-115021-journey-ringer-sound-page-main.png",
+      "20261125-115234-journey-ringer-vibrate-main.png"
+    ]
+  },
+  "screen_lock": {
+    "day": "2026-11-23",
+    "files": [
+      "20261123-032547-journey-screen-lock-choice-main.png",
+      "20261123-032553-journey-screen-lock-new-pin-main.png",
+      "20261123-032607-journey-screen-lock-set-main.png",
+      "20261123-032616-journey-screen-lock-locked-main.png",
+      "20261123-032623-journey-screen-lock-wrong-pin-main.png",
+      "20261123-032648-journey-screen-lock-current-wrong-main.png",
+      "20261123-032655-journey-screen-lock-removed-main.png"
+    ]
+  },
+  "select_delete": {
+    "day": "2026-11-21",
+    "files": [
+      "20261121-100723-journey-select-delete-gallery-options-main.png",
+      "20261121-100742-journey-select-delete-gallery-select-options-main.png",
+      "20261121-100749-journey-select-delete-gallery-select-share-main.png",
+      "20261121-100823-journey-select-delete-gallery-delete-question-main.png",
+      "20261121-100858-journey-select-delete-files-options-main.png",
+      "20261121-100918-journey-select-delete-files-delete-question-main.png"
+    ]
+  },
+  "settings": {
+    "day": "2026-11-21",
+    "files": [
+      "20261121-050134-journey-settings-notifications-main.png",
+      "20261121-050150-journey-settings-sound-vibration-main.png",
+      "20261121-050207-journey-settings-display-main.png",
+      "20261121-050224-journey-settings-battery-main.png",
+      "20261121-050259-journey-settings-language-input-main.png",
+      "20261121-050317-journey-settings-security-main.png",
+      "20261121-050336-journey-settings-storage-main.png",
+      "20261121-050356-journey-settings-system-main.png",
+      "20261121-050623-journey-settings-power-main.png",
+      "20261121-050650-journey-settings-date-time-main.png"
+    ]
+  },
+  "terminal": {
+    "day": "2026-11-21",
+    "files": [
+      "20261121-153341-journey-terminal-open-main.png",
+      "20261121-153401-journey-terminal-options-main.png",
+      "20261121-153418-journey-terminal-keys-main.png",
+      "20261121-153434-journey-terminal-symbols-main.png",
+      "20261121-153606-journey-terminal-small-main.png",
+      "20261121-153658-journey-terminal-close-main.png"
+    ]
+  },
+  "terminal_text_setting": {
+    "day": "2026-11-21",
+    "files": [
+      "20261121-162655-journey-terminal-text-setting-setting-main.png"
+    ]
+  },
+  "timer": {
+    "day": "2026-11-23",
+    "files": [
+      "20261123-032415-journey-timer-timer-typed-main.png",
+      "20261123-032419-journey-timer-timer-paused-main.png",
+      "20261123-032425-journey-timer-timer-up-main.png",
+      "20261123-032506-journey-timer-stopwatch-laps-main.png"
+    ]
+  },
+  "voicemail_name": {
+    "day": "2026-11-23",
+    "files": [
+      "20261123-125604-journey-voicemail-name-voicemail-call-main.png"
+    ]
+  }
+}

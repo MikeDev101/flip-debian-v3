@@ -1,0 +1,39 @@
+#!/usr/bin/python3 -B
+"""Bring up/release a SIM-selected native data context for bound applications."""
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib/flip"))
+from data_connection import up, down, reconcile, request, connect, sync_data_settings, DataCallFailure, refused_for_plan
+
+try:
+    if len(sys.argv) == 3 and sys.argv[1] == "up" and sys.argv[2] != "dun":
+        print(json.dumps(up(sys.argv[2])))
+    elif sys.argv[1:] == ["up", "dun", "--stdin"]:       # the tethering APN chosen by flip-hotspot, one JSON object
+        print(json.dumps(up("dun", json.loads(sys.stdin.read(65536)))))
+    elif len(sys.argv) == 4 and sys.argv[1:3] == ["connect", "default"] and sys.argv[3].isdigit():
+        answer = connect(int(sys.argv[3]))           # flip-mobiled's attempt: one line, "ok MS" | "retry MS" | "block"
+        print(answer)
+        sys.exit(0 if answer.startswith("ok ") else 1)
+    elif sys.argv[1:] == ["settings"]:                 # the Roaming switch changed (flip-mobiled)
+        sync_data_settings(); print("OK")
+    elif sys.argv[1:] == ["reconcile"]:
+        reconcile(); print("OK")
+    elif len(sys.argv) == 3 and sys.argv[1] == "down":
+        down(sys.argv[2]); print("OK")
+    elif sys.argv[1:] == ["status"]:
+        print(json.dumps(request("AT+FLIPDATALIST")))
+    else:
+        raise ValueError("usage: flip-data up mms|default | up dun --stdin | down mms|default|dun | connect default RETRIES | settings | reconcile | status")
+except DataCallFailure as error:
+    # 3: the network says the line has no data (ESM #33), now or last time for this SIM when the modem has only
+    # refused locally since (after airplane mode): callers (flip-hotspot) say so instead of a generic failure
+    if refused_for_plan(sys.argv[2] if len(sys.argv) > 2 else "default", error):
+        print("Mobile data unavailable: no data plan", file=sys.stderr)
+        sys.exit(3)
+    print(f"Mobile data unavailable: {error}", file=sys.stderr)
+    sys.exit(1)
+except Exception as error:
+    print(f"Mobile data unavailable: {error}", file=sys.stderr)
+    sys.exit(1)

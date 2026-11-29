@@ -1,0 +1,236 @@
+#!/bin/sh
+# Cellular modem (MT6739 CCCI) on Debian using the stock vendor daemons.
+#
+#   flip-modem up            mount NVRAM partitions, start ccci_fsd + ccci_mdinit,
+#                            wait for the modem to boot
+#   flip-modem at 'AT+CSQ'   send one AT command to the modem, print the reply
+#   flip-modem sms-send NUMBER TEXT
+#   flip-modem sms-list
+#   flip-modem status
+#
+# The NVRAM partitions (nvdata, nvcfg, protect1/2, persist) hold IMEI and RF
+# calibration. They are mounted exactly like Android did. A backup of every
+# partition is in the host's dump/ directory.
+set -u
+LOG=/var/log/android-shim.log
+PROPS=/run/android-props
+BOUNDED_LOG=${FLIP_BOUNDED_LOG:-${0%/*}/../lib/flip/bounded-log.sh}
+[ -r "$BOUNDED_LOG" ] || BOUNDED_LOG=/usr/local/lib/flip/bounded-log.sh
+. "$BOUNDED_LOG"
+RUN_FILE=${FLIP_RUN_FILE:-${0%/*}/../lib/flip/flip-run.sh}
+[ -r "$RUN_FILE" ] || RUN_FILE=/usr/local/lib/flip/flip-run.sh
+. "$RUN_FILE"
+# root's record of the radio identity it configured: written and trusted only as root's file (flip-run.sh)
+CONFIGURED=${FLIP_RADIO_CONFIGURED:-}
+[ -n "$CONFIGURED" ] || CONFIGURED=/run/flip-radio-configured
+log() { echo "flip-modem: $*"; echo "flip-modem: $*" > /dev/kmsg 2>/dev/null; }
+die() { log "ERROR: $*"; exit 1; }
+wait_for() { t=$1; shift; while [ "$t" -gt 0 ]; do "$@" && return 0; sleep 1; t=$((t - 1)); done; return 1; }
+MUX=${FLIP_MODEM_MUX:-1}
+if [ "$MUX" = 1 ]; then
+	AT_TTY=${FLIP_AT_TTY:-/dev/radio/pttycmd1}
+else
+	AT_TTY=${FLIP_AT_TTY:-/dev/ttyC0}
+fi
+modem_ready() { grep -q 'md1:4' /sys/kernel/ccci/boot 2>/dev/null; }
+frontend_identity() {
+	[ -S /run/flip-modem.sock ] || return 1
+	pid=$(pgrep -x flip-rild | head -1)
+	[ -n "$pid" ] || pid=$(pgrep -x flip-modemd | head -1)
+	[ -n "$pid" ] && [ -r "/proc/$pid/stat" ] || return 1
+	printf '%s:%s\n' "$pid" "$(awk '{print $22}' /proc/$pid/stat)"
+}
+
+mount_nv() {   # mount_nv PARTNAME MOUNTPOINT
+	dev=/dev/block/by-name/$1
+	[ -e "$dev" ] || { log "no partition $1"; return 1; }
+	mkdir -p "$2"
+	mountpoint -q "$2" || mount -t ext4 -o noatime,nosuid,nodev,noauto_da_alloc,commit=1,nodelalloc "$dev" "$2" \
+		|| { log "mount $1 failed"; return 1; }
+}
+
+# Per-SIM operator pack, APNs and IMS flags: the shared per-generation restore, run for the native backend,
+# the only owner a pack transaction accepts (call snapshot, reconfigure). 75 is a pending pack or modem
+# reset that the backend completes itself (its restart restores again). Never fatal: RF stays up for
+# emergency calls without a SIM or after a carrier error.
+carrier_setup() {   # carrier_setup BACKEND_PID
+	result=0
+	FLIP_RADIO_RESTORE_OWNER=$1 flip-radio-restore || result=$?
+	case $result in
+	0) ;;
+	75) log "carrier setup pending; the radio backend completes it" ;;
+	*) log "carrier setup incomplete; see SIM status" ;;
+	esac
+}
+sim_records() { flip-carrier domain >/dev/null 2>&1; }
+
+# Stock-RIL-first start: no bootstrap frontend, no bootstrap AT list. The per-SIM steps
+# are the ones flip-radio-restore already runs through the RIL socket after a backend
+# restart. Returns non-zero before anything irreversible if the RIL does not come up.
+ril_first() {
+	rm -f /run/flip-modem.sock /run/flip-modem.sock.status
+	flip-stock-radio start || return 1
+	identity=$(frontend_identity) || return 1
+	# The RIL powers RF itself once it has the card state; a missing or locked SIM
+	# must not stop the radio (emergency calls), so carrier failure is not fatal here.
+	FLIP_IMS_REATTACH=0 flip-ims start || log "IMS supervisor did not start"
+	# Cold modem status changes can already have launched this same restore from
+	# serve(). Use its per-generation lock and completion check rather than racing
+	# another APN-table writer. Failure leaves RF available, including without a SIM.
+	carrier_setup "${identity%%:*}"
+	flip-ims wait-ready || log "IMS configuration incomplete"
+	printf '%s\n' "$identity" | run_write "$CONFIGURED" 0644 || log "radio configuration not recorded"
+	touch "${FLIP_RADIO_AUTOSTART:-/etc/flip/autostart-modem}"
+	log "radio started in stock order"
+	return 0
+}
+
+up() {
+	identity=$(frontend_identity) || identity=""
+	# A restarted native backend already owns SIM/RF/IMS. Never open its PTYs
+	# with the bootstrap frontend or reapply live bearer configuration.
+	if [ -n "$identity" ] && pgrep -x flip-rild >/dev/null && modem_ready; then
+		printf '%s\n' "$identity" | run_write "$CONFIGURED" 0644 || log "radio configuration not recorded"
+		return 0
+	fi
+	if [ -n "$identity" ] && run_marker "$CONFIGURED" && [ "$identity" = "$(cat "$CONFIGURED" 2>/dev/null)" ] && modem_ready; then
+		log "radio already configured"
+		return 0
+	fi
+	/etc/init.d/flip-nvram start || die "radio calibration unavailable"
+	[ "$(cat /proc/sys/kernel/pid_max)" -le 65535 ] || echo 32768 > /proc/sys/kernel/pid_max
+	mount_nv nvdata /mnt/vendor/nvdata
+	mount_nv nvcfg /mnt/vendor/nvcfg
+	mount_nv protect1 /mnt/vendor/protect_f
+	mount_nv protect2 /mnt/vendor/protect_s
+	mount_nv persist /mnt/vendor/persist
+	mkdir -p /mnt/vendor/nvdata/md /mnt/vendor/nvdata/md/s /data/vendor/mdlpm /data/vendor/md3 /data/vendor_de/md
+	# ccci_fsd runs as stock's radio (with group system): files of the modem's NVRAM that it made while it still ran
+	# as root (an older install) get the owner stock's ccci_fsd gives the files it makes; contents untouched
+	find /mnt/vendor/nvdata/md -xdev -type f -user 0 -group 0 -exec chown 1001:1001 {} + 2>/dev/null || true
+	mkdir -p /dev/socket /dev/radio
+	chown 1000:1001 /dev/radio
+	chmod 0775 /dev/radio
+	if ! pgrep -x android-shim >/dev/null; then
+		/etc/init.d/flip-android start || die "vendor property service unavailable"
+	fi
+	android-shim --service start vendor.ccci_fsd || die "modem filesystem service unavailable"
+	sleep 1
+	android-shim --service start ccci_mdinit || die "modem initializer unavailable"
+	android-shim --service start vendor.ccci_rpcd || die "modem RPC service unavailable"
+	log "waiting for modem firmware"
+	# The property log is append-only and may contain READY from before a modem
+	# reset. Check the live kernel state instead.
+	if wait_for 90 modem_ready; then
+		/usr/local/sbin/busybox mdev -s
+		log "modem ready"
+		if [ "$MUX" = 1 ]; then
+			if ! pgrep -x gsm0710muxd >/dev/null; then
+				# Exact stock gsm0710muxd.rc command. It is the only raw-CCCI owner.
+				android-shim --service start vendor.gsm0710muxd || die "CMUX service unavailable"
+			fi
+			for port in "$AT_TTY" /dev/radio/pttycmd10 /dev/radio/pttycmd4 /dev/radio/pttycmd9 /dev/radio/pttynoti /dev/radio/pttynwurc; do
+				wait_for 20 test -c "$port" || die "CMUX channel did not appear: $port"
+			done
+		elif pgrep -x gsm0710muxd >/dev/null; then
+			die "raw AT requested while stock CMUX owns the port"
+		fi
+		wait_for 10 test -c "$AT_TTY" || die "AT device did not appear"
+		# Stock order (docs/telephony/Q-ril-first-boot-order.md): the stock RIL is the first
+		# and only AT owner, so it sees the SIM's one-time card/SMS-ready signals and
+		# powers SIM and RF itself. Opt-in while it is being proven; without the switch
+		# (or if the RIL cannot start) the bootstrap order below runs unchanged.
+		if [ "$MUX" = 1 ] && [ -e "${FLIP_RADIO_RIL_FIRST:-/etc/flip/radio-ril-first}" ] && ! pgrep -x flip-modemd >/dev/null; then
+			if ril_first; then return 0; fi
+			log "stock-first radio start failed; using the bootstrap order"
+			flip-stock-radio stop >/dev/null 2>&1 || true
+		fi
+		if ! pgrep -x flip-modemd >/dev/null; then
+			rm -f /run/flip-modem.sock
+			if [ "$MUX" = 1 ]; then
+				logged /usr/local/sbin/flip-modemd "$AT_TTY" /run/flip-modem.sock \
+				    /dev/radio/pttycmd10 /dev/radio/pttycmd4 /dev/radio/pttycmd9 \
+				    /dev/radio/pttynoti /dev/radio/pttynwurc &
+			else
+				logged /usr/local/sbin/flip-modemd "$AT_TTY" &
+			fi
+		fi
+		wait_for 10 test -S /run/flip-modem.sock || die "AT frontend did not start"
+		# A GUI refresh must not reprogram a live modem or detach its bearers.
+		identity=$(frontend_identity) || die "AT frontend unavailable"
+		# Stock RmcRadioRequestHandler bootstrap. EFUN powers SIM and RF;
+		# Android requests it before loading SIM records and APN configuration.
+		# Airplane mode: RF stays off (the stock RIL start-up ends in EFUN=0; the SIM stays powered).
+		power=1; [ "$(flip-flight saved)" != 1 ] || power=0
+		for command in 'ATE0Q0V1' 'AT+CMEE=1' 'AT+CMER=1,0,0,2,0' \
+		    'AT+EBOOT=0' 'AT+ICCID=1' 'AT+ESIMS=1' 'AT+EIAREG=1' \
+		    'AT+ECCAUSE=1' 'AT+EDSBP=2' 'AT+EGTYPE=1' "AT+EFUN=$power"; do
+			at "$command" | grep -q '^OK$' || die "radio bootstrap failed: $command"
+		done
+		# SIM-dependent SMS setup must wait until CPIN READY and records load. The carrier
+		# setup for this SIM follows once the native backend owns the radio (below).
+		wait_for 7 sim_records || { log "carrier setup incomplete; see SIM status"; return 1; }
+		for command in 'AT+CMGF=1' 'AT+CNMI=2,1,0,0,0' 'AT+CLIP=1' 'AT+CRC=1' \
+		    'AT+CEREG=3' 'AT+CREG=2' 'AT+ECSQ=1' 'AT+CSQ'; do
+			at "$command" | grep -q '^OK$' || die "radio indications failed: $command"
+		done
+		# Stock requestSyncDataSettingsToMd: SIM1 is the default data SIM,
+		# mobile data on, data roaming off, IMS test mode off. EDALLOW=1
+		# alone does not set the user-data preference checked by the modem.
+		for command in 'AT+EDALLOW=2,1' 'AT+ECNCFG=1,0,,0' 'AT+EDALLOW=1'; do
+			at "$command" | grep -q '^OK$' || die "data settings failed: $command"
+		 done
+		FLIP_IMS_REATTACH=0 flip-ims start || die "IMS supervisor did not start"
+		flip-ims wait-ready || die "IMS configuration incomplete"
+		# Let the actual stock RIL complete its network-agent/IMS handoff.
+		# It replaces this bootstrap frontend and owns all channels afterwards.
+		if [ "$MUX" = 1 ]; then
+			flip-stock-radio start || die "native radio backend did not start"
+			identity=$(frontend_identity) || die "native radio backend unavailable"
+			carrier_setup "${identity%%:*}"
+		else
+			log "carrier setup needs the native radio backend"
+		fi
+		printf '%s\n' "$identity" | run_write "$CONFIGURED" 0644 || log "radio configuration not recorded"
+		touch /etc/flip/autostart-modem
+	else
+		log "modem not ready after 90s; see $LOG"
+		return 1
+	fi
+}
+
+at() {
+	# through the daemon when it runs (it owns the port and reports URCs)
+	if [ -S /run/flip-modem.sock ]; then /usr/local/sbin/flip-modemd -c "$1"; return; fi
+	die "radio backend unavailable (run flip-modem up)"
+}
+
+# SMS uses the stock inline PDU format; the helper owns encoding and SMS locks.
+sms_send() {
+	/usr/local/sbin/flip-sms send "$1" "$2"
+}
+
+sms_list() {
+	/usr/local/sbin/flip-sms list-ui
+}
+
+status() {
+	echo "md1 status: $(sed -n 's/^vendor.mtk.md1.status=//p' $PROPS 2>/dev/null | tail -1)"
+	cat /sys/kernel/ccci/boot 2>/dev/null | head -3
+	ls /dev/ttyC* /dev/ccci* 2>/dev/null | head
+	pgrep -a -f 'ccci_(fsd|mdinit|rpcd)'
+}
+
+case "${1:-status}" in
+up)
+	mkdir -p /run/lock
+	# -o keeps the lock out of long-lived vendor children.
+	exec flock -o -n /run/lock/flip-modem.lock "$0" _up
+	;;
+_up) up ;;
+at) shift; at "$*" ;;
+sms-send) shift; sms_send "$1" "$2" ;;
+sms-list) sms_list ;;
+status) status ;;
+*) echo "usage: $0 up|at CMD|sms-send NUM TEXT|sms-list|status"; exit 2 ;;
+esac

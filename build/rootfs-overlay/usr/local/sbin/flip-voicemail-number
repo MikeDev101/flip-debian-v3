@@ -1,0 +1,76 @@
+#!/usr/bin/python3 -B
+"""Resolve the current SIM's voicemail destination without dialing."""
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import time
+
+sys.path.insert(0, '/usr/local/lib/flip')
+from carrier_sim import fingerprint, read_identity
+from sim_reader import SimReader, radio_query, radio_status
+from voicemail_number import decode_adn, dial_string, resolve, sim_mailbox
+
+DIAL_NUMBER = re.compile(r'\+?[0-9*#]{1,40}', re.ASCII)
+
+
+def lookup(query, status, configuration):
+    pid, registration = status()
+    active = fingerprint(*read_identity(query))
+    if configuration['identity'] != active:
+        raise RuntimeError('Voicemail policy is from a different SIM')
+    policy = configuration['policy']
+    reader = SimReader(query, pid)
+    ust = reader.file('6F38')
+    has_mbdn = reader.application == 2 and ust and len(ust) >= 6 and ust[5] & 0x40
+    mbi = reader.file('6FC9', 1) if has_mbdn else None
+    number, _ = sim_mailbox(reader.application == 2, has_mbdn, mbi, lambda i:reader.file('6FC7', i),
+                            lambda:reader.file('6F16'), lambda:reader.file('6F17', 1))
+    roaming = registration == 5
+    ims = False
+    if not number and roaming and policy.get('default_vm_number_roaming_and_ims_unregistered_string'):
+        match = re.search(r'(?m)^\+CIREG:\s*\d+,\s*([012])\b', query('AT+CIREG?'))
+        if not match:
+            raise RuntimeError('IMS registration unavailable')
+        ims = match[1] == '1'
+    target, _ = resolve(number, None, '', policy, roaming, ims, '')
+    replacements = policy.get('dial_string_replace_string_array') or []
+    needs_line1 = any(entry.startswith(target + ':') and entry.split(':', 2)[1].endswith('MDN') for entry in replacements)
+    if (not target and policy.get('config_telephony_use_own_number_for_voicemail_bool')) or needs_line1:
+        own = decode_adn(reader.file('6F40', 1) or b'')
+        target, _ = resolve(number, None, '', policy, roaming, ims, own)
+        target = dial_string(target, replacements, own)
+    else:
+        target = dial_string(target, replacements, '')
+    if target:
+        if not DIAL_NUMBER.fullmatch(target):
+            raise RuntimeError('Voicemail number is unsupported')
+        if len(target) <= 16:
+            reply = query('AT+FLIPECC=' + target).splitlines()
+            if len(reply) != 2 or reply[-1] != 'OK' or json.loads(reply[0]).get('candidate') is not False:
+                raise RuntimeError('Voicemail destination unavailable')
+    reader.read('6F38', 'meta')  # Recheck the adapter's epoch before returning a dial target.
+    if status() != (pid, registration) or fingerprint(*read_identity(query)) != active:
+        raise RuntimeError('SIM or service changed')
+    return target
+
+
+def main():
+    if len(sys.argv) != 1:
+        return 1
+    path = os.environ.get('FLIP_MODEM_SOCK', '/run/flip-modem.sock')
+    deadline = time.monotonic() + 10
+    try:
+        config = json.loads(Path('/run/flip/voicemail-config.json').read_text())
+        target = lookup(lambda cmd:radio_query(path, deadline, cmd), lambda:radio_status(path + '.status'), config)
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError):
+        return 1
+    if not target:
+        return 2
+    print(target)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

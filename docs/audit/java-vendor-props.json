@@ -1,0 +1,385 @@
+{
+"set": {
+"gsm.version.baseband": [
+"framework:TelephonyProperties",
+"telephony-common:TelephonyProperties"
+],
+"ril.cdma.inecmmode": [
+"framework:TelephonyProperties",
+"telephony-common:TelephonyProperties"
+],
+"gsm.operator.numeric": [
+"framework:TelephonyProperties",
+"telephony-common:TelephonyProperties"
+],
+"ro.vendor.mtk_external_sim_support": [
+"mediatek-telephony-common:ExternalSimManager"
+]
+},
+"ref": {
+"ro.vendor.mtk_telephony_add_on_policy": [
+"ImsService:ExtensionFactory",
+"framework:ApnSetting",
+"framework:ServiceState",
+"framework:SignalStrength",
+"framework:SmsApplication",
+"framework:SmsManager",
+"framework:SubscriptionInfo",
+"ims-common:ImsManager",
+"mediatek-telephony-common:MtkTelephonyComponentFactory",
+"services:TelephonyRegistry",
+"telephony-common:AccessNetworksManager",
+"telephony-common:ApnContext",
+"telephony-common:ApnSettingUtils",
+"telephony-common:IccCardApplicationStatus",
+"telephony-common:IccProvider",
+"telephony-common:PhoneSwitcher$PhoneSwitcherNetworkRequestListener",
+"telephony-common:RIL",
+"telephony-common:RadioConfig",
+"telephony-common:SmsBroadcastUndelivered",
+"telephony-common:SubscriptionInfoUpdater",
+"telephony-common:TelephonyCapabilities",
+"telephony-common:TelephonyDevController"
+],
+"gsm.version.baseband": [
+"framework:TelephonyProperties",
+"telephony-common:TelephonyProperties"
+],
+"ril.cdma.inecmmode": [
+"framework:TelephonyProperties",
+"mediatek-telephony-common:MtkProxyController",
+"mediatek-telephony-common:WorldPhoneOm",
+"mediatek-telephony-common:WorldPhoneOp01",
+"telephony-common:TelephonyProperties"
+],
+"gsm.operator.numeric": [
+"framework:TelephonyProperties",
+"telephony-common:TelephonyProperties"
+],
+"vendor.gsm.ril.uicc.mccmnc": [
+"ImsService:OperatorUtils",
+"framework:SmsMessage$PduParser",
+"mediatek-ims-common:MtkImsManager",
+"mediatek-telephony-common:MtkSIMRecords",
+"mediatek-telephony-common:RadioCapabilitySwitchUtil"
+],
+"persist.vendor.radio.simswitch": [
+"ImsService:ImsAdapter$Util",
+"ImsService:ImsCallPluginBase",
+"ImsService:ImsCommonUtil",
+"ImsService:ImsConfigManager",
+"ImsService:OperatorUtils",
+"ImsService:WfcHandler",
+"ImsService:WfcLocationHandler",
+"ImsService:WifiPdnHandler",
+"mediatek-ims-common:MtkImsManager",
+"mediatek-telephony-base:MtkDefaultSmsSimSettings",
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"mediatek-telephony-common:MtkProxyController",
+"mediatek-telephony-common:RadioCapabilitySwitchUtil",
+"mediatek-telephony-common:RadioManager",
+"mediatek-telephony-common:SimSwitchForDSSExt",
+"mediatek-telephony-common:WorldPhoneOm",
+"mediatek-telephony-common:WorldPhoneUtil"
+],
+"persist.vendor.mtk.vilte.enable": [
+"ImsService:ImsConfigImpl",
+"ImsService:ImsConfigStorage$FeatureHelper",
+"ImsService:ImsConfigUtils",
+"ImsService:ImsVTProviderUtil$FeatureValueReceiver",
+"ImsService:MtkImsConfigImpl",
+"mediatek-ims-common:MtkImsManager"
+],
+"persist.vendor.mtk.viwifi.enable": [
+"ImsService:ImsConfigImpl",
+"ImsService:ImsConfigUtils",
+"ImsService:ImsVTProviderUtil$FeatureValueReceiver",
+"ImsService:MtkImsConfigImpl",
+"mediatek-ims-common:MtkImsManager"
+],
+"vendor.gsm.sim.ril.testsim.4": [
+"ImsService:ImsConfigManager",
+"mediatek-ims-common:MtkImsManager",
+"mediatek-telephony-common:MtkDcHelper",
+"mediatek-telephony-common:MtkImsPhoneCallTracker",
+"mediatek-telephony-common:MtkImsPhoneConnection",
+"mediatek-telephony-common:RadioManager"
+],
+"vendor.gsm.sim.ril.testsim.3": [
+"ImsService:ImsConfigManager",
+"mediatek-ims-common:MtkImsManager",
+"mediatek-telephony-common:MtkDcHelper",
+"mediatek-telephony-common:MtkImsPhoneCallTracker",
+"mediatek-telephony-common:MtkImsPhoneConnection",
+"mediatek-telephony-common:RadioManager"
+],
+"vendor.gsm.sim.ril.testsim.2": [
+"ImsService:ImsConfigManager",
+"mediatek-ims-common:MtkImsManager",
+"mediatek-telephony-common:MtkDcHelper",
+"mediatek-telephony-common:MtkImsPhoneCallTracker",
+"mediatek-telephony-common:MtkImsPhoneConnection",
+"mediatek-telephony-common:MtkSuppServHelper",
+"mediatek-telephony-common:RadioManager"
+],
+"vendor.gsm.sim.ril.testsim": [
+"ImsService:ImsConfigManager",
+"mediatek-ims-common:MtkImsManager",
+"mediatek-telephony-common:MtkDcHelper",
+"mediatek-telephony-common:MtkImsPhoneCallTracker",
+"mediatek-telephony-common:MtkImsPhoneConnection",
+"mediatek-telephony-common:MtkSuppServHelper",
+"mediatek-telephony-common:RadioManager"
+],
+"vendor.ril.call.emci_support": [
+"TctGcsTeleService:TelephonyConnectionService$12"
+],
+"vendor.ril.ipo.radiooff": [
+"TctGcsTeleService:PhoneInterfaceManager",
+"mediatek-telephony-common:RadioManager"
+],
+"ril.ecclist": [
+"telephony-common:EmergencyNumberTracker"
+],
+"vendor.ril.simswitch.no_reset_support": [
+"ImsService:ImsCommonUtil",
+"mediatek-telephony-base:MtkTelephonyManagerEx",
+"mediatek-telephony-common:RadioCapabilitySwitchUtil"
+],
+"vendor.ril.special.ecclist3": [
+"ImsService:ImsCallSessionProxy"
+],
+"vendor.ril.special.ecclist2": [
+"ImsService:ImsCallSessionProxy"
+],
+"vendor.ril.special.ecclist1": [
+"ImsService:ImsCallSessionProxy"
+],
+"vendor.ril.special.ecclist": [
+"ImsService:ImsCallSessionProxy"
+],
+"vendor.cdma.ril.uicc.mccmnc": [
+"ImsService:OperatorUtils"
+],
+"ro.vendor.md_mims_support": [
+"ImsService:ImsService"
+],
+"persist.vendor.radio.smsformat": [
+"ImsService:MtkImsSmsImpl"
+],
+"vendor.gsm.ril.fulluicctype": [
+"mediatek-telephony-base:MtkTelephonyManagerEx",
+"mediatek-telephony-common:CsimPhbUtil",
+"mediatek-telephony-common:ExternalSimManager",
+"mediatek-telephony-common:MtkDcHelper",
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"mediatek-telephony-common:MtkIccUtilsEx",
+"mediatek-telephony-common:MtkLteDataOnlyController",
+"mediatek-telephony-common:MtkRuimRecords",
+"mediatek-telephony-common:MtkUiccProfile",
+"mediatek-telephony-common:RadioCapabilitySwitchUtil",
+"mediatek-telephony-common:ServiceStateTrackerExt",
+"mediatek-telephony-common:WorldPhoneUtil"
+],
+"vendor.gsm.ril.fulluicctype.2": [
+"mediatek-telephony-base:MtkTelephonyManagerEx",
+"mediatek-telephony-common:CsimPhbUtil",
+"mediatek-telephony-common:ExternalSimManager",
+"mediatek-telephony-common:MtkDcHelper",
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"mediatek-telephony-common:MtkIccUtilsEx",
+"mediatek-telephony-common:MtkLteDataOnlyController",
+"mediatek-telephony-common:MtkRuimRecords",
+"mediatek-telephony-common:MtkUiccProfile",
+"mediatek-telephony-common:RadioCapabilitySwitchUtil",
+"mediatek-telephony-common:ServiceStateTrackerExt",
+"mediatek-telephony-common:WorldPhoneUtil"
+],
+"vendor.gsm.ril.ct3g": [
+"mediatek-telephony-base:MtkTelephonyManagerEx",
+"mediatek-telephony-common:MtkIccUtilsEx",
+"mediatek-telephony-common:RadioCapabilitySwitchUtil",
+"mediatek-telephony-common:WorldPhoneOp01"
+],
+"vendor.gsm.sim.slot.lock.service.capability": [
+"mediatek-telephony-base:MtkTelephonyManagerEx"
+],
+"vendor.gsm.sim.slot.lock.service.capability.2": [
+"mediatek-telephony-base:MtkTelephonyManagerEx"
+],
+"vendor.gsm.sim.slot.lock.service.capability.3": [
+"mediatek-telephony-base:MtkTelephonyManagerEx"
+],
+"vendor.gsm.sim.slot.lock.service.capability.4": [
+"mediatek-telephony-base:MtkTelephonyManagerEx"
+],
+"vendor.gsm.sim.slot.lock.card.valid": [
+"mediatek-telephony-base:MtkTelephonyManagerEx"
+],
+"vendor.gsm.sim.slot.lock.card.valid.2": [
+"mediatek-telephony-base:MtkTelephonyManagerEx"
+],
+"vendor.gsm.sim.slot.lock.card.valid.3": [
+"mediatek-telephony-base:MtkTelephonyManagerEx"
+],
+"vendor.gsm.sim.slot.lock.card.valid.4": [
+"mediatek-telephony-base:MtkTelephonyManagerEx"
+],
+"vendor.gsm.sim.slot.lock.policy": [
+"mediatek-telephony-base:MtkTelephonyManagerEx"
+],
+"vendor.gsm.sim.slot.lock.state": [
+"mediatek-telephony-base:MtkTelephonyManagerEx"
+],
+"persist.vendor.mtk_digits_support": [
+"mediatek-telephony-base:MtkTelephonyManagerEx"
+],
+"vendor.ril.sim.onoff.support": [
+"mediatek-telephony-base:MtkTelephonyManagerEx",
+"mediatek-telephony-common:MtkUiccController"
+],
+"vendor.gsm.prefered.rsim.slot": [
+"mediatek-telephony-common:ExternalSimManager",
+"mediatek-telephony-common:ExternalSimManager$VsimEvenHandler",
+"mediatek-telephony-common:MtkSubscriptionInfoUpdater",
+"mediatek-telephony-common:MtkUiccController"
+],
+"vendor.gsm.prefered.aka.sim.slot": [
+"mediatek-telephony-common:ExternalSimManager",
+"mediatek-telephony-common:ExternalSimManager$VsimEvenHandler",
+"mediatek-telephony-common:MtkUiccController"
+],
+"vendor.gsm.external.sim.inserted": [
+"mediatek-telephony-common:ExternalSimManager",
+"mediatek-telephony-common:ExternalSimManager$VsimEvenHandler",
+"mediatek-telephony-common:ExternalSimManager$VsimIoThread",
+"mediatek-telephony-common:MtkProxyController",
+"mediatek-telephony-common:MtkUiccController"
+],
+"vendor.gsm.external.sim.enabled": [
+"mediatek-telephony-common:ExternalSimManager",
+"mediatek-telephony-common:ExternalSimManager$RecoveryRealSimTask",
+"mediatek-telephony-common:ExternalSimManager$VsimEvenHandler",
+"mediatek-telephony-common:ExternalSimManager$VsimIoThread",
+"mediatek-telephony-common:MtkProxyController"
+],
+"ro.vendor.mtk_external_sim_support": [
+"mediatek-telephony-common:ExternalSimManager",
+"mediatek-telephony-common:ExternalSimManager$VsimEvenHandler",
+"mediatek-telephony-common:MtkProxyController",
+"mediatek-telephony-common:MtkSubscriptionInfoUpdater",
+"mediatek-telephony-common:MtkUiccController"
+],
+"ro.vendor.mtk_non_dsda_rsim_support": [
+"mediatek-telephony-common:ExternalSimManager",
+"mediatek-telephony-common:MtkProxyController",
+"mediatek-telephony-common:MtkSubscriptionInfoUpdater"
+],
+"vendor.gsm.modem.vsim.capability": [
+"mediatek-telephony-common:ExternalSimManager"
+],
+"persist.vendor.radio.external.sim": [
+"mediatek-telephony-common:ExternalSimManager"
+],
+"vendor.gsm.gcf.testmode": [
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"mediatek-telephony-common:MtkProxyController",
+"mediatek-telephony-common:MtkServiceStateTracker",
+"mediatek-telephony-common:WorldPhoneOm",
+"mediatek-telephony-common:WorldPhoneOp01"
+],
+"persist.vendor.radio.disable_auto_return_rplmn": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"vendor.ril.active.md": [
+"mediatek-telephony-common:ModemSwitchHandler",
+"mediatek-telephony-common:WorldMode"
+],
+"vendor.ril.fd.mode": [
+"mediatek-telephony-common:MtkDeviceStateMonitor"
+],
+"persist.vendor.radio.nitz_oper_code": [
+"mediatek-telephony-common:MtkRIL"
+],
+"persist.vendor.radio.nitz_oper_lname": [
+"mediatek-telephony-common:MtkRIL"
+],
+"persist.vendor.radio.nitz_oper_sname": [
+"mediatek-telephony-common:MtkRIL"
+],
+"persist.vendor.radio.cdma_slot": [
+"mediatek-telephony-common:MtkLteDataOnlyController"
+],
+"ro.vendor.mtk_cta_support": [
+"mediatek-telephony-common:ServiceStateTrackerExt"
+],
+"vendor.gsm.ril.uicctype": [
+"mediatek-telephony-common:MtkUiccCardApplication",
+"mediatek-telephony-common:MtkUiccProfile",
+"mediatek-telephony-common:RadioCapabilitySwitchUtil"
+],
+"ro.vendor.mtk_disable_cap_switch": [
+"mediatek-telephony-common:MtkProxyController",
+"mediatek-telephony-common:RadioCapabilitySwitchUtil"
+],
+"ro.vendor.mtk_subsidy_lock_support": [
+"mediatek-telephony-common:RadioCapabilitySwitchUtil"
+],
+"vendor.ril.simswitch.tpluswsupport": [
+"mediatek-telephony-common:RadioCapabilitySwitchUtil"
+],
+"vendor.ril.cdma.3g.dualact": [
+"mediatek-telephony-common:MtkDcHelper",
+"mediatek-telephony-common:MtkHardwareConfig"
+],
+"ro.vendor.mtk_gwsd_capability": [
+"mediatek-telephony-common:MtkTelephonyComponentFactory"
+],
+"ro.vendor.mtk_gwsd_support": [
+"mediatek-telephony-common:MtkTelephonyComponentFactory"
+],
+"persist.vendor.radio.simswitch.emmode": [
+"mediatek-telephony-common:MtkProxyController"
+],
+"ro.vendor.mtk_tc1_feature": [
+"mediatek-telephony-common:ImsSwitchController"
+],
+"persist.vendor.pco5.radio.ctrl": [
+"mediatek-telephony-common:RadioManager"
+],
+"persist.vendor.radio.wfc_state": [
+"mediatek-telephony-common:MtkServiceStateTracker"
+],
+"persist.vendor.radio.mtk_data_type": [
+"mediatek-telephony-common:MtkServiceStateTracker"
+],
+"persist.vendor.mtk_hvolte_indicator": [
+"mediatek-telephony-common:MtkServiceStateTracker"
+],
+"ro.vendor.mtk_femto_cell_support": [
+"mediatek-telephony-common:MtkServiceStateTracker"
+],
+"vendor.ril.nw.worldmode.activemode": [
+"mediatek-telephony-common:WorldPhoneUtil"
+],
+"persist.vendor.radio.svlte_slot": [
+"mediatek-telephony-common:WorldPhoneUtil"
+],
+"vendor.gsm.sim.retry.pin1": [
+"mediatek-telephony-common:MtkUiccCardApplication"
+],
+"vendor.gsm.sim.retry.pin2": [
+"mediatek-telephony-common:MtkUiccCardApplication"
+],
+"vendor.gsm.sim.ril.phbready": [
+"mediatek-telephony-common:MtkRuimRecords",
+"mediatek-telephony-common:MtkRuimRecords$1",
+"mediatek-telephony-common:MtkSIMRecords",
+"mediatek-telephony-common:MtkSIMRecords$SIMBroadCastReceiver",
+"mediatek-telephony-common:MtkUsimPhoneBookManager"
+],
+"vendor.gsm.sim.retry.puk1": [
+"mediatek-telephony-common:MtkSIMRecords"
+]
+}
+}

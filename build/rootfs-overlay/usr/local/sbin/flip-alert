@@ -1,0 +1,6 @@
+#!/usr/bin/python3 -B
+"""Bounded, one-shot emergency-alert UI adapter."""
+import sys
+sys.path.insert(0, '/usr/local/lib/flip/cellbroadcast')
+from alert_ui import main
+main()

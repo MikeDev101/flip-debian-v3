@@ -1,0 +1,127 @@
+#!/bin/sh
+# flip-model: which TCL Flip 2 this is, decided once per boot before any stock vendor daemon starts.
+#
+# Signals (docs/audit/variants/frankenstein.md §2), both written by the factory and never by us:
+#   1. firmware family: androidboot.bootloader=U<two letters><build> on /proc/cmdline, set by the stock lk
+#   2. SKU model prefix: the first 5 bytes of the CUREF, which is at 0xa6 of proinfo.
+# Of proinfo only the 23 bytes at 0xa3 are read, the two fields stock's init reads from there for Settings' E-Label
+# (docs/ui/regulatory.md): the date code (3 bytes, ro.tct.trace.datahdt) and the CUREF (20 bytes, ro.tct.curef), the
+# SKU of the factory, not of the unit. Its serials and every other field are never read.
+# The property set the modem and vendor daemons see (/usr/share/flip/models/<family>.props) follows the firmware
+# family, because that is what the unit's own stock Android reported (a 4058C runs 4058R firmware and reports
+# 4058R). The model shown to the user follows the SKU. Unknown firmware: no model properties at all, so nothing
+# claims a model it cannot prove; the shared defaults carry no identity.
+#
+# Writes /run/flip-device/{model,family,model.env,trace} and appends the family's properties to /run/android-props once
+# per boot (marker flip.model.loaded=1), before the persisted and operator-pack properties that may override them.
+# Never fails the boot: every problem degrades to "unknown". Paths can be redirected for host tests.
+export LC_ALL=C
+CMDLINE=${FLIP_CMDLINE:-/proc/cmdline}
+PROINFO=${FLIP_PROINFO:-/dev/block/by-name/proinfo}
+MODELS=${FLIP_MODELS_DIR:-/usr/share/flip/models}
+OUT=${FLIP_DEVICE_DIR:-/run/flip-device}
+PROPS=${FLIP_ANDROID_PROPS:-/run/android-props}
+VENDOR=${FLIP_VENDOR_DIR:-/opt/android/vendor}
+RT_MODELS=${FLIP_RUNTIME_MODELS:-/opt/android/models}
+MOUNT=${FLIP_MOUNT:-mount}
+
+lk=""
+for word in $(cat "$CMDLINE" 2>/dev/null); do
+	case "$word" in androidboot.bootloader=*) lk=${word#androidboot.bootloader=} ;; esac
+done
+# U + two-letter family + build id; 6 to 16 upper-case letters and digits (UUPEJ1J0CT00, UNH6B1B0CT00, ...)
+case "$lk" in U[A-Z][A-Z]*) ;; *) lk="" ;; esac
+case "$lk" in *[!A-Z0-9]*) lk="" ;; esac
+[ ${#lk} -ge 6 ] && [ ${#lk} -le 16 ] || lk=""
+prefix=""; [ -n "$lk" ] && prefix=$(printf '%s' "$lk" | cut -c2-3)
+
+# Each byte outside the fields' alphabet (their NUL padding included) becomes a space, which ends a field.
+trace=$(dd if="$PROINFO" bs=1 skip=163 count=23 2>/dev/null | tr -c 'A-Z0-9-' ' ')
+datahdt=$(printf '%s' "$trace" | cut -c1-3); case "$datahdt" in [0-9A-Z][0-9A-Z][0-9A-Z]) ;; *) datahdt="" ;; esac
+curef=$(printf '%s' "$trace" | cut -c4-23 | sed 's/ .*//')
+sku=$(printf '%s' "$curef" | cut -c1-5); case "$sku" in *[!A-Z0-9]*) sku="" ;; esac
+[ ${#sku} -eq 5 ] || sku=""
+
+known_sku() {   # is $1 listed for any family?
+	awk -F '\t' -v s="$1" '!/^#/ { n = split($3, a, " "); for (i = 1; i <= n; i++) if (a[i] == s) f = 1 } END { exit !f }' \
+		"$MODELS/models.tsv" 2>/dev/null
+}
+family=""; skus=""
+if [ -n "$prefix" ]; then
+	r=$(awk -F '\t' -v k="$prefix" '!/^#/ && $1 == k { print; exit }' "$MODELS/models.tsv" 2>/dev/null)
+	family=$(printf '%s' "$r" | cut -f2); skus=$(printf '%s' "$r" | cut -f3)
+fi
+[ -n "$family" ] && [ -s "$MODELS/$family.props" ] || family=""
+
+mismatch=0
+if [ -n "$family" ]; then
+	model=${skus%% *}; source=lk
+	if [ -n "$sku" ]; then
+		case " $skus " in
+		*" $sku "*) model=$sku; source=lk+sku ;;
+		*) known_sku "$sku" && { model=$sku; source=sku; mismatch=1; } ;;   # another family's SKU (cross-flashed)
+		esac
+	fi
+else
+	family=unknown; model=unknown; source=none
+	[ -n "$sku" ] && known_sku "$sku" && { model=$sku; source=sku; }
+fi
+
+# This family's own stock vendor files (tools/platform/multi-model/model-data.py: RIL, IMS, TEE trustlets, audio and
+# camera tuning that differ from the shared ones), read-only over the shared tree, before any vendor daemon starts.
+# shared: the base family (the runtime's own) or an unknown one; overlay: mounted; missing: an image without that
+# family's files (never built that way: the build stops without every family); failed: the mount refused.
+# A unit keeps the modem, lk and TEE of the build it had (the lk says which: U + build + ...), so its own build's files
+# go over its family's newest (builds/<build>: only what differs). BUILD_DATA: own (that build was read: its files and
+# its property values), newest (a build no dump showed: the family's newest), none (unknown family).
+vendor=shared; build_data=none
+base=$(cat "$RT_MODELS/base" 2>/dev/null)
+build=""; [ -n "$lk" ] && build=$(printf '%s' "$lk" | cut -c2-5)
+if [ "$family" != unknown ]; then
+	layers=""; build_data=newest
+	[ "$build" = "$(cat "$RT_MODELS/$family/reference" 2>/dev/null)" ] && build_data=own
+	if [ -n "$build" ] && [ -d "$RT_MODELS/$family/builds/$build" ]; then
+		build_data=own
+		[ -d "$RT_MODELS/$family/builds/$build/vendor" ] && layers="$RT_MODELS/$family/builds/$build/vendor:"
+	fi
+	if [ "$family" != "$base" ]; then
+		if [ -d "$RT_MODELS/$family/vendor" ]; then layers="$layers$RT_MODELS/$family/vendor:"; else vendor=missing; fi
+	fi
+	if [ -n "$layers" ] && [ "$vendor" != missing ]; then
+		if grep -q " $VENDOR overlay " /proc/mounts 2>/dev/null; then vendor=overlay
+		elif $MOUNT -t overlay overlay -o "ro,lowerdir=$layers$VENDOR" "$VENDOR"; then vendor=overlay
+		else vendor=failed
+		fi
+	fi
+fi
+
+publish() {   # $1=name $2=content, atomic
+	tmp=$(mktemp "$OUT/.model-XXXXXX") || return 1
+	printf '%s\n' "$2" > "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$OUT/$1" || { rm -f "$tmp"; return 1; }
+}
+mkdir -p "$OUT"
+publish model "$model"
+# stock init's names for them; an empty value is left out (stock: Settings shows "Unknown" and "NA")
+publish trace "$( [ -z "$datahdt" ] || echo "ro.tct.trace.datahdt=$datahdt"; [ -z "$curef" ] || echo "ro.tct.curef=$curef" )"
+publish family "$family"
+publish model.env "MODEL=$model
+FAMILY=$family
+LK_VERSION=${lk:-unknown}
+SKU_PREFIX=${sku:-unknown}
+SOURCE=$source
+MISMATCH=$mismatch
+VENDOR=$vendor
+BUILD=${build:-unknown}
+BUILD_DATA=$build_data"
+
+if ! grep -q '^flip.model.loaded=1$' "$PROPS" 2>/dev/null; then
+	{
+		[ "$family" != unknown ] && grep -E '^[A-Za-z0-9_.-]{1,96}=.{0,91}$' "$MODELS/$family.props"
+		# this unit's own build's values (its incremental and svn: the modem reads them), after the family's
+		[ "$family" != unknown ] && [ -n "$build" ] && \
+			grep -E '^[A-Za-z0-9_.-]{1,96}=.{0,91}$' "$RT_MODELS/$family/builds/$build/props" 2>/dev/null
+		echo 'flip.model.loaded=1'
+	} >> "$PROPS"
+fi
+echo "flip-model: model=$model family=$family lk=${lk:-none} sku=${sku:-none} source=$source mismatch=$mismatch vendor=$vendor build=${build:-none} build_data=$build_data"
+case $vendor in missing|failed) echo "flip-model: $family's own vendor files are $vendor: the shared ($base) ones are used" >&2 ;; esac

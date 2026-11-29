@@ -1,0 +1,16 @@
+#!/bin/sh
+# Mark this boot as good: reset the ramdisk's boot-attempt counter and feed the
+# dead-man heartbeat. The host runs this over ssh after every boot (dev mode);
+# outside dev mode /etc/init.d/flip-bootok runs it at the end of boot.
+if mountpoint -q /state; then
+	echo 0 > /state/attempts
+	sync
+fi
+RUN_FILE=${FLIP_RUN_FILE:-${0%/*}/../lib/flip/flip-run.sh}
+[ -r "$RUN_FILE" ] || RUN_FILE=/usr/local/lib/flip/flip-run.sh
+. "$RUN_FILE"
+# root's markers (flip-run.sh): another user's link or file at these names is replaced, never touched through, and
+# the dead-man and the ramdisk's watchdog count only root's
+RUN=${FLIP_COMMIT_RUN:-/run}                     # tests only: another folder
+for marker in "$RUN/flip-committed" "$RUN/flip-heartbeat"; do run_mark "$marker" || echo "flip-commit: $marker not marked" >&2; done
+echo "committed: root=$(cat /run/flip-root 2>/dev/null) attempt=$(cat /run/flip-attempt 2>/dev/null) battery=$(cat /sys/class/power_supply/battery/capacity 2>/dev/null)%"

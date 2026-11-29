@@ -1,0 +1,25 @@
+# Every complete stock super of every TCL Flip 2 firmware family on the dump server, one row per build (docs/audit/variants).
+# Read by model-data.py. role: base = our phone's build (dump/super.img in the repository: the shared runtime is
+# extracted from it); family = the newest build of a family (its overlay over the shared files); build = an older
+# build (its delta over its family's newest: a unit keeps the modem, lk and TEE of its own build). The others are
+# relative to FLIP_MODEL_DUMPS (default ~/flip2-variants/dumps, private: stock images are never in Git).
+# family	build	role	super
+4058G	UPEJ	base	dump/super.img
+4058R	NH7A	family	4058C/NH7A/MT6739_TCL_gflip6att_OSv11_RP1A.200720.011_gflip6att/super.img
+4058E	QK6V	family	4058E/Stock ROM dumps/QK6V/MT6739_TCL_gflip6can_OSv11_RP1A.200720.011_gflip6can/super.img
+4058L	PJEP	family	4058L1/Stock Dumps/PJEP STOCK/MT6739_TCL_gflip6uscc_OSv11_RP1A.200720.011_gflip6uscc/super.img
+T408DL	KEFS	family	T408DL/Stock ROM dumps/KEFS (updated from KEFH)/MT6739_TCL_gflip6tf_OSv11_RP1A.200720.011_gflip6tf/super.img
+4058G	UP2H	build	4058G/UP2H/MT6739_TCL_gflip6naom_OSv11_RP1A.200720.011_gflip6naom/super.img
+4058G	UPA1	build	4058G/UPA1/MT6739_TCL_gflip6naom_OSv11_RP1A.200720.011_gflip6naom/super.img
+4058G	UPBO	build	4058G/UPBO/MT6739_TCL_gflip6naom_OSv11_RP1A.200720.011_gflip6naom/super.img
+4058G	UPE1	build	4058G/UPBI-E1/MT6739_TCL_gflip6naom_OSv11_RP1A.200720.011_gflip6naom/super.img
+4058G	UPE6	build	4058G/UPE6/MT6739_TCL_gflip6naom_OSv11_RP1A.200720.011_gflip6naom/super.img
+4058R	NH62	build	4058C/NH62/MT6739_TCL_gflip6att_OSv11_RP1A.200720.011_gflip6att/super.img
+4058R	NH6B	build	4058R/FULL BACKUPS FOR EACH SW VERSION/MT6739_TCL_gflip6att_OSv11_RP1A.200720.011_gflip6att/super.img
+4058E	QK5Q	build	4058E/Stock ROM dumps/QK5Q/MT6739_TCL_gflip6can_OSv11_RP1A.200720.011_gflip6can/super.img
+4058E	QK6R	build	4058E/Stock ROM dumps/QK6R/MT6739_TCL_gflip6can_OSv11_RP1A.200720.011_gflip6can/super.img
+4058L	PJE6	build	4058L1/Stock Dumps/PJE6 STOCK/MT6739_TCL_gflip6uscc_OSv11_RP1A.200720.011_gflip6uscc/super.img
+4058L	PJEE	build	4058L1/Stock Dumps/PJEE STOCK/MT6739_TCL_gflip6uscc_OSv11_RP1A.200720.011_gflip6uscc/super.img
+T408DL	KEE7	build	T408DL/Stock ROM dumps/KEE7/MT6739_TCL_gflip6tf_OSv11_RP1A.200720.011_gflip6tf/super.img
+T408DL	KEEZ	build	T408DL/Stock ROM dumps/KEEZ/MT6739_TCL_gflip6tf_OSv11_RP1A.200720.011_gflip6tf/super.img
+T408DL	KEFH	build	T408DL/Stock ROM dumps/KEFH (updated from KEEZ)/MT6739_TCL_gflip6tf_OSv11_RP1A.200720.011_gflip6tf/super.img

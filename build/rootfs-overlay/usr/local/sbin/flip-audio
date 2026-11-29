@@ -1,0 +1,68 @@
+#!/bin/sh
+# Audio routing for the TCL flip (MT6739 + MT6357-class codec), derived from the
+# stock HAL config (vendor/etc/audio_device.xml, AudioParamOptions.xml:
+# MTK_AUDIO_SPEAKER_PATH=int_lo_buf, 2 mics).
+#
+#   flip-audio speaker|receiver|headphone|off     select playback output
+#   flip-audio mic|headsetmic|micoff              select capture input
+#   flip-audio test [wav]                         play a test sound on the current output
+#   flip-audio controls                           list mixer controls (debug)
+CARD=${FLIP_AUDIO_CARD:-0}
+# Playback and speech now use the actual stock HAL. Retain explicit ALSA mic
+# controls only for existing low-level recording diagnostics.
+case "${1:-}" in
+speaker|receiver|headphone) exec flip-audio-native route "$1" ;;
+off|idle) exec flip-audio-native idle ;;
+test) if [ "$#" -gt 1 ]; then exec flip-audio-native play "$2"; else exec flip-audio-native preview; fi ;;
+call) shift; exec flip-audio-native call "${1:-receiver}" ;;
+volume|mute|status|stop|play) exec flip-audio-native "$@" ;;
+esac
+set_ctl() { amixer -q -c "$CARD" cset name="$1" "$2" 2>/dev/null || echo "flip-audio: cannot set '$1'='$2'" >&2; }
+
+out_off() {
+	set_ctl Audio_Amp_R_Switch Off
+	set_ctl Audio_Amp_L_Switch Off
+	set_ctl Voice_Amp_Switch Off
+	set_ctl Speaker_Amp_Switch Off
+	set_ctl Ext_Speaker_Amp_Switch Off
+	set_ctl Headset_Speaker_Amp_Switch Off
+}
+
+case "${1:-}" in
+speaker)
+	out_off
+	# This board's codec has no Audio_Speaker_class_Switch control.
+	set_ctl Lineout_PGAL_GAIN 0Db
+	set_ctl Lineout_PGAR_GAIN 0Db
+	# int_lo_buf: line-out buffer -> speaker amp (stock HAL "speaker_output"
+	# plus the ext amp enable used by the LO path)
+	set_ctl Speaker_Amp_Switch On
+	set_ctl Ext_Speaker_Amp_Switch On ;;
+receiver)  out_off; set_ctl Voice_Amp_Switch On ;;
+headphone) out_off; set_ctl Audio_Amp_R_Switch On; set_ctl Audio_Amp_L_Switch On ;;
+off)       out_off ;;
+mic)
+	set_ctl Audio_MicSource1_Setting ADC1
+	set_ctl Audio_ADC_1_Switch On; set_ctl Audio_ADC_2_Switch On
+	set_ctl Audio_Preamp1_Switch IN_ADC1; set_ctl Audio_Preamp2_Switch IN_ADC1 ;;
+headsetmic)
+	set_ctl Audio_MicSource1_Setting ADC2
+	set_ctl Audio_ADC_1_Switch On; set_ctl Audio_ADC_2_Switch On
+	set_ctl Audio_Preamp1_Switch IN_ADC2; set_ctl Audio_Preamp2_Switch IN_ADC2 ;;
+micoff)
+	set_ctl Audio_Preamp1_Switch OPEN; set_ctl Audio_Preamp2_Switch OPEN
+	set_ctl Audio_ADC_1_Switch Off; set_ctl Audio_ADC_2_Switch Off ;;
+test)
+	f=${2:-/usr/share/sounds/alsa/Front_Center.wav}
+	# MTK cards expose many PCMs; use the cached one or try each playback device
+	if [ -s /etc/flip/audio_dev ] && aplay -q -D "$(cat /etc/flip/audio_dev)" "$f" 2>/dev/null; then exit 0; fi
+	for d in $(aplay -l 2>/dev/null | sed -n "s/^card $CARD: .*device \([0-9]*\):.*/\1/p"); do
+		if aplay -q -D "plughw:$CARD,$d" "$f" 2>/dev/null; then
+			mkdir -p /etc/flip; echo "plughw:$CARD,$d" > /etc/flip/audio_dev
+			echo "flip-audio: playback works on plughw:$CARD,$d"; exit 0
+		fi
+	done
+	echo "flip-audio: no playback device worked" >&2; exit 1 ;;
+controls) amixer -c "$CARD" controls ;;
+*) sed -n '2,10p' "$0"; exit 2 ;;
+esac

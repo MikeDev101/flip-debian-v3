@@ -1,0 +1,396 @@
+#!/bin/sh
+# User data and media storage beyond 30-storage: media/store helpers installed, /var/lib/flip/media and its folders
+# private (0700), /var/lib/flip/contacts readable and well-formed (0600), messages.sqlite and calls.sqlite readable
+# with read-only SQLite integrity and expected tables (0600), SMS spool (0700/0600), MMS attachment tree (0700/0600)
+# agreeing with mms_parts, and /var/lib/flip/wallpaper (0600).
+# SILENT: reads directories, file headers and SQLite databases with ?mode=ro; writes nothing.
+# Privacy: never prints a contact name, phone number, subscriber identity, filename or message body; counts only.
+#   FLIP_ROOT   fixture tree for the host tests (empty on the phone)
+set -u
+. "${0%/*}/../checklib.sh"
+need_tools stat python3
+
+store_lines=$(python3 -I -B - "$R" <<'PY'
+import os
+from pathlib import Path
+import re
+import sqlite3
+import stat
+import sys
+import urllib.request
+
+ROOT = sys.argv[1]
+HEX_RE = re.compile(r"^[0-9A-Fa-f]+$")
+DIAL_RE = re.compile(r"[0-9*#A-Za-z]")
+
+
+def rel(path):
+    return Path(ROOT + path)
+
+
+def imode(st):
+    return stat.S_IMODE(st.st_mode)
+
+
+def emit(status, item, text):
+    print("%s\t%s\t%s" % (status, item, text))
+
+
+def check_media_dirs():
+    # build/rootfs-overlay/usr/local/sbin/flip-media (ROOT=/var/lib/flip/media, CACHE=/run/flip-media,
+    # private_dir 0700, Pictures/Videos/Music/Recordings/Downloads); build/gui/files.c; build/gui/media.c.
+    cache = rel("/run/flip-media")
+    try:
+        cst = os.lstat(cache)
+        if not stat.S_ISDIR(cst.st_mode):
+            return emit("FAIL", "media-dirs", "/run/flip-media is not a real directory")
+        if imode(cst) != 0o700:
+            return emit("FAIL", "media-dirs", "/run/flip-media mode %o, want 700" % imode(cst))
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return emit("FAIL", "media-dirs", "/run/flip-media cannot be inspected")
+
+    media = rel("/var/lib/flip/media")
+    folders = ("Pictures", "Videos", "Music", "Recordings", "Downloads")
+    try:
+        mst = os.lstat(media)
+    except FileNotFoundError:
+        return emit("INFO", "media-dirs", "/var/lib/flip/media not created yet (created 0700 on first media access)")
+    except OSError:
+        return emit("FAIL", "media-dirs", "/var/lib/flip/media cannot be inspected")
+    if not stat.S_ISDIR(mst.st_mode):
+        return emit("FAIL", "media-dirs", "/var/lib/flip/media is not a real directory")
+    if imode(mst) != 0o700:
+        return emit("FAIL", "media-dirs", "/var/lib/flip/media mode %o, want 700" % imode(mst))
+
+    present = 0
+    for name in folders:
+        sub = media / name
+        try:
+            sst = os.lstat(sub)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return emit("FAIL", "media-dirs", "/var/lib/flip/media/%s cannot be inspected" % name)
+        if not stat.S_ISDIR(sst.st_mode):
+            return emit("FAIL", "media-dirs", "/var/lib/flip/media/%s is not a real directory" % name)
+        if imode(sst) != 0o700:
+            return emit("FAIL", "media-dirs", "/var/lib/flip/media/%s mode %o, want 700" % (name, imode(sst)))
+        present += 1
+    emit("PASS", "media-dirs", "/var/lib/flip/media private (0700), %d/5 media folder(s) present" % present)
+
+
+def check_contacts():
+    # tools/ux/contacts/contacts.c (HEADER="FLIPCONTACTS 1", fc_open, fc_save 0600, parse_contact, sanitize),
+    # tools/ux/contacts/contacts.h (FC_MAX_CONTACTS=5000), build/gui/contacts_app.c (/var/lib/flip/contacts).
+    path = rel("/var/lib/flip/contacts")
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return emit("INFO", "contacts-store", "no contacts file yet (empty book)")
+    except OSError:
+        return emit("FAIL", "contacts-store", "/var/lib/flip/contacts cannot be inspected")
+    if not stat.S_ISREG(st.st_mode):
+        return emit("FAIL", "contacts-store", "/var/lib/flip/contacts is not a regular file")
+    if imode(st) != 0o600:
+        return emit("FAIL", "contacts-store", "/var/lib/flip/contacts mode %o, want 600" % imode(st))
+    if st.st_size == 0 or st.st_size > 4 * 1024 * 1024:
+        return emit("FAIL", "contacts-store", "/var/lib/flip/contacts is empty or exceeds size bound")
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return emit("FAIL", "contacts-store", "/var/lib/flip/contacts is not readable")
+    if b"\x00" in raw:
+        return emit("FAIL", "contacts-store", "/var/lib/flip/contacts contains NUL bytes")
+    try:
+        lines = [ln.rstrip("\r") for ln in raw.decode("utf-8").split("\n")]
+    except UnicodeDecodeError:
+        return emit("FAIL", "contacts-store", "/var/lib/flip/contacts is not valid UTF-8")
+    if not lines or lines[0] != "FLIPCONTACTS 1":
+        return emit("FAIL", "contacts-store", "/var/lib/flip/contacts header is not FLIPCONTACTS 1")
+
+    seen = set()
+    for line in lines[1:]:
+        if not line:
+            continue
+        if line.startswith("N "):
+            num = line[2:]
+            if not num.isdigit() or not (1 <= int(num) < 4294967295):
+                return emit("FAIL", "contacts-store", "corrupt next-id record in /var/lib/flip/contacts")
+        elif line.startswith("C "):
+            fields = line[2:].split("\t")
+            if len(fields) != 6 or not fields[0].isdigit() or fields[1] not in ("0", "1"):
+                return emit("FAIL", "contacts-store", "corrupt contact record in /var/lib/flip/contacts")
+            cid = int(fields[0])
+            if not (1 <= cid < 4294967295) or cid in seen or len(seen) >= 5000:
+                return emit("FAIL", "contacts-store", "duplicate or out-of-bounds contact id in /var/lib/flip/contacts")
+            has_num = any(len(seg) >= 3 and seg[1] == ":" and DIAL_RE.search(seg[2:])
+                          for seg in fields[5].split("|") if seg)
+            if not fields[2] and not has_num:
+                return emit("FAIL", "contacts-store", "empty contact record in /var/lib/flip/contacts")
+            seen.add(cid)
+        elif line.startswith("S "):
+            fields = line[2:].split("\t")
+            if len(fields) != 3 or not all(f.isdigit() for f in fields):
+                return emit("FAIL", "contacts-store", "corrupt speed-dial record in /var/lib/flip/contacts")
+            slot, cid, idx = (int(f) for f in fields)
+            if not (2 <= slot <= 9 and 1 <= cid < 4294967295 and 0 <= idx < 6):
+                return emit("FAIL", "contacts-store", "out-of-bounds speed-dial record in /var/lib/flip/contacts")
+        else:
+            return emit("FAIL", "contacts-store", "unrecognised record in /var/lib/flip/contacts")
+    emit("PASS", "contacts-store", "private (0600), %d contact(s)" % len(seen))
+
+
+def open_sqlite_ro(path):
+    if path.stat().st_size < 100:
+        return None
+    with path.open("rb") as handle:
+        if handle.read(16) != b"SQLite format 3\x00":
+            return None
+    uri = "file:" + urllib.request.pathname2url(os.path.abspath(path)) + "?mode=ro"
+    conn = sqlite3.connect(uri, uri=True, timeout=2)
+    if conn.execute("PRAGMA quick_check(1)").fetchall() != [("ok",)]:
+        conn.close()
+        return None
+    return conn
+
+
+def check_messages():
+    # build/rootfs-overlay/usr/local/lib/flip/message_store.py (messages.sqlite, 0600, core tables);
+    # tools/acceptance/check-sms-preview.py (?mode=ro).
+    path = rel("/var/lib/flip/messages.sqlite")
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        emit("INFO", "messages-store", "messages.sqlite not created yet")
+        return []
+    except OSError:
+        emit("FAIL", "messages-store", "messages.sqlite cannot be inspected")
+        return None
+    if not stat.S_ISREG(st.st_mode):
+        emit("FAIL", "messages-store", "messages.sqlite is not a regular file")
+        return None
+    if imode(st) != 0o600:
+        emit("FAIL", "messages-store", "messages.sqlite mode %o, want 600" % imode(st))
+        return None
+    wanted = {"messages", "message_notification_outbox", "raw_pdus", "parts", "outbound"}
+    conn = None
+    try:
+        conn = open_sqlite_ro(path)
+        if conn is None:
+            emit("FAIL", "messages-store", "messages.sqlite is empty, not SQLite or failed integrity check")
+            return None
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not wanted <= tables:
+            emit("FAIL", "messages-store", "messages.sqlite missing core MessageStore table(s)")
+            return None
+        count = int(conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0])
+        mms_parts = []
+        if "mms_parts" in tables:
+            cols = {row[1] for row in conn.execute("PRAGMA table_info(mms_parts)")}
+            if "path" in cols:
+                size_expr = "size" if "size" in cols else "NULL"
+                mms_parts = [(r[0], r[1]) for r in conn.execute("SELECT path, %s FROM mms_parts" % size_expr) if r[0]]
+        emit("PASS", "messages-store", "private (0600), integrity ok, %d message(s)" % count)
+        return mms_parts
+    except (OSError, sqlite3.Error, ValueError):
+        emit("FAIL", "messages-store", "messages.sqlite unreadable or corrupt")
+        return None
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def check_sms_spool():
+    # build/tools/flip-rild.c (/var/lib/flip/messages 0700, *.pdu 0600, 2..8192 even-length hex + newline);
+    # build/rootfs-overlay/usr/local/lib/flip/message_store.py (ingest).
+    spool = rel("/var/lib/flip/messages")
+    try:
+        st = os.lstat(spool)
+    except FileNotFoundError:
+        return emit("INFO", "sms-spool", "SMS spool directory not created yet")
+    except OSError:
+        return emit("FAIL", "sms-spool", "/var/lib/flip/messages cannot be inspected")
+    if not stat.S_ISDIR(st.st_mode):
+        return emit("FAIL", "sms-spool", "/var/lib/flip/messages is not a real directory")
+    if imode(st) != 0o700:
+        return emit("FAIL", "sms-spool", "/var/lib/flip/messages mode %o, want 700" % imode(st))
+    pdus = 0
+    try:
+        with os.scandir(spool) as it:
+            for idx, entry in enumerate(it):
+                if idx >= 8192:
+                    return emit("FAIL", "sms-spool", "/var/lib/flip/messages exceeds entry bound")
+                est = entry.stat(follow_symlinks=False)
+                if stat.S_ISLNK(est.st_mode):
+                    return emit("FAIL", "sms-spool", "symlink inside /var/lib/flip/messages")
+                if not entry.name.endswith(".pdu"):
+                    continue
+                if not stat.S_ISREG(est.st_mode) or imode(est) != 0o600:
+                    return emit("FAIL", "sms-spool", "PDU file in /var/lib/flip/messages is not a 0600 regular file")
+                if est.st_size < 3 or est.st_size > 8194:
+                    return emit("FAIL", "sms-spool", "PDU file in /var/lib/flip/messages outside 2..8192 hex bound")
+                text = Path(entry.path).read_bytes().decode("ascii", "replace").strip()
+                if len(text) < 2 or len(text) > 8192 or len(text) % 2 != 0 or not HEX_RE.match(text):
+                    return emit("FAIL", "sms-spool", "PDU file in /var/lib/flip/messages is not valid hex")
+                pdus += 1
+    except OSError:
+        return emit("FAIL", "sms-spool", "/var/lib/flip/messages could not be read")
+    emit("PASS", "sms-spool", "private (0700), %d queued PDU(s)" % pdus)
+
+
+def check_mms_store(mms_parts):
+    # tools/telephony/mms/mms_store.py (/var/lib/flip/mms 0700, <id>/ 0700, part files 0600, mms_parts path/size).
+    mms = rel("/var/lib/flip/mms")
+    try:
+        st = os.lstat(mms)
+    except FileNotFoundError:
+        if mms_parts:
+            return emit("FAIL", "mms-store", "mms_parts references files but /var/lib/flip/mms is missing")
+        return emit("INFO", "mms-store", "/var/lib/flip/mms not created yet")
+    except OSError:
+        return emit("FAIL", "mms-store", "/var/lib/flip/mms cannot be inspected")
+    if not stat.S_ISDIR(st.st_mode):
+        return emit("FAIL", "mms-store", "/var/lib/flip/mms is not a real directory")
+    if imode(st) != 0o700:
+        return emit("FAIL", "mms-store", "/var/lib/flip/mms mode %o, want 700" % imode(st))
+
+    folders = 0
+    try:
+        with os.scandir(mms) as outer:
+            for idx, sub in enumerate(outer):
+                if idx >= 8192:
+                    return emit("FAIL", "mms-store", "/var/lib/flip/mms exceeds entry bound")
+                sst = sub.stat(follow_symlinks=False)
+                if not stat.S_ISDIR(sst.st_mode) or imode(sst) != 0o700:
+                    return emit("FAIL", "mms-store", "entry in /var/lib/flip/mms is not a 0700 directory")
+                folders += 1
+                with os.scandir(sub.path) as inner:
+                    for jdx, part in enumerate(inner):
+                        if jdx >= 1024:
+                            return emit("FAIL", "mms-store", "MMS message folder exceeds entry bound")
+                        pst = part.stat(follow_symlinks=False)
+                        if not stat.S_ISREG(pst.st_mode) or imode(pst) != 0o600:
+                            return emit("FAIL", "mms-store", "MMS attachment file is not a 0600 regular file")
+    except OSError:
+        return emit("FAIL", "mms-store", "/var/lib/flip/mms could not be read")
+
+    if mms_parts is None:
+        return emit("TODO", "mms-store", "not checked against mms_parts: messages.sqlite unreadable")
+    mms_abs = os.path.abspath(mms) + os.sep
+    for raw_path, size in mms_parts:
+        if not isinstance(raw_path, str):
+            return emit("FAIL", "mms-store", "mms_parts has non-string path")
+        target = Path(ROOT + raw_path) if (ROOT and raw_path.startswith("/var/lib/flip/mms/")) else Path(raw_path)
+        if not os.path.abspath(target).startswith(mms_abs):
+            return emit("FAIL", "mms-store", "mms_parts path points outside /var/lib/flip/mms")
+        try:
+            pst = os.lstat(target)
+        except OSError:
+            return emit("FAIL", "mms-store", "file referenced by mms_parts is missing")
+        if not stat.S_ISREG(pst.st_mode) or imode(pst) != 0o600:
+            return emit("FAIL", "mms-store", "file referenced by mms_parts is not a 0600 regular file")
+        if isinstance(size, int) and size >= 0 and pst.st_size != size:
+            return emit("FAIL", "mms-store", "file referenced by mms_parts disagrees with recorded size")
+    emit("PASS", "mms-store", "private (0700/0600), %d MMS folder(s)" % folders)
+
+
+def check_calls():
+    # build/rootfs-overlay/usr/local/lib/flip/call_store.py (calls.sqlite, 0600, tables calls and meta).
+    path = rel("/var/lib/flip/calls.sqlite")
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return emit("INFO", "calls-store", "calls.sqlite not created yet")
+    except OSError:
+        return emit("FAIL", "calls-store", "calls.sqlite cannot be inspected")
+    if not stat.S_ISREG(st.st_mode):
+        return emit("FAIL", "calls-store", "calls.sqlite is not a regular file")
+    if imode(st) != 0o600:
+        return emit("FAIL", "calls-store", "calls.sqlite mode %o, want 600" % imode(st))
+    conn = None
+    try:
+        conn = open_sqlite_ro(path)
+        if conn is None:
+            return emit("FAIL", "calls-store", "calls.sqlite is empty, not SQLite or failed integrity check")
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not {"calls", "meta"} <= tables:
+            return emit("FAIL", "calls-store", "calls.sqlite missing calls or meta table")
+        count = int(conn.execute("SELECT COUNT(*) FROM calls").fetchone()[0])
+        emit("PASS", "calls-store", "private (0600), integrity ok, %d call(s)" % count)
+    except (OSError, sqlite3.Error, ValueError):
+        emit("FAIL", "calls-store", "calls.sqlite unreadable or corrupt")
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def check_wallpaper():
+    # build/gui/wallpaper.c (SCR_W=240, WALLPAPER_HEIGHT=272 -> WALLPAPER_BYTES=261120; presets '0'..'3' + '\n');
+    # build/gui/platform.c (plat_write_file 0600); build/rootfs-overlay/usr/local/sbin/flip-media (write_bytes 0600).
+    path = rel("/var/lib/flip/wallpaper")
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return emit("INFO", "wallpaper-store", "no saved wallpaper yet (Default preset)")
+    except OSError:
+        return emit("FAIL", "wallpaper-store", "/var/lib/flip/wallpaper cannot be inspected")
+    if not stat.S_ISREG(st.st_mode):
+        return emit("FAIL", "wallpaper-store", "/var/lib/flip/wallpaper is not a regular file")
+    if imode(st) != 0o600:
+        return emit("FAIL", "wallpaper-store", "/var/lib/flip/wallpaper mode %o, want 600" % imode(st))
+    try:
+        if st.st_size == 2:
+            data = path.read_bytes()
+            if data[1:] == b"\n" and b"0" <= data[:1] <= b"6":
+                return emit("PASS", "wallpaper-store", "private (0600), preset wallpaper")
+            return emit("FAIL", "wallpaper-store", "/var/lib/flip/wallpaper has invalid preset value")
+        if st.st_size == 261120:
+            with path.open("rb") as handle:
+                if len(handle.read(16)) == 16:
+                    return emit("PASS", "wallpaper-store", "private (0600), photo raster (261120 bytes)")
+        return emit("FAIL", "wallpaper-store", "/var/lib/flip/wallpaper has invalid size (%d bytes)" % st.st_size)
+    except OSError:
+        return emit("FAIL", "wallpaper-store", "/var/lib/flip/wallpaper is not readable")
+
+
+check_media_dirs()
+check_contacts()
+parts = check_messages()
+check_sms_spool()
+check_mms_store(parts)
+check_calls()
+check_wallpaper()
+PY
+) || exit 2
+
+# build/configure-rootfs.sh, usr/local/sbin/flip-media (FFMPEG, flip_atomic), tools/flip-deploy.sh:
+# tools and atomic-write library needed by the media, contacts, messaging and call-log stores.
+missing=""
+for bin in \
+	/usr/local/sbin/flip-media \
+	/usr/local/bin/flip-ffmpeg \
+	/usr/local/sbin/flip-contacts \
+	/usr/local/sbin/flip-message \
+	/usr/local/sbin/flip-mms \
+	/usr/local/sbin/flip-call-log
+do
+	[ ! -L "$R$bin" ] && [ -f "$R$bin" ] && [ -x "$R$bin" ] || missing="$missing ${bin##*/}"
+done
+for lib in /usr/local/lib/flip/flip_atomic.py /usr/local/lib/flip/libflip-atomic.so; do
+	[ ! -L "$R$lib" ] && [ -f "$R$lib" ] && [ -s "$R$lib" ] && [ -r "$R$lib" ] || missing="$missing ${lib##*/}"
+done
+[ -z "$missing" ] && say PASS media-tools "media, contacts, message and call store helpers installed" \
+	|| say FAIL media-tools "missing or unusable:$missing"
+
+TAB=$(printf '\t')
+printf '%s\n' "$store_lines" | {
+	while IFS="$TAB" read -r st item text; do
+		[ -n "$st" ] || continue
+		say "$st" "$item" "$text"
+	done
+	# docs/platform/regression-suite.md ("Storage: contacts, messages, settings survive reboot"):
+	say TODO reboot-survival "whether contacts, messages and settings survive a reboot requires writing a marker and rebooting"
+	finish
+}

@@ -1,0 +1,26 @@
+#!/bin/sh
+# The suite's own needs: Python for the runner and the Python checks, the text tools the shell checks use, and the
+# runner's default state directory. SILENT: looks only. A missing tool here also stops the check that needs it
+# (checklib.sh need_tools), so it never turns into a PASS elsewhere.
+#   FLIP_ROOT    fixture tree for the host tests (empty on the phone)     FLIP_PYTHON  python command (python3)
+set -u
+. "${0%/*}/../checklib.sh"
+PY=${FLIP_PYTHON:-python3}
+
+# regress.py and 40-network use subprocess.run(capture_output, text): Python 3.7 or later.
+version=$($PY -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)
+case "$version" in
+3.[7-9] | 3.[1-9][0-9]) say PASS python "python3 $version" ;;
+'') say FAIL python "$PY does not run: the runner and the Python checks cannot" ;;
+*) say FAIL python "python $version is older than 3.7" ;;
+esac
+
+missing=""
+for tool in awk sed grep tr tail cat stat df readlink dmesg; do command -v "$tool" > /dev/null 2>&1 || missing="$missing $tool"; done
+[ -z "$missing" ] && say PASS shell-tools "every tool the shell checks use is present" || say FAIL shell-tools "missing:$missing"
+
+# regress.py --state default; the runner creates it before any check runs.
+S=$R/var/lib/flip/regress
+if [ -d "$S" ] && [ -w "$S" ]; then say PASS state-dir "/var/lib/flip/regress present and writable"
+else say FAIL state-dir "/var/lib/flip/regress missing or not writable: results cannot be kept"; fi
+finish

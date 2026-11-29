@@ -1,0 +1,106 @@
+#!/bin/sh
+# The lean budgets (README) that can be read without changing anything: boot to Home <= 25 s, LTE+IMS ready <= 45 s
+# and RAM in use <= 160 MiB. SILENT: reads /run, /proc and /etc/flip/autostart-modem only.
+# Boot to Home: the GUI writes "pid milliseconds-since-boot" (CLOCK_BOOTTIME) to /run/flip-ui/home-first-frame once per
+# boot, at its first successful Home framebuffer pan (build/gui/platform.c; docs/telephony/radio-shutdown.md), or of
+# the lock or SIM PIN screen, or of first setup (a new install), when that comes first (a locked phone shows Home
+# only after the person unlocks it).
+# LTE+IMS ready: flip-rild writes "pid milliseconds-since-boot" (CLOCK_BOOTTIME) to /run/flip-radio-first-ready once
+# per boot when both LTE data registration (RIL 21) and typed IMS registration (URC 3041) are confirmed.
+# Radio polls: see the item below.
+# RAM: "unavailable RAM" = MemTotal - MemAvailable, the figure compared with the 160 MiB budget in
+# docs/platform/device-state.md and docs/telephony/radio-recovery.md; it is measured from 5 minutes
+# after boot. It includes this check and the runner themselves (a Python observer was about 6.7 MiB PSS).
+#   FLIP_ROOT   fixture tree for the host tests (empty on the phone)
+set -u
+. "${0%/*}/../checklib.sh"
+need_tools awk
+HOME_MS_BUDGET=25000
+RADIO_MS_BUDGET=45000
+RAM_BUDGET_KIB=$((160 * 1024))
+
+uptime_ms=$(awk '{ printf "%.0f", $1 * 1000 }' "$R/proc/uptime" 2>/dev/null)
+is_number "$uptime_ms" || { echo "cannot read $R/proc/uptime" >&2; exit 2; }
+
+pid=""; ms=""; read -r pid ms 2>/dev/null < "$R/run/flip-ui/home-first-frame"
+if ! is_number "$pid" || ! is_number "$ms"; then
+	if [ "$uptime_ms" -lt "$HOME_MS_BUDGET" ]; then say TODO boot-to-home "not checked yet: only $((uptime_ms / 1000)) s since boot"
+	else say FAIL boot-to-home "Home has not been drawn this boot (no /run/flip-ui/home-first-frame)"; fi
+elif [ "$ms" -gt "$uptime_ms" ]; then say FAIL boot-to-home "the Home timestamp is from an earlier boot"
+else
+	gui=""; read -r gui 2>/dev/null < "$R/proc/$pid/comm"
+	[ "$gui" = flip-ui ] && note="" || note=" (that GUI process has since exited)"
+	[ "$ms" -le "$HOME_MS_BUDGET" ] && say PASS boot-to-home "Home drawn $ms ms after boot (budget $HOME_MS_BUDGET)$note" \
+		|| say FAIL boot-to-home "Home drawn $ms ms after boot, over the $HOME_MS_BUDGET ms budget$note"
+fi
+
+used=$(awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2; seen = 1 } END { if (t && seen) print t - a }' "$R/proc/meminfo" 2>/dev/null)
+if ! is_number "$used"; then say FAIL ram "MemTotal/MemAvailable not readable"
+elif [ "$uptime_ms" -lt 300000 ]; then say TODO ram "not checked: measured from 5 minutes after boot ($((used / 1024)) MiB now)"
+elif [ "$used" -le "$RAM_BUDGET_KIB" ]; then say PASS ram "$((used / 1024)) MiB in use, budget 160 MiB (includes this check)"
+else say FAIL ram "$((used / 1024)) MiB in use, over the 160 MiB budget (includes this check)"; fi
+
+radio_receipt="$R/run/flip-radio-first-ready"
+if [ ! -e "$R/etc/flip/autostart-modem" ]; then
+	say TODO lte-ims-time "not checked: the radio is not set to start at boot (/etc/flip/autostart-modem absent)"
+elif [ -L "$radio_receipt" ]; then
+	say FAIL lte-ims-time "/run/flip-radio-first-ready must be a regular file, not a symlink"
+elif [ ! -e "$radio_receipt" ]; then
+	if [ -e "$R/run/flip-ims/disabled" ]; then
+		say TODO lte-ims-time "not checked: IMS is disabled for this carrier (/run/flip-ims/disabled)"
+	elif [ "$uptime_ms" -lt "$RADIO_MS_BUDGET" ]; then
+		say TODO lte-ims-time "not checked yet: only $((uptime_ms / 1000)) s since boot"
+	else
+		say FAIL lte-ims-time "LTE+IMS have not both registered this boot (no /run/flip-radio-first-ready)"
+	fi
+elif [ ! -f "$radio_receipt" ]; then
+	say FAIL lte-ims-time "/run/flip-radio-first-ready is not a regular file"
+else
+	r_line=""; r_more=""
+	{ IFS= read -r r_line || r_line=""; IFS= read -r r_more && r_more=x; } 2>/dev/null < "$radio_receipt"
+	r_pid=${r_line%% *}; r_ms=${r_line#* }
+	case "$r_pid:$r_ms" in 0*:* | *:0?*) r_pid="" ;; esac
+	if [ -n "$r_more" ] || [ "$r_pid" = "$r_line" ] || ! is_number "$r_pid" || ! is_number "$r_ms" || \
+	   [ "$r_pid" -le 0 ] || [ "$r_line" != "$r_pid $r_ms" ]; then
+		say FAIL lte-ims-time "malformed /run/flip-radio-first-ready"
+	elif [ "$r_ms" -gt "$((uptime_ms + 10))" ]; then
+		say FAIL lte-ims-time "the LTE+IMS timestamp is from an earlier boot"
+	else
+		rild=""; read -r rild 2>/dev/null < "$R/proc/$r_pid/comm"
+		[ "$rild" = flip-rild ] && r_note="" || r_note=" (that radio backend process has since exited)"
+		# Airplane mode on before the radio was first ready (the saved choice at boot, or turned on meanwhile) holds the
+		# radio off by the person's wish: the time from boot then says nothing about the budget. The adapter's event
+		# log of this boot shows it (2026-11-20: a boot in airplane mode made this item fail for the rest of that boot).
+		held=0; log="$R/run/flip-modem.events"                  # read only as a regular file (a pipe there would block)
+		[ -f "$log" ] && [ ! -L "$log" ] && held=$(awk '/\+FLIPRADIO: airplane mode (kept from the saved setting|on)$/ { held = 1 }
+			/\+FLIPRADIO: first-ready milestone recorded/ { print held + 0; done = 1; exit }
+			END { if (!done) print held + 0 }' "$log" 2>/dev/null)
+		if [ "$r_ms" -le "$RADIO_MS_BUDGET" ]; then say PASS lte-ims-time "LTE+IMS ready $r_ms ms after boot (budget $RADIO_MS_BUDGET)$r_note"
+		elif [ "$held" = 1 ]; then say TODO lte-ims-time "not checked: airplane mode was on before the radio was first ready this boot (ready $r_ms ms after boot)"
+		else say FAIL lte-ims-time "LTE+IMS ready $r_ms ms after boot, over the $RADIO_MS_BUDGET ms budget$r_note"; fi
+	fi
+fi
+# Radio polls: the adapter asks the modem for its registration only when the vendor library says something changed,
+# and acknowledges that as stock does (RIL_REQUEST_OPERATOR). Without the acknowledgement the library repeated its
+# notification every 3 s and the adapter polled 20 times a minute around the clock (found 2026-11-20). Every poll
+# leaves one "+FLIPDEVICE: slot=4" line in the radio's event log; counted over the log's last 10 minutes (from its
+# newest line back, so no clock is needed). The 3 s loop gives 200.
+POLL_BUDGET=100
+events="$R/run/flip-modem.events"
+if [ ! -e "$R/etc/flip/autostart-modem" ]; then
+	say TODO radio-polls "not checked: the radio is not set to start at boot (/etc/flip/autostart-modem absent)"
+elif [ ! -e "$events" ] && [ ! -L "$events" ]; then
+	say TODO radio-polls "not checked: the radio has written no event log (/run/flip-modem.events absent)"
+elif [ ! -f "$events" ] || [ -L "$events" ] || [ ! -r "$events" ]; then
+	say FAIL radio-polls "the radio's event log /run/flip-modem.events is not a readable regular file"
+else
+	polls=$(awk '$1 ~ /^[0-9]+$/ { at[NR] = $1; poll[NR] = /\+FLIPDEVICE: slot=4 /; last = $1; lines = NR }
+		END { for (i = 1; i <= lines; i++) if (poll[i] && at[i] >= last - 600) n++; print n + 0 }' "$events" 2>/dev/null)
+	if ! is_number "$polls"; then say FAIL radio-polls "the radio's event log could not be counted"
+	elif [ "$polls" -le "$POLL_BUDGET" ]; then say PASS radio-polls "$polls registration polls in the log's last 10 minutes (budget $POLL_BUDGET; the 3 s retry loop gives 200)"
+	else say FAIL radio-polls "$polls registration polls in the log's last 10 minutes, over $POLL_BUDGET: the modem is polled in a loop"; fi
+fi
+say TODO wakeups "< 5 wakeups/s screen off: needs 10 screen-off minutes of /proc/interrupts sampling"
+say TODO standby-drain "<= 1 %/h standby: needs an unplugged overnight measurement"
+say TODO key-latency "key to screen <= 50 ms: measured by journey key_latency (it presses keys, so not in a read-only check)"
+finish

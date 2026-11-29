@@ -1,0 +1,444 @@
+#!/usr/bin/python3 -B
+"""Music library index: one small file the interface reads, kept current without rescanning on every open.
+
+    flip-music-index update
+
+Walks the storage roots (phone storage and every mounted microSD, the same roots as Files and flip-media) and reads
+title, artist, album, album artist, track, duration and whether the file holds a picture (ID3 APIC, MP4 covr, FLAC or
+Vorbis picture: ffmpeg's "attached pic" stream) with flip-ffmpeg, but only for files that are new or changed: a file whose
+(volume, inode, size, mtime) is already known keeps its tags, so a rename or a move on one volume is not read
+again, and nothing is written when nothing changed. Output, one line each, bytes as the file system has them:
+    D <tab> /directory      a directory to watch (as soon as the walk is done, BEFORE any file is read, so that a
+                            change made while files are read is seen); folders holding .nomedia are listed too,
+                            so that removing .nomedia is seen
+    F <tab> /decoder        the decoder: installing or replacing it must start an update (files waiting for it)
+    OK <tab> songs <tab> read <tab> published <tab> waiting
+                            waiting: files not read because the decoder could not be started (they are read by the
+                            next update; nothing is recorded against them)
+
+The library (FLIP_MUSIC_LIBRARY, default /var/lib/flip/music/library.tsv) is replaced atomically (temporary file,
+fsync, rename, directory fsync) and only when its content changes. Format 3, escaped like flip-media
+(\\\\ \\t \\n \\r), paths as raw bytes (any byte but NUL and "/" is legal in a name):
+    #flip-music 3
+    #decoder <tab> ID          the decoder that judged the "bad" rows (absent: none could be started)
+    #volume <tab> ID <tab> /root      each volume mounted now ("phone" is phone storage)
+    #playlist <tab> /path      each playlist file (.m3u, .m3u8, at most 1 MiB) on a mounted volume
+    path title artist album album_artist track duration_ms picture added volume inode size mtime_ns state
+picture: "=" the file holds one (a JPEG, PNG, BMP or GIF of at most 4096 x 4096), else the folder's image file as
+stock ThumbnailUtils.createAudioThumbnail chooses it (albumart.jpg, albumart*.jpg, *albumart*.jpg, *.jpg, then
+*.png; at most 16 MiB; not in a Download(s) folder nor in a volume's top folder), else empty. added: when this index
+first saw the file (seconds; a rename or move on one volume keeps it), for "Recently added".
+state: "ok" (listed), "bad" (the decoder named in the header could not play it: not listed, read again only when
+the file or the decoder changes), "away" (its volume is not mounted: not listed, kept so that the card's songs come
+back without being read again; at most 10,000; never for a volume whose identity could not be read).
+A volume's identity is its file-system serial (FAT/exFAT volume ID, ext UUID) read from the mount's source; two
+cards mounted at the same place are two volumes. A volume whose serial cannot be read is "unknown:<mount point>".
+
+Not indexed: hidden files and folders, folders holding ".nomedia", and folders named Recordings (voice notes and
+call recordings), Ringtones, Notifications or Alarms (as Android's media scanner), symbolic links, files over
+512 MiB. Bounds: 20,000 files, 4,096 folders, 12 levels.
+Environment: FLIP_MEDIA_ROOT, FLIP_FILE_MOUNTS (a mountinfo file), FLIP_FFMPEG, FLIP_MUSIC_LIBRARY;
+FLIP_MUSIC_TEST_DEVICES=DIR (host tests): a mount source /dev/X is read as DIR/X;
+FLIP_MUSIC_INDEX_PROGRESS (default 256): files read between two publications of a long first index."""
+import fcntl
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import time
+
+PHONE = Path(os.environ.get("FLIP_MEDIA_ROOT", "/var/lib/flip/media"))
+MOUNTS = os.environ.get("FLIP_FILE_MOUNTS", "/proc/self/mountinfo")
+FFMPEG = os.environ.get("FLIP_FFMPEG", "/usr/local/bin/flip-ffmpeg")
+LIBRARY = Path(os.environ.get("FLIP_MUSIC_LIBRARY", "/var/lib/flip/music/library.tsv"))
+HEADER = b"#flip-music 3"
+EXTENSIONS = {".mp3", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".flac", ".wav"}
+SKIPPED = {"recordings", "ringtones", "notifications", "alarms"}
+MAX_FILES, MAX_DIRS, MAX_DEPTH, MAX_AWAY, MAX_SIZE = 20000, 4096, 12, 10000, 512 * 1024 * 1024
+PROGRESS = int(os.environ.get("FLIP_MUSIC_INDEX_PROGRESS", "256"))   # files read between two publications
+FIELDS = ("path", "title", "artist", "album", "album_artist", "track", "duration", "picture", "added", "volume", "ino", "size",
+          "mtime", "state")
+PICTURE_CODECS = {"mjpeg", "png", "bmp", "gif"}                 # what the thumbnail worker's decoder reads
+MAX_PICTURE_SIDE, MAX_IMAGE_SIZE, MAX_PLAYLISTS, MAX_PLAYLIST_SIZE = 4096, 16 * 1024 * 1024, 1000, 1024 * 1024
+NO_FOLDER_ART = {"download", "downloads"}                      # stock: Environment.DIRECTORY_DOWNLOADS
+
+
+class DecoderUnavailable(Exception):
+    """The decoder could not be started at all: nothing can be said about the file."""
+
+
+def escape(value):
+    """Bytes as stored: a str (path, tag, number) through the file-system encoding, so a name that is not UTF-8
+    keeps its exact bytes and a tag stays UTF-8."""
+    data = value if isinstance(value, bytes) else os.fsencode(str(value))
+    return data.replace(b"\\", b"\\\\").replace(b"\t", b"\\t").replace(b"\r", b"\\r").replace(b"\n", b"\\n")
+
+
+def unescape(data):
+    out, i = bytearray(), 0
+    while i < len(data):
+        if data[i] == 0x5c and i + 1 < len(data):
+            out += {0x6e: b"\n", 0x72: b"\r", 0x74: b"\t"}.get(data[i + 1], bytes([data[i + 1]])); i += 2
+        else:
+            out.append(data[i]); i += 1
+    return bytes(out)
+
+
+def volume_id(fstype, source, mount):
+    """The file system's own serial, read from the start of the mounted device: FAT12/16/32 and exFAT volume ID,
+    ext2/3/4 UUID. Two cards at one mount point differ; one card keeps its identity wherever it is mounted."""
+    devices = os.environ.get("FLIP_MUSIC_TEST_DEVICES")         # host tests: images stand in for /dev
+    if devices:
+        source = os.path.join(devices, os.path.basename(source))
+    try:
+        with open(source, "rb") as device:
+            head = device.read(2048)
+    except OSError:
+        head = b""
+    if fstype in ("ext2", "ext3", "ext4") and len(head) >= 1024 + 0x78 and head[1024 + 0x38:1024 + 0x3a] == b"\x53\xef":
+        return "ext:" + head[1024 + 0x68:1024 + 0x78].hex()
+    if fstype == "exfat" and len(head) >= 0x68 and head[3:11] == b"EXFAT   ":
+        return "exfat:%08x" % int.from_bytes(head[0x64:0x68], "little")
+    if fstype in ("vfat", "msdos") and len(head) >= 512 and head[510:512] == b"\x55\xaa":
+        if head[0x52:0x5a] == b"FAT32   " and head[0x42] == 0x29:
+            return "vfat:%08x" % int.from_bytes(head[0x43:0x47], "little")
+        if head[0x26] == 0x29:
+            return "vfat:%08x" % int.from_bytes(head[0x27:0x2b], "little")
+    return "unknown:" + mount
+
+
+def roots():
+    """(root, volume) for phone storage and each microSD mount (the sources Files and flip-media use)."""
+    found = [(PHONE, "phone")] if PHONE.is_dir() else []
+    try:
+        lines = Path(MOUNTS).read_bytes().splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        head, _, tail = line.partition(b" - ")
+        fields, parts = tail.split(), head.split()
+        if len(fields) >= 2 and len(parts) >= 5 and fields[1].startswith(b"/dev/mmcblk1"):
+            unoctal = lambda b: re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m.group(1), 8)]), b)
+            mount = os.fsdecode(unoctal(parts[4]))
+            if Path(mount).is_dir() and all(mount != str(r) for r, _ in found):
+                found.append((Path(mount), volume_id(os.fsdecode(fields[0]), os.fsdecode(unoctal(fields[1])), mount)))
+    return found
+
+
+def image_score(name):
+    """Stock ThumbnailUtils.createAudioThumbnail: albumart.jpg 4, albumart*.jpg 3, *albumart*.jpg 2, *.jpg 1, *.png 0."""
+    lower = name.lower()
+    if lower == "albumart.jpg":
+        return 4
+    if lower.startswith("albumart") and lower.endswith(".jpg"):
+        return 3
+    if "albumart" in lower and lower.endswith(".jpg"):
+        return 2
+    return 1 if lower.endswith(".jpg") else 0
+
+
+def walk(root):
+    """Directories to watch, candidate files, each folder's picture file and the playlist files under one root,
+    bounded, never following links."""
+    directories, files, images, playlists, stack = [], [], {}, [], [(root, 0)]
+    while stack and len(directories) < MAX_DIRS:
+        directory, depth = stack.pop()
+        try:
+            entries = list(os.scandir(directory))
+        except OSError:
+            continue
+        directories.append(directory)                     # watched even when excluded, to see .nomedia go
+        if any(entry.name == ".nomedia" for entry in entries):
+            continue
+        art = depth > 0 and os.path.basename(directory).casefold() not in NO_FOLDER_ART   # stock: not top-level
+        best = None
+        for entry in sorted(entries, key=lambda e: os.fsencode(e.name)):
+            if entry.name.startswith("."):
+                continue
+            try:
+                extension = os.path.splitext(entry.name)[1].lower()
+                if entry.is_dir(follow_symlinks=False):
+                    if depth < MAX_DEPTH and entry.name.casefold() not in SKIPPED:
+                        stack.append((Path(entry.path), depth + 1))
+                elif entry.is_file(follow_symlinks=False) and extension in EXTENSIONS:
+                    info = entry.stat(follow_symlinks=False)
+                    if info.st_size <= MAX_SIZE and len(files) < MAX_FILES:
+                        files.append((entry.path, info))
+                elif art and extension in (".jpg", ".png") and entry.is_file(follow_symlinks=False):
+                    if 0 < entry.stat(follow_symlinks=False).st_size <= MAX_IMAGE_SIZE and (best is None or image_score(entry.name) > image_score(os.path.basename(best))):
+                        best = entry.path                         # names in byte order: the first of the best score
+                elif extension in (".m3u", ".m3u8") and entry.is_file(follow_symlinks=False):
+                    if entry.stat(follow_symlinks=False).st_size <= MAX_PLAYLIST_SIZE and len(playlists) < MAX_PLAYLISTS:
+                        playlists.append(entry.path)
+            except OSError:
+                continue
+        if best:
+            images[os.fspath(directory)] = best
+    return directories, files, images, playlists
+
+
+def decoder_identity():
+    """Who judges the files: the decoder binary's identity, or None when it cannot be started."""
+    path = FFMPEG if os.sep in FFMPEG else shutil.which(FFMPEG)
+    try:
+        info = os.stat(path) if path else None
+    except OSError:
+        info = None
+    if not info or not stat.S_ISREG(info.st_mode) or not os.access(path, os.X_OK):
+        return None
+    return "%s:%d:%d:%d" % (os.path.realpath(path), info.st_ino, info.st_size, info.st_mtime_ns)
+
+
+def clean(text):
+    return " ".join("".join(c if c.isprintable() else " " for c in text).split())
+
+
+def parse(output, count):
+    """ffmpeg's description of each input, in order: {title, artist, album, track, duration} or None (no audio)."""
+    results, current, section, header = [], None, None, False
+    for raw in output.splitlines():
+        if header:                                         # a file name with a newline continues the header line
+            header = not raw.endswith("':")
+            continue
+        start = re.match(r"Input #(\d+), ", raw)
+        if start:
+            current = {"tags": {}, "stream": {}, "duration": 0, "audio": False, "in_audio": False, "picture": False}
+            results.append(current); section = None
+            header = not raw.endswith("':")
+            continue
+        if current is None:
+            continue
+        if not raw.startswith(" "):
+            current = None                                 # an error line ends the descriptions
+            continue
+        stripped = raw.strip()
+        indent = len(raw) - len(raw.lstrip(" "))
+        if stripped == "Metadata:":
+            section = "tags" if indent == 2 else "stream" if indent == 6 and current["in_audio"] and not current["stream"] else None
+            continue
+        duration = re.match(r"Duration: (\d+):(\d\d):(\d\d)\.(\d\d)", stripped)
+        if duration and indent == 2:
+            h, m, s, c = map(int, duration.groups())
+            current["duration"] = ((h * 60 + m) * 60 + s) * 1000 + c * 10
+            section = None
+            continue
+        if stripped.startswith("Stream #"):
+            section = None
+            current["in_audio"] = ": Audio: " in stripped and not current["audio"]   # its tags only, not a picture's
+            if current["in_audio"]:
+                current["audio"] = True
+            picture = re.search(r": Video: (\w+).*?, (\d+)x(\d+)", stripped)
+            if picture and stripped.endswith("(attached pic)") and picture.group(1) in PICTURE_CODECS and \
+                    all(1 <= int(side) <= MAX_PICTURE_SIDE for side in picture.groups()[1:]):
+                current["picture"] = True
+            continue
+        tag = re.match(r"([^:]*?)\s*: (.*)$", stripped)
+        if section and tag:
+            key, value = tag.group(1).strip().lower(), tag.group(2)
+            target = current[section]
+            if key:
+                target.setdefault(key, value); target["_last"] = key
+            elif target.get("_last"):
+                target[target["_last"]] += " " + value      # a value that ran over several lines
+    described = []
+    for item in results[:count]:
+        if not item["audio"]:
+            described.append(None); continue
+        tags = dict(item["stream"]); tags.update({k: v for k, v in item["tags"].items() if v})
+        track = re.match(r"\s*(\d{1,4})", tags.get("track", ""))
+        described.append({"title": clean(tags.get("title", "")),
+                          "artist": clean(tags.get("artist", "") or tags.get("album_artist", "")),   # stock: artist, else album artist
+                          "album": clean(tags.get("album", "")), "album_artist": clean(tags.get("album_artist", "")),
+                          "track": int(track.group(1)) if track else 0, "duration": item["duration"],
+                          "embedded": item["picture"]})
+    return described
+
+
+def run_decoder(path, timeout):
+    """ffmpeg's description of one file, or None (a timeout). The parser runs as its own user, handed this file
+    alone (media_parser; flip-hookd bounds it)."""
+    here = Path(__file__).resolve()                       # installed in /usr/local/sbin; the source tree (tests)
+    for lib in (here.parents[1] / "lib/flip", here.parents[3] / "build/rootfs-overlay/usr/local/lib/flip"):
+        if (lib / "media_parser.py").exists():
+            sys.path.insert(0, str(lib)); break
+    import media_parser
+    try:
+        source = os.open(path, os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return []                                         # gone or unreadable: nothing described
+    null = os.open(os.devnull, os.O_WRONLY | os.O_CLOEXEC)
+    try:
+        code, error = media_parser.run(["-hide_banner", "-nostdin", "-threads", "1", "-protocol_whitelist", "fd",
+                                        "-fd", media_parser.INPUT, "-i", "fd:"], source, null, timeout, stderr=True)
+    except subprocess.TimeoutExpired:
+        return None
+    except (OSError, subprocess.SubprocessError) as error:
+        raise DecoderUnavailable() from error             # not started: nothing is known about any file
+    finally:
+        os.close(source); os.close(null)
+    if code == 127:
+        raise DecoderUnavailable()                        # a wrapper or loader could not find what it runs
+    return parse(error.decode("utf-8", "replace"), 1)
+
+
+def probe(paths):
+    """Tags of each path, or None when the decoder cannot play it: one file per decoder start (the parser is given
+    that file alone). DecoderUnavailable propagates; nothing is said about the files after it."""
+    out = {}
+    for path in paths:
+        described = run_decoder(path, 22)                # a timeout or a crash: the decoder's verdict
+        out[path] = described[0] if described else None
+    return out
+
+
+def load():
+    """Rows by (volume, path), and the decoder that judged the bad ones."""
+    rows, judge = {}, None
+    try:
+        lines = LIBRARY.read_bytes().split(b"\n")
+    except OSError:
+        return rows, judge
+    if not lines or lines[0] != HEADER:
+        return rows, judge                                # format 1 or damage: everything is read again
+    for line in lines[1:]:
+        if line.startswith(b"#decoder\t"):
+            judge = line[9:].decode("utf-8", "replace")
+            continue
+        if not line or line.startswith(b"#"):
+            continue
+        fields = [unescape(f) for f in line.split(b"\t")]
+        if len(fields) != len(FIELDS):
+            continue
+        try:
+            row = {"title": fields[1].decode("utf-8", "replace"), "artist": fields[2].decode("utf-8", "replace"),
+                   "album": fields[3].decode("utf-8", "replace"), "album_artist": fields[4].decode("utf-8", "replace"),
+                   "track": int(fields[5]), "duration": int(fields[6]), "embedded": fields[7] == b"=",
+                   "added": int(fields[8]), "volume": fields[9].decode("utf-8", "replace"), "ino": int(fields[10]),
+                   "size": int(fields[11]), "mtime": int(fields[12]), "state": fields[13].decode("ascii")}
+        except (ValueError, UnicodeError):
+            continue
+        rows[(row["volume"], os.fsdecode(fields[0]))] = row
+    return rows, judge
+
+
+def publish(data):
+    LIBRARY.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        if LIBRARY.read_bytes() == data:
+            return 0
+    except OSError:
+        pass
+    temporary = LIBRARY.with_name("." + LIBRARY.name + ".%d.tmp" % os.getpid())
+    try:
+        with open(temporary, "wb") as output:
+            output.write(data); output.flush(); os.fsync(output.fileno())
+        os.replace(temporary, LIBRARY)
+    finally:
+        temporary.unlink(missing_ok=True)
+    directory = os.open(LIBRARY.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+    return 1
+
+
+def render(rows, judge, mounted, images=None, playlists=()):
+    lines = [HEADER, b"#decoder\t" + (judge or "absent").encode()]
+    lines += [b"#volume\t" + escape(volume) + b"\t" + escape(str(root)) for root, volume in mounted]
+    lines += [b"#playlist\t" + escape(os.fsencode(path)) for path in sorted(playlists, key=os.fsencode)]
+    for (volume, path), row in sorted(rows.items(), key=lambda item: (os.fsencode(item[0][1]), item[0][0])):
+        picture = "=" if row.get("embedded") else (images or {}).get(os.path.dirname(path), "")
+        values = dict(row, picture=picture)
+        lines.append(b"\t".join([escape(os.fsencode(path))] + [escape(values[k] if isinstance(values[k], bytes) else str(values[k]))
+                                                               for k in FIELDS[1:]]))
+    return b"\n".join(lines) + b"\n"
+
+
+def say(*fields):
+    sys.stdout.buffer.write(b"\t".join(f if isinstance(f, bytes) else str(f).encode() for f in fields) + b"\n")
+    sys.stdout.buffer.flush()
+
+
+def update():
+    LIBRARY.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with open(LIBRARY.with_name(".library.lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)                 # one update at a time; a second one waits, then finds nothing new
+        old, old_judge = load()
+        judge = decoder_identity()
+        by_identity = {(volume, row["ino"], row["size"], row["mtime"]): row for (volume, _), row in old.items()}
+        mounted = roots()
+        present = {volume for _, volume in mounted}
+        rows, unread, walked, images, playlists = {}, [], [], {}, []
+        now = int(time.time())
+        for root, volume in mounted:
+            directories, files, pictures, lists = walk(root)
+            walked += directories; images.update(pictures); playlists += lists
+            for path, info in files:
+                key = (volume, info.st_ino, info.st_size, info.st_mtime_ns)
+                known = old.get((volume, path))
+                if known and (known["ino"], known["size"], known["mtime"]) == key[1:]:
+                    candidate = known
+                else:
+                    candidate = by_identity.get(key)      # renamed or moved on the same volume
+                if candidate and (candidate["state"] != "bad" or (judge and judge == old_judge)):
+                    rows[(volume, path)] = dict(candidate, state="ok" if candidate["state"] != "bad" else "bad")
+                else:
+                    unread.append(((volume, path), key))
+        # Watch first, read after: a file created while the decoder works is then seen by its watch.
+        for directory in walked:
+            say(b"D", escape(os.fsencode(str(directory))))
+        say(b"F", escape(os.fsencode(FFMPEG if os.sep in FFMPEG else shutil.which(FFMPEG) or FFMPEG)))
+        away = 0
+        for (volume, path), row in sorted(old.items(), key=lambda item: os.fsencode(item[0][1])):
+            if volume not in present and not volume.startswith("unknown:") and away < MAX_AWAY:
+                rows[(volume, path)] = dict(row, state="away" if row["state"] != "bad" else "bad"); away += 1
+        if not judge:
+            # No decoder: bad rows of the last one are kept as they are (they are read again when one returns).
+            for item, key in unread:
+                prior = old.get(item)
+                if prior and prior["state"] == "bad" and (prior["ino"], prior["size"], prior["mtime"]) == key[1:]:
+                    rows[item] = prior
+        changed, read, waiting = 0, 0, []
+        identities = dict(unread)
+        todo = [item for item, _ in unread if item not in rows]
+        verdict_judge = judge or old_judge
+        if not judge:
+            waiting, todo = todo, []                      # nothing can be read now; nothing is recorded against them
+        # A long first index is published every PROGRESS files read: a run cut short keeps what it read.
+        for start in range(0, max(len(todo), 1), PROGRESS):
+            chunk = todo[start:start + PROGRESS]
+            try:
+                found = probe([path for _, path in chunk])
+            except DecoderUnavailable:
+                waiting += todo[start:]                   # the decoder stopped starting: the rest waits for it
+                changed |= publish(render(rows, verdict_judge, mounted, images, playlists))
+                break
+            for item in chunk:
+                key, tags = identities[item], found[item[1]]
+                rows[item] = dict(tags or {"title": "", "artist": "", "album": "", "album_artist": "", "track": 0, "duration": 0,
+                                           "embedded": False},
+                                  added=now, volume=item[0], ino=key[1], size=key[2], mtime=key[3], state="ok" if tags else "bad")
+            read += len(chunk)
+            changed |= publish(render(rows, verdict_judge, mounted, images, playlists))
+    say(b"OK", sum(1 for r in rows.values() if r["state"] == "ok"), read, changed, len(waiting))
+    return 0
+
+
+def main():
+    os.umask(0o077)
+    if sys.argv[1:] != ["update"]:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 64
+    return update()
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except OSError as error:
+        print("Library unavailable: %s" % error.strerror, file=sys.stderr)
+        sys.exit(1)

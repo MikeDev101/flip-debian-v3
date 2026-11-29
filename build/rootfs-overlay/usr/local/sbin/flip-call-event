@@ -1,0 +1,275 @@
+#!/usr/bin/python3 -B
+"""Apply the latest call snapshot, even when the GUI is restarting."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+sys.path.insert(0, "/usr/local/lib/flip")
+from call_store import AUDIO_LOCK, CALL, CALLID, CallStore
+import flip_run
+import flip_journal
+
+EVENTS = "/run/flip-modem.events"
+
+
+def audio(*args):
+    return subprocess.run(["flip-audio-native", *args], text=True,
+                          capture_output=True, timeout=70)
+
+
+def process_exists(name):
+    result = subprocess.run(["pgrep", "-x", name], stdout=subprocess.DEVNULL, timeout=2)
+    if result.returncode not in (0, 1):
+        raise RuntimeError("cannot check audio or radio process state")
+    return result.returncode == 0
+
+
+def call_states():
+    # The radio supervisor removes the snapshot before invoking this hook
+    # on backend loss. A starting backend can also have no snapshot yet.
+    try:
+        lines = Path("/run/flip-modem.sock.calls").read_text().splitlines()
+    except FileNotFoundError:
+        return None if process_exists("flip-rild") else []
+    except UnicodeError:
+        return None
+    if len(lines) < 2 or not lines[0].isascii() or not lines[0].isdecimal():
+        return None
+    try:
+        producer = Path(f"/proc/{lines[0]}/comm").read_text().strip()
+    except FileNotFoundError:
+        return None
+    if producer != "flip-rild":
+        return None
+    if lines[1:] == ["+FLIPCALL: idle"]:
+        return []
+    calls = [CALL.fullmatch(line) for line in lines[1:]]
+    return [int(call[1]) for call in calls] if all(calls) else None
+
+
+def caller_tone():
+    """The ringing caller's own ringtone (stock Contacts "Set ringtone", CallerInfo customRingtone): 0 the phone's,
+    1..3 a shipped tone, 255 none. Any failure is 0: a lookup problem never stops a call from ringing."""
+    try:
+        lines = Path("/run/flip-modem.sock.calls").read_text().splitlines()[1:]
+    except (OSError, UnicodeError):
+        return 0
+    numbers = [m[4] for m in map(CALL.fullmatch, lines) if m and m[1] in ("4", "5") and m[4]]
+    if not numbers:
+        return 0
+    try:
+        result = subprocess.run(["flip-contacts", "ringtone", numbers[0]], capture_output=True, text=True, timeout=2,
+                                env=dict(os.environ, LC_ALL="C"))
+        tone = int(result.stdout.strip()) if result.returncode == 0 else 0
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return 0
+    return tone if tone in (1, 2, 3, 255) else 0
+
+
+ROUTED = "/run/flip-call-routed"              # one file per call being ended unanswered
+
+
+def ringing_identities():
+    """Index -> identity of each call the newest journal records name (the "+FLIPCALLID" line comes right before its
+    "+FLIPCALL" line). Only the tail is read: a ringing call's records are the newest ones."""
+    try:
+        with Path("/run/flip-modem.events").open("rb") as journal:
+            journal.seek(0, os.SEEK_END)
+            start = max(0, journal.tell() - 65536)
+            journal.seek(start)
+            lines = journal.read().decode("utf8", "replace").splitlines()[1 if start else 0:]   # a cut first line
+    except OSError:
+        return {}
+    named, current = {}, {}
+    for line in lines:
+        event = line.partition(" ")[2]
+        if event == "+FLIPCALL: idle":
+            named.clear(); current.clear()
+        elif match := CALLID.fullmatch(event):
+            named[int(match[1])] = match[2]
+        elif (match := CALL.fullmatch(event)) and int(match[3]) in named:
+            current[int(match[3])] = named.pop(int(match[3]))
+    return current
+
+
+def route_to_voicemail():
+    """Stock Contacts "Route to voicemail" (CallerInfo shouldSendToVoicemail, AOSP DirectToVoicemailCallFilter): a
+    ringing call from such a contact is ended unanswered, once, by its identity, and logged Missed (no decline is
+    noted). Returns how many ringing calls are routed: those never ring. A failed lookup, or a call this hook cannot
+    name, rings as any other: a call is never hidden by a lookup problem."""
+    try:
+        lines = Path("/run/flip-modem.sock.calls").read_text().splitlines()[1:]
+    except (OSError, UnicodeError):
+        return 0
+    ringing = [m for m in map(CALL.fullmatch, lines) if m and m[1] in ("4", "5") and m[2] == "1" and m[4]]
+    identities = ringing_identities() if ringing else {}
+    routed = 0
+    for call in ringing:
+        try:
+            result = subprocess.run(["flip-contacts", "voicemail", call[4]], capture_output=True, text=True,
+                                    timeout=2, env=dict(os.environ, LC_ALL="C"))
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        instance = identities.get(int(call[3]))
+        if result.returncode or result.stdout.strip() != "1" or not instance:
+            continue
+        routed += 1
+        try:
+            flip_run.directory(Path(ROUTED), 0o700)    # root's folder only: never another user's
+            os.close(os.open(Path(ROUTED) / instance, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        except (FileExistsError, flip_run.Refused):
+            continue                                  # already being ended, or refused (in the kernel log)
+        subprocess.Popen(["flip-call", "route", "--call", instance], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    return routed
+
+
+def ringback_wanted(states):
+    # Stock: local ringback belongs to the outgoing call in setup (dialing or alerting) and plays only while
+    # the network asks for it (URC 1029 = 1: no in-band audio). Ringer mode and ringtone never apply.
+    if not any(state in (2, 3) for state in states):
+        return False
+    try:
+        return Path("/run/flip-device/ringback").read_text() == "1\n"
+    except (OSError, UnicodeError):
+        return False
+
+
+def waiting_wanted(states):
+    # Stock Telecom: a call ringing while another is active or being dialled plays the call-waiting tone
+    # (Ringer.startCallWaiting, InCallTonePlayer tone 4) on the in-call stream until it is answered, refused or
+    # silenced (CallAudioManager.silenceRingers -> stopCallWaiting). Ringer mode and ringtone never apply.
+    # Beside a held call only, stock rings (OtherFocusState -> RingingFocusState); here the held call keeps speech
+    # open, where the ringtone cannot play, so the waiting tone stands in for it and the screen vibrates.
+    return (any(state in (4, 5) for state in states) and any(state in (0, 1, 2, 3) for state in states)
+            and not Path("/run/flip-ui/call-silenced").exists())
+
+
+def ringback_country():
+    # Stock ToneGenerator: the serving network's country, else the SIM's, else the default (CEPT) cadence.
+    def mcc(text):
+        return text if len(text) == 3 and text.isascii() and text.isdecimal() else None
+    try:
+        serving = mcc(Path("/run/flip-device/serving-mcc").read_text().strip())
+    except (OSError, UnicodeError):
+        serving = None
+    if serving:
+        return serving
+    try:
+        operator = json.loads(Path("/etc/flip/carrier.json").read_text()).get("operator")
+    except (OSError, UnicodeError, ValueError, AttributeError):
+        operator = None
+    return (mcc(operator[:3]) if isinstance(operator, str) else None) or "0"
+
+
+NORMAL = 2
+
+
+def ringer_mode():
+    # The stock AudioManager ringer modes as stored by the interface (/etc/flip/ringer_mode): 0 Silent,
+    # 1 Vibrate, 2 Normal. Only Normal rings (stock Ringer). A missing, unreadable or unknown value counts as
+    # Normal so a call is never hidden.
+    try:
+        mode = int(Path("/etc/flip/ringer_mode").read_text())
+    except (OSError, ValueError):
+        return NORMAL
+    return mode if mode in (0, 1) else NORMAL
+
+
+def apply_audio():
+    # Re-read under the lock: a delayed old hook applies the latest state.
+    with open(AUDIO_LOCK, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        states = call_states()
+        if states is None:
+            return
+        routed = route_to_voicemail() if any(state >= 4 for state in states) else 0
+        if any(state < 4 for state in states):
+            status = audio("status")
+            # Any speech route counts: earpiece 1, loudspeaker 2, headset 4, headphones 8 (flip-audiod).
+            in_call = not status.returncode and re.search(r"\bcall=[1-9][0-9]*\b", status.stdout)
+            if not in_call:
+                result = audio("call", "receiver")
+                if result.returncode:
+                    raise RuntimeError("speech routing failed")
+            # The tone rides the call's own stream, so it follows speech and every route change by itself.
+            if ringback_wanted(states):
+                result = audio("ringback", ringback_country())
+                if result.returncode and not result.stdout.startswith("SKIPPED"):
+                    raise RuntimeError("ringback failed")
+            elif waiting_wanted(states):
+                result = audio("waiting", ringback_country())
+                if result.returncode and not result.stdout.startswith("SKIPPED"):
+                    raise RuntimeError("call-waiting tone failed")
+            elif in_call and re.search(r"\bringback=1\b", status.stdout):
+                if audio("ringback-stop").returncode:
+                    raise RuntimeError("ringback stop failed")
+        elif states and routed == len(states):
+            return                                  # every ringing call goes to voicemail: no ring
+        elif states:
+            # Only ringing calls: no call has speech, so speech still open is left from a call that has ended
+            # (or an answer or dial that failed). Close it first, or the ring is refused ("call in progress").
+            # flip-call holds this lock across an answer, so an answer in progress is never seen as stale.
+            status = audio("status")
+            if not status.returncode and re.search(r"\bcall=[1-9][0-9]*\b", status.stdout):
+                if audio("call-idle").returncode:
+                    raise RuntimeError("speech close failed")
+            if Path("/run/flip-ui/call-silenced").exists():
+                return
+            if ringer_mode() != NORMAL:             # Silent and Vibrate: no tone, a contact's own neither
+                return
+            choice = caller_tone()
+            if choice == 255:                       # this contact rings silently
+                return
+            if not choice:                          # the phone's ringtone
+                try:
+                    choice = int(Path("/etc/flip/call_sound").read_text())
+                except (OSError, ValueError):
+                    choice = 1
+                if not choice:
+                    return
+                if choice not in (1, 2, 3):
+                    choice = 1
+            # The worker acknowledges the first write, then loops until the
+            # matching call state moves to speech or idle, or the user silences it.
+            if audio("ring", f"/usr/share/flip/ringtones/{choice}.wav").returncode not in (0, 2):
+                raise RuntimeError("ring playback failed")
+        elif not states:
+            Path("/run/flip-ui/call-silenced").unlink(missing_ok=True)
+            shutil.rmtree(Path(ROUTED), ignore_errors=True)
+            if process_exists("flip-audiod") and audio("call-idle").returncode:
+                raise RuntimeError("speech close failed")
+
+
+def main():
+    # --radio-lost: the supervisor saw the adapter, or the CMUX under it, die and removed its snapshot; every call it
+    # had is over (the recovery resets the modem; a call the modem kept is reported again by the next adapter). Said
+    # first, so the GUI ends a dead call at once (stock: calls end when the RIL connection drops), not when the next
+    # adapter starts some 20 s later (journey call_faults).
+    try:
+        if sys.argv[1:] == ["--radio-lost"]:
+            flip_journal.append(str(Path(EVENTS)), "+FLIPRADIO: lost")
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+        print(f"radio loss event: {error}", file=sys.stderr)
+    try:
+        apply_audio()
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+        print(f"call audio event: {error}", file=sys.stderr)
+    # SQLite or another reader may be slow or fail. Sync independently, with
+    # the store's own lock, so this hook never holds the audio lock over it.
+    try:
+        store = CallStore()
+        try:
+            store.sync()
+        finally:
+            store.close()
+    except Exception as error:      # a failed or unconfirmed history write never touches the routing above
+        print(f"call history event: {error}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,45 @@
+#!/bin/sh
+# What runs on the phone screen (started from /etc/inittab, respawned by init).
+#  - flip-ui (LVGL GUI; its Terminal app runs the terminals itself). Exit 0 = restart requested.
+#  - If flip-ui crashes 3 times within 30 s each, fall back to flipterm (the recovery
+#    console) with the text menu (flip-menu) so the phone always stays usable.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# End the ramdisk animation before any application writes to the framebuffer.
+RUN_FILE=${FLIP_RUN_FILE:-${0%/*}/../lib/flip/flip-run.sh}
+[ -r "$RUN_FILE" ] || RUN_FILE=/usr/local/lib/flip/flip-run.sh
+. "$RUN_FILE"
+[ ! -x /usr/local/bin/flip-bootanim ] || /usr/local/bin/flip-bootanim --stop
+run_mark /run/flip-ui-ready || echo "flip-session: /run/flip-ui-ready not marked" > /dev/kmsg
+# The GUI's own run-time files (its markers: call-silenced, home-first-frame, key-latency) and its media cache, the
+# GUI's user's (docs/platform/privileges.md, The GUI), with what is in them (a GUI that ran as root left root's files);
+# 0755 so the audio daemon reads call-silenced. A link in their place is removed, never followed; then made by root,
+# moded while root's and handed over (run_dir: anyone else's entry there is refused); inside, no link is followed.
+for d in /run/flip-ui:0755 /run/flip-media:0700; do
+	[ ! -L "${d%:*}" ] || rm -f "${d%:*}"
+	run_dir "${d%:*}" "${d##*:}" flip-ui:flip-ui && chown -R -h flip-ui:flip-ui "${d%:*}" \
+		|| echo "flip-session: ${d%:*} not prepared" > /dev/kmsg
+done
+fails=0
+while true; do
+	if [ "$fails" -lt 3 ] && [ -x /usr/local/bin/flip-ui ] && [ ! -e /etc/flip/no-gui ]; then
+		start=$(date +%s)
+		# as its own user, flip-ui, with stock's groups (our-identities; privileges.md, The GUI): what needs root it
+		# hands to flip-hookd
+		/usr/local/bin/android-as flip-ui /usr/local/bin/flip-ui
+		rc=$?
+		case $rc in
+		0) fails=0 ;;
+		*)
+			echo "flip-session: flip-ui exited $rc" > /dev/kmsg
+			if [ $(( $(date +%s) - start )) -lt 30 ]; then fails=$((fails + 1)); else fails=0; fi ;;
+		esac
+	else
+		# two causes, said apart (the regression check flags only the second): switched off on purpose, or crashing
+		if [ -e /etc/flip/no-gui ]; then why="GUI disabled (/etc/flip/no-gui)"; else why="GUI failing"; fi
+		echo "flip-session: $why, using flipterm" > /dev/kmsg
+		start=$(date +%s)
+		/usr/local/bin/flipterm
+		# back off if even the terminal cannot run (e.g. no framebuffer)
+		if [ $(( $(date +%s) - start )) -lt 10 ]; then sleep "${backoff:=2}"; backoff=$((backoff < 60 ? backoff * 2 : 60)); else backoff=2; fi
+	fi
+done

@@ -1,0 +1,38 @@
+#!/bin/sh
+# SILENT: Debian's link protections, and the stock init's kernel settings as the phone runs them: every "key = value" of
+# /etc/sysctl.d/6[01]-android-*.conf read back from /proc/sys. One exception, as on stock: the kernel lowers
+# kernel.perf_event_max_sample_rate by itself when perf interrupts run long (perf_cpu_time_max_percent), so a lower
+# value is the kernel's, a higher one is not. Reads files only.
+set -u
+. "${0%/*}/../checklib.sh"
+need_tools awk tr
+# Debian's link protections (/etc/sysctl.d/10-debian-link-protection.conf): not stock's, which has SELinux instead.
+links=""
+for key in fs.protected_symlinks fs.protected_hardlinks; do
+	have=$(tr -d ' \t\n' < "$R/proc/sys/$(printf '%s' "$key" | tr . /)" 2>/dev/null) || have="(unreadable)"
+	[ "$have" = 1 ] || links="$links $key=${have:-(empty)}"
+done
+if [ ! -f "$R/etc/sysctl.d/10-debian-link-protection.conf" ]; then
+	say FAIL link-protection "not installed (/etc/sysctl.d/10-debian-link-protection.conf)"
+elif [ -n "$links" ]; then say FAIL link-protection "root may follow another user's link in /tmp or /run/lock:$links"
+else say PASS link-protection "fs.protected_symlinks and fs.protected_hardlinks on, as Debian's kernel has them"; fi
+files=$(ls "$R"/etc/sysctl.d/6[01]-android-*.conf 2>/dev/null)
+if [ -z "$files" ]; then
+	say FAIL kernel-settings "the stock kernel settings are not installed (/etc/sysctl.d/6[01]-android-*.conf)"
+	finish
+fi
+checked=0; wrong=""
+for line in $(awk -F= '/^[ \t]*[a-z]/ { key=$1; value=$2; gsub(/[ \t]+/, "", key); sub(/^[ \t]+/, "", value);
+		sub(/[ \t]+$/, "", value); gsub(/[ \t]+/, "_", value); print key "=" value }' $files); do
+	key=${line%%=*}; want=$(printf '%s' "${line#*=}" | tr _ ' ')
+	have=$(tr -s ' \t' ' ' < "$R/proc/sys/$(printf '%s' "$key" | tr . /)" 2>/dev/null) || have="(unreadable)"
+	checked=$((checked + 1))
+	[ "$have" = "$want" ] && continue
+	if [ "$key" = kernel.perf_event_max_sample_rate ] && is_number "$have" && [ "$have" -gt 0 ] && [ "$have" -le "$want" ]; then
+		continue
+	fi
+	wrong="$wrong $key=$have (stock $want)"
+done
+if [ -n "$wrong" ]; then say FAIL kernel-settings "not as the stock init sets them:$wrong"
+else say PASS kernel-settings "$checked settings as the stock init sets them"; fi
+finish

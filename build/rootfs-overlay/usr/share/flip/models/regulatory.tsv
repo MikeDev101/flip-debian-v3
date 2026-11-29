@@ -1,0 +1,14 @@
+# The fixed facts of each model's E-Label (*#07#; Settings > About phone > E-Label), as its stock Settings shows them
+# (docs/ui/regulatory.md: traced from every family's stock super, 19 builds).
+# Read by flip-device-identity label through flip_device.label(). Public regulatory identifiers, printed on the
+# phone's own label; nothing of a unit. Columns (tab-separated), "-" for none:
+#   device          ro.product.device (Build.DEVICE), the key stock's TctElabelInfoActivity tests
+#   fcc_id          string/def_settings_fcc_id of the product overlay (TctSettings-overlay.apk)
+#   canada_ic       string/def_settings_canada_ic of the same overlay; none: stock hides the row
+#   bt_declaration  the Bluetooth Declaration ID (tct_elabel_info.xml, the same in every family's build)
+#   serial          what stock shows as Serial number: serialno (Build.getSerial) or imei (TracFone, operator "tf")
+Gflip6_NA_OM	2ACCJN059	-	D044937	serialno
+Gflip6_ATT	2ACCJN060	-	D044937	serialno
+Gflip6_CAN	2ACCJN063	9238A-0112	D044937	serialno
+Gflip6_USCC	2ACCJN059	-	D044937	serialno
+Gflip6_TF	2ACCJN059	-	D044937	imei

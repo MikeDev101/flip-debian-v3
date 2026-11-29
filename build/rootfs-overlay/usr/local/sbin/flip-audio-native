@@ -1,0 +1,247 @@
+#!/usr/bin/python3 -B
+"""Talk to the single native stock-HAL owner; start it lazily under Debian."""
+import fcntl
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import time
+
+SOCKET = os.environ.get("FLIP_AUDIO_SOCK") or "/run/flip-audio.sock"
+
+
+def connect():
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(70)
+    try:
+        s.connect(SOCKET)
+        return s
+    except OSError:
+        s.close()
+        raise
+
+
+HAL = "/data/vendor/audiohal"
+AUDIO_HAL_USER = (1041, 1005)              # stock's vendor.audio-hal: audioserver, group audio (stock-identities)
+SWITCHES = 1 << 2 | 1 << 4                 # SW_HEADPHONE_INSERT, SW_MICROPHONE_INSERT
+
+
+def headset_switch():
+    """The input device that reports the headset switches (the daemon may not open input devices): its event node."""
+    try:
+        blocks = Path("/proc/bus/input/devices").read_text().split("\n\n")
+    except OSError:
+        return None
+    for block in blocks:
+        handlers = next((line for line in block.splitlines() if line.startswith("H: Handlers=")), "")
+        bits = next((line[len("B: SW="):].split() for line in block.splitlines() if line.startswith("B: SW=")), [])
+        event = next((word for word in handlers[len("H: Handlers="):].split() if word.startswith("event")), None)
+        if event and bits and int(bits[-1], 16) & SWITCHES:
+            return "/dev/input/" + event
+    return None
+
+
+def start():
+    """flip-audiod as the stock audio HAL it hosts (docs/platform/privileges.md): its user and groups from the
+    stock table, the files it plays passed by this client, the headset switch device passed open (its number in
+    FLIP_AUDIO_JACK_FD)."""
+    Path(SOCKET).unlink(missing_ok=True)
+    Path(SOCKET + ".lock").unlink(missing_ok=True)   # an earlier daemon's (it may have been root's); no daemon runs
+    os.makedirs(HAL + "/audio_param", exist_ok=True)
+    for directory, _, names in os.walk(HAL):
+        for path in [directory] + [os.path.join(directory, name) for name in names]:
+            os.lchown(path, *AUDIO_HAL_USER)
+    os.chmod(HAL, 0o700)
+    switch, passed = headset_switch(), []
+    if switch:
+        try:
+            passed = [os.open(switch, os.O_RDONLY | os.O_NONBLOCK)]        # kept at its number in the daemon
+        except OSError:
+            passed = []
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("LD_")}
+    if passed:
+        environment["FLIP_AUDIO_JACK_FD"] = str(passed[0])
+    try:
+        subprocess.Popen(["/usr/local/bin/android-as", "vendor.audio-hal", "env",
+                          "LD_PRELOAD=libpropshim.so:/apex/com.android.vndk.current/lib/libutils.so:/usr/local/lib/flip/libflip-audiod.so",
+                          "LD_LIBRARY_PATH=/vendor/lib:/apex/com.android.vndk.current/lib:/system/lib",
+                          "/usr/local/sbin/android-shim", "--log-exec", "/vendor/bin/wmt_loader"], env=environment,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True, close_fds=True, pass_fds=passed)
+    finally:
+        for fd in passed:
+            os.close(fd)
+
+
+def ensure():
+    try:
+        return connect()
+    except OSError:
+        pass
+    if SOCKET != "/run/flip-audio.sock":
+        raise RuntimeError("audio service did not start")
+    os.makedirs("/run/lock", exist_ok=True)
+    with open("/run/lock/flip-audio-start.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            return connect()
+        except OSError:
+            pass
+        # The daemon's fcntl lock also prevents duplicate HAL/CCCI ownership.
+        if subprocess.run(["pgrep", "-x", "flip-audiod"], stdout=subprocess.DEVNULL).returncode:
+            start()
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            try:
+                return connect()
+            except OSError:
+                time.sleep(.1)
+    raise RuntimeError("audio service did not start")
+
+
+FILE_COMMANDS = ("play", "record", "alert", "notify", "alarm", "ring", "preview")
+RECORD_BOUND_S = 135          # a recording's whole wait (the daemon ends one at 120 s)
+RECORD_STEP_S = 0.2           # how often the GUI's stop marker is looked for while recording
+
+
+def opened(command):
+    """The file COMMAND names (after any S:/G: prefix), opened for the daemon, or None: the daemon plays and records
+    only a file passed with the request, never a path (it runs as the audio HAL's user, docs/platform/privileges.md),
+    so it is opened here, as the caller. A recording's file is made here, never over an existing one (FileExistsError);
+    one that cannot be read is passed as none, and the daemon answers as for an unreadable file (a ring or an alarm
+    falls back to its tone)."""
+    verb, _, name = (command.split(" ", 1)[1] if command[:2] in ("S:", "G:") else command).partition(" ")
+    if verb == "playat":
+        name = name.partition(" ")[2]
+    elif verb not in FILE_COMMANDS:
+        return None
+    if not name.startswith("/"):                         # as the daemon reads it: the rest of the line (spaces too)
+        return None
+    if verb == "record":
+        return os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
+    try:
+        return os.open(name, os.O_RDONLY | os.O_CLOEXEC)
+    except OSError:
+        return None
+
+
+def transmit(s, command, passed):
+    """COMMAND (one line) on S with the file PASSED (closed here), or with none."""
+    data = (command + "\n").encode()
+    try:
+        if passed is None:
+            s.sendall(data)
+        else:
+            socket.send_fds(s, [data], [passed])
+    finally:
+        if passed is not None:
+            os.close(passed)
+
+
+def send(s, command):
+    """COMMAND with the file it names passed, as this client sends every request (the tests' way to talk to it)."""
+    transmit(s, command, opened(command))
+
+
+def replies(s, timeout, show):
+    s.settimeout(timeout)
+    chunks = []
+    while chunk := s.recv(4096):
+        chunks.append(chunk)
+        if show:
+            print(chunk.decode("utf-8", "replace"), end="", flush=True)
+    return chunks
+
+
+def record_replies(s, marker, prefix):
+    """A recording's replies, shown as they come; when the GUI's stop marker appears, the recording is stopped (the
+    daemon then saves what it has and answers OK, or reports that nothing was recorded)."""
+    s.settimeout(RECORD_STEP_S)
+    chunks, stopped, deadline = [], False, time.monotonic() + RECORD_BOUND_S
+    while time.monotonic() < deadline:
+        try:
+            chunk = s.recv(4096)
+        except socket.timeout:
+            if not stopped and os.path.lexists(marker):
+                stopped = True
+                with connect() as stop:
+                    stop.sendall((prefix + "record-stop\n").encode())
+                    stop.shutdown(socket.SHUT_WR)
+                    while stop.recv(4096):
+                        pass
+            continue
+        if not chunk:
+            return chunks
+        chunks.append(chunk)
+        print(chunk.decode("utf-8", "replace"), end="", flush=True)
+    raise OSError("the recording did not end")
+
+
+def main():
+    args = sys.argv[1:]
+    prefix = ""
+    if len(args) >= 2 and args[0] == "--session":
+        token = args[1]
+        if len(token) != 32 or any(c not in "0123456789abcdef" for c in token):
+            raise ValueError("invalid session token")
+        prefix = f"S:{token} "
+        args = args[2:]
+    elif len(args) >= 2 and args[0] == "--generation":
+        gen = args[1]
+        if not gen.isdigit():
+            raise ValueError("invalid audio generation")
+        prefix = f"G:{gen} "
+        args = args[2:]
+    if not args:
+        if prefix:
+            raise ValueError("invalid audio command")
+        args = ["status"]
+    if args[0] in ("play", "record", "alert", "notify", "alarm") or (args[0] in ("ring", "preview") and len(args) != 1):
+        if len(args) != 2:
+            raise ValueError("one WAV filename required")
+        args[1] = str(Path(args[1]).resolve())
+    if args[0] == "playat":
+        if len(args) != 3 or not args[1].isdigit() or int(args[1]) > 3600000:
+            raise ValueError("invalid playback offset")
+        args[2] = str(Path(args[2]).resolve())
+    body = " ".join(args)
+    if "\n" in body or "\r" in body or "\0" in body or len(body.encode()) >= 517:
+        raise ValueError("invalid audio command")
+    command = prefix + body
+    recording = args[0] == "record"
+    marker = args[1] + ".stop" if recording else None     # the GUI's stop, which may come before the recorder starts
+    if recording and os.path.lexists(marker):
+        print("ERROR recording failed")
+        return 1
+    passed = opened(command)                                # a recording: made here, never over an existing file
+    saved = False
+    try:
+        with ensure() as s:
+            transmit(s, command, passed)
+            passed = None
+            s.shutdown(socket.SHUT_WR)
+            chunks = record_replies(s, marker, prefix) if recording else replies(s, 3675 if args[0] in ("play", "playat") else 70,
+                                                                            args[0] == "playat")
+        reply = b"".join(chunks).decode("utf-8", "replace")
+        saved = recording and reply.splitlines()[-1:] == ["OK"]
+    finally:
+        if passed is not None:
+            os.close(passed)
+        if recording and not saved:
+            Path(args[1]).unlink(missing_ok=True)          # made here; the daemon reports it failed or never got it
+    if args[0] not in ("record", "playat"): print(reply, end="")
+    if args[0] in ("notify", "preview", "ring", "alarm") and reply.startswith("SKIPPED"):
+        return 2                        # not played, on purpose (call, quiet, volume 0, something else playing)
+    if prefix and reply == "SKIPPED stale\n":
+        return 2                        # owned stream already ended or replaced; replacement untouched
+    lines = reply.splitlines(keepends=True)
+    return 0 if lines and lines[-1] == "OK\n" and not any(l.startswith("ERROR") for l in lines) else 1
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, RuntimeError, ValueError) as error:
+        print(f"Audio unavailable: {error}", file=sys.stderr)
+        sys.exit(1)

@@ -1,0 +1,9 @@
+# service	gid	why  -- groups of ours that android-as adds to a service's identity (its row in stock-identities or our-identities),
+# for what stock does not have here. Hand-written; the identity tables stay stock's. Only these: a service with no row here
+# gets none, and the access check (42-access) holds each running service to its row plus exactly these
+# (docs/platform/privileges.md "Extra groups").
+# flip-run (2900, our-ids): /run is root:flip-run 1775 (build/initramfs/init), so only root and these create names
+# in /run. They do so directly (sockets, locks, and files written to a temporary name in /run and renamed).
+vendor.ril-daemon-mtk	2900	flip-run: our bridge in the RIL creates /run/flip-modem.sock and its .lock, .status, .calls and .data-retry-reset, /run/flip-modem.events (and .1 when it rotates) and /run/flip-radio-first-ready
+flip-mobiled	2900	flip-run: publishes /run/flip-mobile-data
+vendor.audio-hal	2900	flip-run: flip-audiod creates /run/flip-audio.sock and its .lock

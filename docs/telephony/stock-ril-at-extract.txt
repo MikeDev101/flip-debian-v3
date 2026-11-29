@@ -1,0 +1,119 @@
+== RmcDcPdnManager::initAtCmds()
+    AT+EIAREG=1
+    AT+ECCAUSE=1
+== RmcDcReqHandler::RmcDcReqHandler(int, int)
+    persist.vendor.radio.imstestmode
+    AT+ECNCFG=,,,%s
+== RmcDcReqHandler::RmcDcReqHandler(int, int)
+    persist.vendor.radio.imstestmode
+    AT+ECNCFG=,,,%s
+== RmcDcReqHandler::handleSetInitialAttachApnRequest(android::sp<RfxMclMessage> const&)
+    AT+EIAMDPREFER=1
+== RmcDcMiscImpl::init()
+    ro.vendor.mtk_fd_support
+    AT+EFD=0
+== RmcDcMiscImpl::initializeFastDormancy()
+    AT+EFD=?
+    vendor.ril.fd.mode
+    persist.vendor.radio.fd.off.counter
+    AT+EFD=2,0,%d
+    persist.vendor.radio.fd.off.r8.counter
+    AT+EFD=2,2,%d
+    persist.vendor.radio.fd.counter
+    AT+EFD=2,1,%d
+    persist.vendor.radio.fd.r8.counter
+    AT+EFD=2,3,%d
+    persist.vendor.radio.fd.on.only.r8
+    vendor.ril.fd.mode
+== RmcOemRequestHandler::RmcOemRequestHandler(int, int)
+    persist.vendor.radio.modem.warning
+    AT+EINFO=%d
+    AT+EINFO=%d,401,0
+    vendor.ril.certificate
+    vendor.ril.enablecapability
+== RmcOemRequestHandler::bootupGetBasebandProject()
+    AT+EGMR=0,4
+    AT+EGMR=0,13
+    vendor.gsm.project.baseband
+== RmcImsControlRequestHandler::RmcImsControlRequestHandler(int, int)
+    persist.vendor.mtk_ct_volte_support
+    AT+ECFGSET="mtk_ct_volte_support","2"
+    AT+ECFGSET="mtk_ct_volte_support","1"
+    AT+ECFGSET="mtk_ct_volte_support","0"
+== RmcNetworkNrtRequestHandler::RmcNetworkNrtRequestHandler(int, int)
+    AT+COPS=3,3
+== RmcNrSwitchHandler::RmcNrSwitchHandler(int, int)
+    persist.vendor.radio.simswitch
+    AT+EPSCONFIG=1,"nr_ps",%d
+== RmcDcMsimReqHandler::RmcDcMsimReqHandler(int, int)
+    ro.vendor.mtk_data_config
+    AT+EDALLOW=3
+    AT+EDALLOW=1
+== RmcRadioRequestHandler::RmcRadioRequestHandler(int, int)
+    persist.vendor.radio.simswitch
+    vendor.ril.mux.report.case
+    AT+EBOOT=1
+    persist.vendor.radio.simswitch
+    ATE0Q0V1
+    AT+CMEE=1
+    AT+CMER=1,0,0,2,0
+    AT+ICCID=1
+    AT+ESIMS=1
+    AT+ECFGSET="disable_sms", "0"
+== RmcRadioRequestHandler::sendERAT()
+    AT+ERAT=%d
+== RmcRadioRequestHandler::enableSilentReboot()
+    vendor.ril.disable.eboot
+    vendor.ril.mux.report.case
+    vendor.ril.disable.eboot
+    vendor.ril.mux.report.case
+    vendor.gsm.ril.eboot
+    AT+EBOOT=0
+    AT+EBOOT=1
+    vendor.gsm.ril.eboot
+== RmcRadioRequestHandler::updateSupportDSBP()
+    persist.vendor.radio.mtk_dsbp_support
+    AT+EDSBP=%s
+== RmcRadioRequestHandler::requestRadioPower(android::sp<RfxMclMessage> const&)
+    AT+EFUN=%d
+    AT+EFUN=0,%d
+    AT+EFUN=%d,%d
+    AT+EFUN=0
+== RmcRadioRequestHandler::bootupSetRadioPower(android::sp<RfxMclMessage> const&)
+    persist.vendor.radio.airplane.mode.on
+    persist.vendor.radio.sim.mode
+    AT+EFUN=%d
+    AT+EFUN=%d
+== RmcModemRequestHandler::requestResetRadio(android::sp<RfxMclMessage> const&)
+    AT+EMDT=0
+    AT+EFUN=0
+    AT+EPOF
+    vendor.ril.ipo.radiooff
+    vendor.ril.ipo.radiooff
+== RmcSuppServRequestHandler::RmcSuppServRequestHandler(int, int)
+    AT+ECFGSET="disable_cs_ss","1"
+    AT+ECFGSET="disable_cs_ss","0"
+    AT+ECUSD=2,4,"",72,""
+    AT+EIUSD=2,4,1,"","",0
+    AT+CSSN=1,1
+    AT+COLP=1
+    AT+CUSD=1
+    AT+CLIP=1
+    AT+CNAP=1
+    AT+ESSP=1
+    AT+CSCS="UCS2"
+== RmcCallControlCommonRequestHandler::RmcCallControlCommonRequestHandler(int, int)
+    AT+ECFGSET="disable_cs_call","1"
+    AT+ECFGSET="disable_cs_call","0"
+    AT+CMOD=0
+    ATS0=0
+    AT+CCWA=1
+    AT+CMUT=0
+    AT+ECPI=4294967295
+    AT+EAIC=2
+    AT+EVOCD=1
+    AT+ECCP=1
+    AT+EECCFC=1
+== RmcCallControlImsRequestHandler::RmcCallControlImsRequestHandler(int, int)
+    AT+EGMC=1,"stk_call_over_ims",1
+    AT+EGMC=1,"ecc_redial_notify",1

@@ -1,0 +1,9 @@
+Debian 13.2 on TCL flip
+Kernel 4.14.186-gf745a32-dirty
+Root: main  Uptime: 2 hours
+Battery: 87% Charging
+Memory: 612 MB free
+Storage: 3.9G free
+
+usb0  UP  172.16.42.1/24
+wlan0 UP  192.168.1.57/24

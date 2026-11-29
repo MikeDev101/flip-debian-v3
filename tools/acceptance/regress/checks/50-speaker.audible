@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Does the loudspeaker make sound? AUDIBLE (about a second). Standard library only.
+
+On this phone playback and recording share one audio worker, so the tone must be played and recorded by ONE
+probe (tools/acceptance/check-speaker.py, docs/platform/speaker-acoustic.md). This check runs that
+probe and judges its numbers; it does not guess how to reach the audio hardware:
+
+    REGRESS_SPEAKER_PROBE   (environment or /etc/flip/regress.conf) a command that records the silent room,
+                            plays a 1 kHz tone through the loudspeaker while recording, and prints one JSON
+                            object with at least: "speaker_heard" (bool), "clean_room" (bool),
+                            "tone_level" and "room_level" (0..1 of full scale)
+
+Until it is set this check reports TODO, never PASS."""
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+
+
+def say(status, item, text):
+    print("%-5s %-22s %s" % (status, item, text))
+    return status == "FAIL"
+
+
+def setting(name):
+    if os.environ.get(name):
+        return os.environ[name]
+    try:
+        for line in Path(os.environ.get("REGRESS_CONF", "/etc/flip/regress.conf")).read_text().splitlines():
+            if line.startswith(name + "="):
+                return line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return ""
+
+
+def main():
+    probe = setting("REGRESS_SPEAKER_PROBE")
+    if not probe:
+        say("TODO", "loudspeaker", "not checked: REGRESS_SPEAKER_PROBE is not configured")
+        return 0
+    try:
+        done = subprocess.run(shlex.split(probe), capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired, ValueError) as error:
+        return int(say("FAIL", "loudspeaker", "the probe did not run: %s" % type(error).__name__))
+    result = None
+    for line in reversed(done.stdout.splitlines()):
+        try:
+            result = json.loads(line)
+            break
+        except ValueError:
+            continue
+    if not isinstance(result, dict) or not isinstance(result.get("speaker_heard"), bool) or not isinstance(result.get("clean_room"), bool):
+        return int(say("FAIL", "loudspeaker", "the probe gave no verdict (status %d)" % done.returncode))
+    tone, room = result.get("tone_level"), result.get("room_level")
+    if not all(type(level) in (int, float) and 0 <= level <= 1 for level in (tone, room)):
+        return int(say("FAIL", "loudspeaker", "the probe gave invalid audio levels (expected numbers from 0 to 1)"))
+    numbers = "level %s, room %s" % (tone, room)
+    if not result["clean_room"]:
+        say("TODO", "loudspeaker", "not checked: the tone's frequency is already in the room (%s)" % numbers)
+        return 0
+    # The verdict must agree with its own numbers and with the probe's exit status; a probe that says "heard"
+    # with a level at the floor, or fails while saying "heard", is not believed.
+    believable = tone >= 0.002 and tone >= 4 * room
+    if result["speaker_heard"] and believable and done.returncode == 0:
+        say("PASS", "loudspeaker", "heard by the microphone: %s" % numbers)
+        return 0
+    if result["speaker_heard"]:
+        return int(say("FAIL", "loudspeaker", "the probe says heard but its numbers or status do not: %s, status %d" % (numbers, done.returncode)))
+    return int(say("FAIL", "loudspeaker", "NOT heard by the microphone: %s" % numbers))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

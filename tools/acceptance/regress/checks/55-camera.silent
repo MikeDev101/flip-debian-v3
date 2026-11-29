@@ -1,0 +1,214 @@
+#!/bin/sh
+# Camera readiness and idle hygiene: flip-camera owner installed (0755), producer/adapter/provider/tzdata libraries
+# present, lazy allocator and power HAL binaries executable, Binder nodes and hwservicemanager (with libflip-hwservice.so)
+# up when the radio stack runs, no lazy camera helper left running while idle, /run lock and result files clean, and
+# DCIM/Camera private (0700) with valid 0600 JPEGs.
+# SILENT: reads files and /proc only; never opens the sensor, captures a frame, makes a sound or writes to storage.
+# Privacy: never prints photo filenames or contents; counts only.
+#   FLIP_ROOT                             fixture tree for the host tests (empty on the phone)
+#   FLIP_BINDER, FLIP_HWBINDER, FLIP_VNDBINDER   Binder character devices in host tests
+set -u
+. "${0%/*}/../checklib.sh"
+need_tools awk sed grep tr stat python3
+need_proc
+
+ALLOC=/vendor/bin/hw/android.hardware.graphics.allocator@4.0-service-mediatek
+POWER=/vendor/bin/hw/vendor.mediatek.hardware.mtkpower@1.0-service
+
+active=0
+running flip-camera && active=1
+
+photo_line=$(python3 -I -B - "$R" "$active" <<'PY'
+import os
+from pathlib import Path
+import stat
+import sys
+
+ROOT = sys.argv[1]
+ACTIVE = sys.argv[2] == "1"
+
+
+def imode(st):
+    return stat.S_IMODE(st.st_mode)
+
+
+def check():
+    # build/tools/flip-camera.c (photo_directories: /var/lib/flip, media, DCIM, Camera; lstat S_ISDIR, 0700),
+    # build/tools/flip-camera-store.c (fcam_store_jpeg: 0600, .camera-*.tmp, 4..16 MiB, SOI FF D8 / EOI FF D9),
+    # build/gui/gallery.c (/var/lib/flip/media/DCIM/Camera), usr/local/sbin/flip-media (8192-entry bound).
+    base = Path(ROOT + "/var/lib/flip")
+    try:
+        bst = os.lstat(base)
+    except OSError:
+        return "FAIL\t/var/lib/flip missing"
+    if not stat.S_ISDIR(bst.st_mode):
+        return "FAIL\t/var/lib/flip is not a real directory"
+
+    for rel in ("/var/lib/flip/media", "/var/lib/flip/media/DCIM", "/var/lib/flip/media/DCIM/Camera"):
+        try:
+            st = os.lstat(ROOT + rel)
+        except FileNotFoundError:
+            return "INFO\tDCIM/Camera not created yet (created 0700 on first open)"
+        except OSError:
+            return "FAIL\t%s cannot be inspected" % rel
+        if not stat.S_ISDIR(st.st_mode):
+            return "FAIL\t%s is not a real directory" % rel
+        if imode(st) != 0o700:
+            return "FAIL\t%s mode %o, want 700" % (rel, imode(st))
+
+    camera_dir = Path(ROOT + "/var/lib/flip/media/DCIM/Camera")
+    photos = 0
+    try:
+        with os.scandir(camera_dir) as it:
+            for idx, entry in enumerate(it):
+                if idx >= 8192:
+                    return "FAIL\tDCIM/Camera exceeds the 8192-entry Gallery bound"
+                est = entry.stat(follow_symlinks=False)
+                if entry.name.startswith(".camera-") and entry.name.endswith(".tmp"):
+                    if not ACTIVE:
+                        return "FAIL\tstale .camera-*.tmp capture file left in DCIM/Camera"
+                    continue
+                if not stat.S_ISREG(est.st_mode):
+                    return "FAIL\tnon-regular entry in DCIM/Camera"
+                if imode(est) != 0o600:
+                    return "FAIL\tfile in DCIM/Camera has mode %o, want 600" % imode(est)
+                if entry.name.lower().endswith((".jpg", ".jpeg")):
+                    if est.st_size < 4 or est.st_size > 16 * 1024 * 1024:
+                        return "FAIL\tJPEG in DCIM/Camera outside 4..16777216 byte bound"
+                    with open(entry.path, "rb") as handle:
+                        head = handle.read(2)
+                        handle.seek(-2, os.SEEK_END)
+                        tail = handle.read(2)
+                    if head != b"\xff\xd8" or tail != b"\xff\xd9":
+                        return "FAIL\tcorrupt or truncated JPEG in DCIM/Camera"
+                    photos += 1
+    except OSError:
+        return "FAIL\tDCIM/Camera could not be read"
+    return "PASS\tDCIM/Camera private (0700), %d photo(s)" % photos
+
+
+print(check())
+PY
+) || exit 2
+
+# Exact argv[0] match in /proc/[0-9]*/cmdline, as flip-camera.c existing_service() and flip-stock-radio do.
+cmdline_pid() {
+	for cmd in "$R"/proc/[0-9]*/cmdline; do
+		[ -r "$cmd" ] || continue
+		arg0=$(tr '\0' '\n' < "$cmd" 2>/dev/null | sed -n '1p')
+		if [ "$arg0" = "$1" ]; then
+			p=${cmd%/cmdline}
+			echo "${p##*/}"
+			return 0
+		fi
+	done
+	return 1
+}
+
+# build/gui/camera.c (CAMERA_OWNER), build/configure-rootfs.sh, tools/flip-deploy.sh: /usr/local/sbin/flip-camera (0755).
+OWNER=$R/usr/local/sbin/flip-camera
+if [ -L "$OWNER" ] || [ ! -f "$OWNER" ] || [ ! -x "$OWNER" ]; then
+	say FAIL camera-owner "/usr/local/sbin/flip-camera missing, a link or not executable"
+elif [ "$(mode "$OWNER")" != 755 ]; then
+	say FAIL camera-owner "/usr/local/sbin/flip-camera mode $(mode "$OWNER"), want 755"
+else
+	say PASS camera-owner "flip-camera installed (0755)"
+fi
+
+# build/tools/flip-camera.c (PRODUCER=/vendor/bin/wmt_loader, LD_PRELOAD), build/tools/flip-camera-probe.c
+# (dlopen camera.provider@2.6-impl-mediatek.so), tools/extract-stock-camera.py (tzdata for bionic EXIF),
+# usr/local/sbin/flip-stock-radio and docs/platform/hardware-service-permissions.md (libflip-hwservice.so).
+missing=""
+[ -x "$R/vendor/bin/wmt_loader" ] || missing="$missing /vendor/bin/wmt_loader"
+for lib in \
+	/usr/local/lib/flip/libflip-camera-probe.so \
+	/usr/local/lib/flip/libflip-hwservice.so \
+	/vendor/lib/hw/android.hardware.camera.provider@2.6-impl-mediatek.so \
+	/system/lib/libpropshim.so \
+	/apex/com.android.vndk.current/lib/libutils.so \
+	/apex/com.android.tzdata/etc/tz/tzdata
+do
+	[ -s "$R$lib" ] && [ -r "$R$lib" ] || missing="$missing ${lib##*/}"
+done
+[ -z "$missing" ] && say PASS camera-adapter "producer, camera adapter, provider, propshim, vndk and tzdata present" \
+	|| say FAIL camera-adapter "missing or unreadable:$missing"
+
+# build/tools/flip-camera.c (support_paths), tools/extract-stock-camera.py (0755).
+missing=""
+for bin in "$ALLOC" "$POWER"; do [ -x "$R$bin" ] || missing="$missing ${bin##*/}"; done
+[ -z "$missing" ] && say PASS camera-supports "allocator and power HAL service binaries executable" \
+	|| say FAIL camera-supports "missing or not executable:$missing"
+
+# usr/local/sbin/flip-binder (/dev/binder, /dev/hwbinder, /dev/vndbinder) and usr/local/sbin/flip-stock-radio
+# (hwservicemanager with libflip-hwservice.so + vndservicemanager; started when /etc/flip/autostart-modem exists,
+# etc/init.d/flip-radio; docs/platform/hardware-service-permissions.md).
+if [ -e "$R/etc/flip/autostart-modem" ]; then
+	missing=""
+	[ -c "${FLIP_BINDER:-$R/dev/binder}" ] || missing="$missing /dev/binder"
+	[ -c "${FLIP_HWBINDER:-$R/dev/hwbinder}" ] || missing="$missing /dev/hwbinder"
+	[ -c "${FLIP_VNDBINDER:-$R/dev/vndbinder}" ] || missing="$missing /dev/vndbinder"
+	[ -z "$missing" ] && say PASS binder-devices "/dev/binder, /dev/hwbinder and /dev/vndbinder present" \
+		|| say FAIL binder-devices "missing:$missing"
+
+	hwpid=$(cmdline_pid /system/bin/hwservicemanager) || hwpid=""
+	vndpid=$(cmdline_pid /vendor/bin/vndservicemanager) || vndpid=""
+	if [ -z "$hwpid" ] || [ -z "$vndpid" ]; then
+		missing=""
+		[ -n "$hwpid" ] || missing="$missing hwservicemanager"
+		[ -n "$vndpid" ] || missing="$missing vndservicemanager"
+		say FAIL hwservice-manager "not running:$missing"
+	elif ! grep -q 'libflip-hwservice\.so' "$R/proc/$hwpid/maps" 2>/dev/null; then
+		say FAIL hwservice-manager "hwservicemanager running without libflip-hwservice.so"
+	else
+		say PASS hwservice-manager "hwservicemanager (with libflip-hwservice.so) and vndservicemanager running"
+	fi
+else
+	say TODO binder-devices "not checked: flip-binder runs with the radio stack (/etc/flip/autostart-modem absent)"
+	say TODO hwservice-manager "not checked: service managers start with the radio stack (/etc/flip/autostart-modem absent)"
+fi
+
+# docs/ui/camera-and-gallery.md ("No camera helpers ... remain after exit"),
+# docs/platform/hardware-service-permissions.md ("owned lazily by Camera, not started at boot").
+if [ "$active" = 1 ]; then
+	say INFO camera-idle "camera session currently open (flip-camera running)"
+else
+	leaked=""
+	for bin in "$ALLOC" "$POWER"; do
+		cmdline_pid "$bin" > /dev/null && leaked="$leaked ${bin##*/}"
+	done
+	[ -z "$leaked" ] && say PASS camera-idle "no camera owner or lazy helper left running" \
+		|| say FAIL camera-idle "lazy helper running without flip-camera:$leaked"
+fi
+
+# build/tools/flip-camera.c (LOCK_PATH=/run/flip-camera.lock, RESULT_PATH=/run/flip-camera.result, 0600, O_NOFOLLOW)
+# and build/gui/camera.c (camera_recover: one line integer 0..4095).
+LOCK=$R/run/flip-camera.lock
+RES=$R/run/flip-camera.result
+if [ -L "$LOCK" ] || { [ -e "$LOCK" ] && [ ! -f "$LOCK" ]; }; then
+	say FAIL camera-run-files "/run/flip-camera.lock is not a regular file"
+elif [ -f "$LOCK" ] && [ "$(mode "$LOCK")" != 600 ]; then
+	say FAIL camera-run-files "/run/flip-camera.lock mode $(mode "$LOCK"), want 600"
+elif [ -L "$RES" ] || { [ -e "$RES" ] && [ ! -f "$RES" ]; }; then
+	say FAIL camera-run-files "/run/flip-camera.result is not a regular file"
+elif [ "$active" = 0 ] && { [ -L "$RES.tmp" ] || [ -e "$RES.tmp" ]; }; then
+	say FAIL camera-run-files "stale /run/flip-camera.result.tmp left behind"
+elif [ -f "$RES" ]; then
+	if [ "$(mode "$RES")" != 600 ]; then
+		say FAIL camera-run-files "/run/flip-camera.result mode $(mode "$RES"), want 600"
+	else
+		ok=$(awk 'NR == 1 && /^[0-9]+$/ && $1 + 0 < 4096 { v = $1 } END { if (NR == 1 && v != "") print v }' "$RES" 2>/dev/null)
+		[ -n "$ok" ] && say INFO camera-run-files "uncollected shot outcome waiting for Camera open (status $ok)" \
+			|| say FAIL camera-run-files "/run/flip-camera.result has invalid contents"
+	fi
+else
+	say PASS camera-run-files "lock and result paths clean"
+fi
+
+TAB=$(printf '\t')
+pst=${photo_line%%"$TAB"*}
+ptx=${photo_line#*"$TAB"}
+say "$pst" photo-dir "$ptx"
+
+# docs/platform/regression-suite.md ("Camera opens, frame rate, saves a photo"):
+say TODO camera-live "opening the sensor, preview frame rate and saving a photo are not run by a read-only silent check"
+finish

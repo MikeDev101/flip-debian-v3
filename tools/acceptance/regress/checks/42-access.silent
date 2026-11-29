@@ -1,0 +1,148 @@
+#!/bin/sh
+# Remote access: the phone's SSH policy and root password are the ones a from-scratch image gets
+# (build/provision-rootfs-access.py, run by build/configure-rootfs.sh): no password login anywhere; root only with a
+# key, only over USB (the client on 172.16.42.0/24 AND the connection made to the USB address 172.16.42.1, so a
+# spoofed USB source arriving over Wi-Fi gets nothing); the root password locked. See
+# docs/platform/logs-and-exposure.md.
+# SILENT: asks sshd for its effective settings (`sshd -T -C`, reads the configuration only) and reads whether root's
+# password field is locked. Prints no password hash, key or address of the phone.
+# And the inbound firewall (usr/local/sbin/flip-firewall): its jump in INPUT, ssh dropped off USB and Wi-Fi's default
+# deny, in both families (iptables -C only reads). And every running stock vendor daemon's user and groups against
+# stock's (usr/share/flip/stock-identities, docs/platform/privileges.md): stock's = counted, anything else = FAIL
+# (root included: every stock daemon has run as stock since 2026-11-22), plus exactly the groups of ours
+# usr/share/flip/extra-groups gives it. And who may create names in /run (run-dir: root:flip-run 1775).
+#   FLIP_ROOT   fixture tree for the host tests (empty on the phone)     FLIP_SSHD  sshd (/usr/sbin/sshd)
+#   FLIP_IPTABLES / FLIP_IP6TABLES   iptables-legacy / ip6tables-legacy
+set -u
+. "${0%/*}/../checklib.sh"
+need_tools sed grep cut awk readlink sort tr stat
+SSHD=${FLIP_SSHD:-/usr/sbin/sshd}
+
+# effective "permitrootlogin passwordauthentication kbdinteractiveauthentication" for one connection, or nothing
+policy() {
+	out=$("$SSHD" -T -C "user=root,host=client,addr=$1,laddr=$2,lport=22" 2>/dev/null) || return 0
+	set --
+	for key in permitrootlogin passwordauthentication kbdinteractiveauthentication; do
+		value=$(printf '%s\n' "$out" | sed -n "s/^$key //p")
+		[ -n "$value" ] || return 0
+		set -- "$@" "$value"
+	done
+	echo "$1 $2 $3"
+}
+
+# item, client address, local address, what root may do there: "key" (with a key only) or "none"
+judge() {
+	got=$(policy "$2" "$3")
+	if [ -z "$got" ]; then say FAIL "$1" "sshd's settings could not be read ($SSHD -T)"; return; fi
+	set -- "$1" $got "$4"
+	if [ "$3" != no ] || [ "$4" != no ]; then
+		say FAIL "$1" "password login is on (passwordauthentication $3, kbdinteractiveauthentication $4)"
+	elif [ "$5" = none ] && [ "$2" != no ]; then say FAIL "$1" "root may log in (permitrootlogin $2)"
+	elif [ "$5" = key ] && [ "$2" != prohibit-password ] && [ "$2" != without-password ] && [ "$2" != no ]; then
+		say FAIL "$1" "root may log in without a key (permitrootlogin $2)"
+	else say PASS "$1" "no password login; root: $2"; fi
+}
+
+judge ssh-usb 172.16.42.2 172.16.42.1 key
+judge ssh-other-network 192.0.2.10 192.0.2.20 none
+judge ssh-spoofed-usb 172.16.42.2 192.0.2.20 none
+
+field=$(grep '^root:' "$R/etc/shadow" 2>/dev/null | cut -d: -f2)
+if ! grep -q '^root:' "$R/etc/shadow" 2>/dev/null; then say FAIL root-password "/etc/shadow has no root entry or cannot be read"
+else case "$field" in
+	'!'* | '*'*) say PASS root-password "locked (consoles log in with login -f)" ;;
+	'') say FAIL root-password "root has an empty password" ;;
+	*) say FAIL root-password "root has a usable password (a from-scratch image locks it)" ;;
+esac; fi
+unset field
+
+missing=""
+for ipt in "${FLIP_IPTABLES:-iptables-legacy}" "${FLIP_IP6TABLES:-ip6tables-legacy}"; do
+	"$ipt" -C INPUT -j flip_in 2>/dev/null && "$ipt" -C flip_in -p tcp --dport 22 -j DROP 2>/dev/null \
+		&& "$ipt" -C flip_wifi_in -j DROP 2>/dev/null || missing="$missing ${ipt##*/}"
+done
+[ -z "$missing" ] && say PASS firewall "on: ssh over USB only, Wi-Fi default deny (IPv4 and IPv6)" \
+	|| say FAIL firewall "not installed or incomplete in:$missing (flip-firewall start)"
+
+# identities: "uid gid|groups" (groups sorted) of a table's row and of a running process
+norm() { printf '%s' "${1%%|*}|"; printf '%s\n' ${1#*|} | sort -n | tr '\n' ' '; }
+# a row's groups and exactly the groups of ours usr/share/flip/extra-groups adds to its service (android-as); unreadable,
+# none are added, so a service running with one is not its identity
+extra=$R/usr/share/flip/extra-groups; [ -r "$extra" ] || extra=/dev/null
+want() {   # TABLE SERVICE EXE: the row named SERVICE or, with none, the row of executable EXE
+	awk -F '\t' -v svc="$2" -v e="$3" -v extras="$extra" 'FILENAME == extras { if (!/^#/) add[$1] = add[$1] " " $2; next }
+		!/^#/ && (svc != "" ? $1 == svc : ($8 == e || $8 == "/vendor" e)) {
+		n = split($4, g, ","); s = ""; if ($4 != "-") { for (i = 1; i <= n; i++) s = s " " g[i] }
+		print $2, $3 "|" s add[$1]; exit }' "$extra" "$1"
+}
+got() { awk '/^Uid:/ {u = $2} /^Gid:/ {g = $2} /^Groups:/ {for (i = 2; i <= NF; i++) s = s " " $i} END {print u, g "|" s}' "$1"; }
+
+# stock identities: each running stock executable has its stock service's
+table=$R/usr/share/flip/stock-identities
+if [ ! -r "$table" ]; then say FAIL stock-identities "$table missing"
+else
+	ok=0 root="" wrong=""
+	for status in "$R"/proc/[0-9]*/status; do
+		dir=${status%/status}
+		exe=$(readlink "$dir/exe" 2>/dev/null) || continue
+		exe=${exe#/opt/android}                     # /vendor and /system are links into /opt/android
+		case "$exe" in /vendor/*|/system/*) ;; *) continue ;; esac
+		# wmt_loader hosting our own library is ours, not the stock oneshot. One that does a stock component's job runs
+		# as that component (the Bluetooth chip helper: the stock Bluetooth HAL; flip-audiod: the stock audio HAL); the
+		# camera producer is not moved yet and not this item's. Stock daemons that only load a helper of ours (the
+		# RIL's bridge) run stock's code and are held to stock's identity.
+		service="" name=${exe##*/}
+		if [ "$exe" = /vendor/bin/wmt_loader ]; then
+			case "$(tr '\0' '\n' < "$dir/environ" 2>/dev/null | sed -n 's/^LD_PRELOAD=//p')" in
+			*/usr/local/lib/flip/libflip-bt-chip.so*) service=bluetooth-1-0 name=flip-bt-chip ;;
+			*/usr/local/lib/flip/libflip-audiod.so*) service=vendor.audio-hal name=flip-audiod ;;
+			*/usr/local/lib/flip/*) continue ;;
+			esac
+		fi
+		w=$(want "$table" "$service" "${exe#/vendor}"); [ -n "$w" ] || continue
+		g=$(got "$status")
+		if [ "$(norm "$w")" = "$(norm "$g")" ]; then ok=$((ok + 1))
+		elif [ "${g%% *}" = 0 ]; then case " $root " in *" $name "*) ;; *) root="$root $name" ;; esac
+		else wrong="$wrong $name"; fi
+	done
+	if [ -n "$wrong" ]; then say FAIL stock-identities "not stock's identity:$wrong"
+	elif [ -n "$root" ]; then say FAIL stock-identities "$ok as stock; running as root:$root (every stock daemon runs as stock since 2026-11-22)"
+	else say PASS stock-identities "$ok stock daemons run with stock's user and groups"; fi
+fi
+
+# our identities: each running executable with a row in usr/share/flip/our-identities has that row's
+ours=$R/usr/share/flip/our-identities
+if [ ! -r "$ours" ]; then say FAIL our-identities "$ours missing"
+else
+	ok=0 wrong=""
+	for status in "$R"/proc/[0-9]*/status; do
+		exe=$(readlink "${status%/status}/exe" 2>/dev/null) || continue
+		w=$(want "$ours" "" "$exe"); [ -n "$w" ] || continue
+		if [ "$(norm "$w")" = "$(norm "$(got "$status")")" ]; then ok=$((ok + 1)); else wrong="$wrong ${exe##*/}"; fi
+	done
+	if [ -n "$wrong" ]; then say FAIL our-identities "not the identity usr/share/flip/our-identities gives:$wrong"
+	else say PASS our-identities "$ok of our daemons run with their own user and groups"; fi
+fi
+
+# /run: root:flip-run 1775 (build/initramfs/init mounts it so): only root and the group flip-run
+# (usr/share/flip/our-ids), which android-as gives to the services of usr/share/flip/extra-groups, create names there,
+# and none removes another's. tmpfs's own default, 1777, lets every user create names root daemons trust.
+run_group=$(awk -F '\t' '$1 == "flip-run" && $3 == "group" { print $2; exit }' "$R/usr/share/flip/our-ids" 2>/dev/null)
+root_uid=0; [ -z "$R" ] || root_uid=${FLIP_FIXTURE_ROOT_UID:-0}       # fixture trees only
+run=$(stat -c '%a %u %g' "$R/run" 2>/dev/null)
+if [ -z "$run_group" ]; then say FAIL run-dir "the group flip-run is not in usr/share/flip/our-ids"
+elif [ -z "$run" ]; then say FAIL run-dir "/run cannot be read"
+elif [ "$run" != "1775 $root_uid $run_group" ]; then
+	say FAIL run-dir "/run is mode $run (uid gid), not 1775 root flip-run ($run_group)"
+else say PASS run-dir "1775 root:flip-run: only root and flip-run ($run_group) create names in /run"; fi
+
+# stock init's owners of kernel files, applied at boot by flip-stock-owners (usr/share/flip/stock-owners), and of the
+# binder nodes, applied by flip-binder when it mounts binderfs (stock-owners.binderfs, once the radio is started)
+owners=$(cat "$R/run/flip/stock-owners" 2>/dev/null); binder=$(cat "$R/run/flip/stock-owners.binderfs" 2>/dev/null)
+case "$owners|$binder" in
+"applied "*" failed 0|"|"applied "*" failed 0|applied "*" failed 0")
+	say PASS stock-owners "stock's kernel file owners and modes set this boot (${owners% failed 0}${binder:+; binder ${binder% failed 0}})" ;;
+"applied "*) say FAIL stock-owners "some stock owners could not be set this boot ($owners${binder:+; binder $binder})" ;;
+*) say FAIL stock-owners "not applied this boot (/run/flip/stock-owners missing)" ;;
+esac
+finish

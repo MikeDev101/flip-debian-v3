@@ -1,0 +1,113 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          flip-hw
+# Required-Start:    mountkernfs
+# Required-Stop:
+# X-Start-Before:    networking ssh
+# Default-Start:     S
+# Default-Stop:
+# Short-Description: TCL flip hardware glue (mdev, USB network, state, dead-man)
+### END INIT INFO
+BB=/usr/local/sbin/busybox
+G=/sys/kernel/config/usb_gadget/g1
+RUN_FILE=${FLIP_RUN_FILE:-/usr/local/lib/flip/flip-run.sh}   # root's names in /run; without it every
+[ ! -r "$RUN_FILE" ] || . "$RUN_FILE"                          # marker reads as absent and every write fails, logged
+
+part_by_name() {
+	for u in /sys/class/block/*/uevent; do
+		grep -q "^PARTNAME=$1\$" "$u" && { echo /dev/$(basename "$(dirname "$u")"); return 0; }
+	done
+	return 1
+}
+
+case "$1" in
+start)
+	# /dev: no devtmpfs/udev on the stock kernel -> busybox mdev
+	$BB mdev -s
+	pgrep -f "busybox mdev -d" >/dev/null || $BB mdev -d
+	ln -sf /proc/self/fd /dev/fd 2>/dev/null
+	# Android-style partition links (vendor daemons expect them)
+	mkdir -p /dev/block/by-name /dev/block/platform/bootdevice
+	ln -sfn /dev/block/by-name /dev/block/platform/bootdevice/by-name
+	for u in /sys/class/block/mmcblk0p*/uevent; do
+		n=$(sed -n 's/^PARTNAME=//p' "$u")
+		b=$(basename "$(dirname "$u")")
+		[ ! -L "/dev/block/$b" ] || rm -f "/dev/block/$b"
+		if [ ! -b "/dev/block/$b" ]; then
+			devno=$(cat "${u%/uevent}/dev")
+			mknod "/dev/block/$b" b "${devno%:*}" "${devno#*:}"
+		fi
+		[ -n "$n" ] && ln -sf "/dev/block/$b" "/dev/block/by-name/$n"
+	done
+	for b in mmcblk0boot0 mmcblk0boot1 mmcblk0; do
+		[ -e /dev/$b ] && ln -sf /dev/$b /dev/block/by-name/$b
+	done
+	ln -sf /proc/self/fd/0 /dev/stdin; ln -sf /proc/self/fd/1 /dev/stdout; ln -sf /proc/self/fd/2 /dev/stderr
+	# The stock BSP boots with a hard minimum at its highest OPP. Android's
+	# power HAL normally releases it; retain schedutil and thermal limits,
+	# but allow the CPU to idle at the lowest manufacturer-supported OPP.
+	if [ -w /proc/ppm/policy/hard_userlimit_min_cpu_freq ]; then
+		echo '0 -1' > /proc/ppm/policy/hard_userlimit_min_cpu_freq
+	fi
+	if [ -w /proc/ppm/policy/userlimit_min_cpu_freq ]; then
+		echo '0 -1' > /proc/ppm/policy/userlimit_min_cpu_freq
+	fi
+	for p in /sys/devices/system/cpu/cpufreq/policy*; do
+		[ -r "$p/cpuinfo_min_freq" ] && cat "$p/cpuinfo_min_freq" > "$p/scaling_min_freq"
+	done
+	# Stock kernel settings outside sysctl (the sysctl ones: /etc/sysctl.d/6[01]-android-*.conf), final values
+	# (tools/platform/kernel-tunables/stock-writes.tsv): init.mt6739.rc:69,126,924-926; init.modem.rc:8-13
+	echo 1 > /sys/kernel/rcu_expedited
+	echo false > /sys/kernel/mm/swap/vma_ra_enabled
+	q=/sys/block/mmcblk0/queue
+	echo 1 > $q/iostats; echo 128 > $q/read_ahead_kb; echo 128 > $q/nr_requests
+	# init.modem.rc:8-13 (the cellular links' receive steering) is flip-android's: the links do not exist yet here
+
+	# USB gadget is configured by the boot ramdisk; make sure the rndis
+	# interface has its address and serve DHCP to the host again (the ramdisk
+	# stops its server before switch_root; its configuration is /run/udhcpd.conf)
+	IF=$(cat $G/functions/rndis.usb0/ifname 2>/dev/null)
+	[ -n "$IF" ] || IF=usb0
+	ip link set lo up
+	ip link set "$IF" up 2>/dev/null
+	ip addr show dev "$IF" 2>/dev/null | grep -q 172.16.42.1 || ip addr add 172.16.42.1/24 dev "$IF"
+	if [ ! -s /run/udhcpd.conf ]; then echo "flip-hw: no /run/udhcpd.conf from the boot ramdisk; no DHCP for the computer" >&2
+	elif ! pgrep -f "[b]usybox udhcpd" >/dev/null; then $BB udhcpd /run/udhcpd.conf; fi
+
+	# state partition (boot counter, logs) at /state
+	mkdir -p /state
+	if SP=$(part_by_name cache); then
+		mountpoint -q /state || mount -t ext4 -o rw,noatime,data=journal "$SP" /state 2>/dev/null
+	fi
+
+	# development dead-man switch (reboots if the host stops reaching us)
+	if [ -e /state/devmode ]; then
+		start-stop-daemon --start --background --make-pidfile \
+			--pidfile /run/flip-deadman.pid --exec /usr/local/sbin/flip-deadman
+	fi
+
+	# stock init's owners of kernel files, before the first daemon of ours that runs as a stock user
+	# root's outcome only (run_marker: the radio may create names in /run/flip)
+	run_marker /run/flip/stock-owners || /usr/local/sbin/flip-stock-owners || echo 'Some stock kernel file owners not applied' >&2
+	# the person's data is the GUI's user's (privileges.md, The GUI): before any writer of it starts
+	/usr/local/sbin/flip-person-data || echo "Some of the person's data not handed to flip-ui" >&2
+
+	# opportunistic suspend (opt-in: /etc/flip/autosuspend), as stock's suspend service runs (system, group wakelock,
+	# BLOCK_SUSPEND only; docs/platform/privileges.md)
+	start-stop-daemon --start --background --make-pidfile --pidfile /run/flip-suspendd.pid \
+		--exec /usr/local/sbin/flip-suspendd --startas /usr/local/bin/android-as -- system_suspend /usr/local/sbin/flip-suspendd
+
+	# compressed RAM swap (kernel has zram; Android used it too)
+	if [ -e /sys/block/zram0/disksize ] && ! grep -q zram0 /proc/swaps; then
+		# stock init.ago.rc:4 writes lz4 (this kernel has it); lzo only on a kernel without it
+		if grep -qw lz4 /sys/block/zram0/comp_algorithm; then echo lz4 > /sys/block/zram0/comp_algorithm
+		elif grep -qw lzo /sys/block/zram0/comp_algorithm; then echo lzo > /sys/block/zram0/comp_algorithm; fi
+		echo 384M > /sys/block/zram0/disksize && mkswap /dev/zram0 >/dev/null && swapon -p 100 /dev/zram0
+	fi
+
+	echo 120 > /sys/class/leds/lcd-backlight/brightness 2>/dev/null
+	;;
+stop) ;;
+*) echo "usage: $0 start"; exit 1 ;;
+esac
+exit 0

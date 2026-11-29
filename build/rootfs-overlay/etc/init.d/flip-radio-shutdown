@@ -1,0 +1,32 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          flip-radio-shutdown
+# Required-Start:
+# Required-Stop:     flip-android flip-nvram $local_fs sendsigs
+# Default-Start:
+# Default-Stop:      0 1 6
+# Short-Description: Deregister IMS and power down the modem before services stop
+### END INIT INFO
+case "${1:-}" in
+stop)
+    # One short record per shutdown; retain the previous boot's result.
+    [ ! -f /var/log/flip-radio-shutdown.log ] || \
+        mv -f /var/log/flip-radio-shutdown.log /var/log/flip-radio-shutdown.log.1
+    /usr/local/sbin/flip-radio-shutdown >/var/log/flip-radio-shutdown.log 2>&1 || true
+    # A power-off charging boot (boot mode 8 or 9, runlevel 4) never starts the radio: said so, for the check.
+    case "$(cat /run/flip-boot-mode 2>/dev/null)" in
+    8|9) echo "power-off charging boot: no radio was started" >>/var/log/flip-radio-shutdown.log ;;
+    esac
+    # The journal may have been rotated during the sequence (flip-journal.h): its predecessor comes first.
+    for journal in /run/flip-modem.events.1 /run/flip-modem.events; do
+        [ ! -r "$journal" ] || cat "$journal"
+    # with the indications the radio sent meanwhile (codes and slots only: why the IMS deregistration's completion,
+    # URC 3052, is never seen; docs/telephony/radio-shutdown.md), the last 40
+    done | sed -n '/ +FLIPRADIO: shutdown started$/p; / +FLIPRADIO: shutdown urc /p; / +FLIPRADIO: shutdown results /p; / +FLIPRADIO: shutdown sequence /p' \
+        | tail -40 >>/var/log/flip-radio-shutdown.log
+    # Persist the audit record before the system unmounts its filesystems.
+    sync
+    ;;
+start|status) exit 0 ;;
+*) exit 2 ;;
+esac

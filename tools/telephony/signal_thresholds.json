@@ -1,0 +1,502 @@
+{
+ "by_carrier_id": {
+  "1345": {
+   "lte_rsrp_thresholds_int_array": [
+    -120,
+    -115,
+    -100,
+    -90
+   ]
+  },
+  "1839": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "1910": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "2032": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "2499": {
+   "lte_rsrp_thresholds_int_array": [
+    -120,
+    -115,
+    -100,
+    -90
+   ]
+  },
+  "2500": {
+   "lte_rsrp_thresholds_int_array": [
+    -120,
+    -115,
+    -100,
+    -90
+   ]
+  },
+  "2501": {
+   "lte_rsrp_thresholds_int_array": [
+    -120,
+    -115,
+    -100,
+    -90
+   ]
+  },
+  "2502": {
+   "lte_rsrp_thresholds_int_array": [
+    -120,
+    -115,
+    -100,
+    -90
+   ]
+  },
+  "2503": {
+   "lte_rsrp_thresholds_int_array": [
+    -120,
+    -115,
+    -100,
+    -90
+   ]
+  },
+  "2540": {
+   "lte_rsrp_thresholds_int_array": [
+    -120,
+    -115,
+    -100,
+    -90
+   ]
+  },
+  "2541": {
+   "lte_rsrp_thresholds_int_array": [
+    -120,
+    -115,
+    -100,
+    -90
+   ]
+  },
+  "2542": {
+   "lte_rsrp_thresholds_int_array": [
+    -120,
+    -115,
+    -100,
+    -90
+   ]
+  },
+  "2543": {
+   "lte_rsrp_thresholds_int_array": [
+    -120,
+    -115,
+    -100,
+    -90
+   ]
+  },
+  "2544": {
+   "lte_rsrp_thresholds_int_array": [
+    -120,
+    -115,
+    -100,
+    -90
+   ]
+  },
+  "2545": {
+   "lte_rsrp_thresholds_int_array": [
+    -120,
+    -115,
+    -100,
+    -90
+   ]
+  },
+  "2556": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "2572": {
+   "lte_rsrp_thresholds_int_array": [
+    -120,
+    -115,
+    -100,
+    -90
+   ]
+  },
+  "2573": {
+   "lte_rsrp_thresholds_int_array": [
+    -120,
+    -115,
+    -100,
+    -90
+   ]
+  },
+  "2641": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "2654": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  }
+ },
+ "by_mccmnc": {
+  "310012": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "310590": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "310591": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "310592": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "310593": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "310594": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "310595": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "310596": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "310597": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "310598": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "310599": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "310890": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "311270": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "311280": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "311281": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "311282": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "311283": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "311284": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "311285": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "311286": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "311287": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "311288": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "311289": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "311480": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "311481": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "311482": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "311483": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "311484": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "311485": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "311486": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "311487": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "311488": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "311489": {
+   "lte_rsrp_thresholds_int_array": [
+    -115,
+    -105,
+    -95,
+    -85
+   ]
+  },
+  "50501": {
+   "lte_rsrp_thresholds_int_array": [
+    -120,
+    -115,
+    -100,
+    -90
+   ]
+  },
+  "50539": {
+   "lte_rsrp_thresholds_int_array": [
+    -120,
+    -115,
+    -100,
+    -90
+   ]
+  },
+  "50571": {
+   "lte_rsrp_thresholds_int_array": [
+    -120,
+    -115,
+    -100,
+    -90
+   ]
+  },
+  "50572": {
+   "lte_rsrp_thresholds_int_array": [
+    -120,
+    -115,
+    -100,
+    -90
+   ]
+  }
+ },
+ "default": {
+  "5g_nr_ssrsrp_thresholds_int_array": [
+   -110,
+   -90,
+   -80,
+   -65
+  ],
+  "gsm_rssi_thresholds_int_array": [
+   -107,
+   -103,
+   -97,
+   -89
+  ],
+  "lte_rsrp_thresholds_int_array": [
+   -128,
+   -118,
+   -108,
+   -98
+  ],
+  "lte_rsrq_thresholds_int_array": [
+   -20,
+   -17,
+   -14,
+   -11
+  ],
+  "lte_rssnr_thresholds_int_array": [
+   -3,
+   1,
+   5,
+   13
+  ],
+  "parameters_used_for_lte_signal_bar_int": 1,
+  "wcdma_rscp_thresholds_int_array": [
+   -115,
+   -105,
+   -95,
+   -85
+  ]
+ },
+ "source": "stock MtkCarrierConfig assets + stock defaults (tools/telephony/carrierconfig)"
+}

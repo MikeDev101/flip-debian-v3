@@ -1,0 +1,130 @@
+#!/bin/sh
+# One-shot action for wpa_cli -a. No resident interpreter or periodic state query.
+# CONNECTED: acquire an address if the current network does not already own one.
+# ACQUIRE: same, but absence of a current association is an explicit failure.
+# DISCONNECTED: invalidate the lease identity and give the address up, unless the queued event is stale.
+# RELEASE: stop every lease client of the interface and drop its address (flip-wifi, before the network changes).
+# This script is the only place the lease client (dhcpcd) is started or stopped. Lifecycle:
+# docs/platform/wifi-saved-networks.md.
+set -u
+umask 077
+iface=${1:-}; event=${2:-}
+RUN=${FLIP_WIFI_RUN:-/run/flip-wifi}
+klog() { { echo "flip-wifi-event: $*" >> "${FLIP_WIFI_KMSG:-/dev/kmsg}"; } 2>/dev/null || true; }
+current_network() {
+ status=$(timeout "${FLIP_WIFI_STATUS_WAIT:-3}" wpa_cli -i "$iface" status 2>/dev/null) || return 1
+ printf '%s\n' "$status" | grep -qx 'wpa_state=COMPLETED' || return 1
+ id=$(printf '%s\n' "$status" | sed -n 's/^id=\([0-9][0-9]*\)$/\1/p')
+ case "$id" in ''|*[!0-9]*) return 1 ;; esac
+ ssid=$(timeout "${FLIP_WIFI_STATUS_WAIT:-3}" wpa_cli -i "$iface" get_network "$id" ssid 2>/dev/null) || return 1
+ case "$ssid" in ''|FAIL*|UNKNOWN*) return 1 ;; esac
+ # Opaque representation, not decoded or logged. Network ids alone are reused
+ # when the saved list changes: id0 can mean an entirely different network.
+ printf '%s:%s\n' "$id" "$ssid"
+}
+# Events and requests belong to one start of the supplicant (set by flip-wifi). Once it has been restarted or
+# stopped they are stale: they may neither act nor record a result.
+current_generation() { [ -z "${FLIP_WIFI_GENERATION:-}" ] || [ "$(cat "$RUN/generation" 2>/dev/null)" = "$FLIP_WIFI_GENERATION" ]; }
+has_address() { ip -4 -o addr show dev "$iface" 2>/dev/null | grep -q ' inet '; }
+# The lease client is dhcpcd (privilege separated: what it reads from the network is parsed by processes running as
+# the dhcpcd user in a chroot), one for the interface: "dhcpcd -4 ... wlan0" forks to the background once it has an
+# address (-w) and stays as the renewer. Only Wi-Fi runs it, so every process named dhcpcd is Wi-Fi's: its manager,
+# its privileged proxy and its network processes. It rewrites their command lines: the manager and its proxies name
+# the interface ("dhcpcd: [privileged proxy] wlan0 [ip4]"), a helper may name only the address ("dhcpcd: [BOOTP proxy]
+# 192.168.8.102", seen on the phone), so they are the processes named dhcpcd that name the interface, and their
+# descendants.
+DHCP_CONF=${FLIP_WIFI_DHCP_CONF:-/usr/share/flip/dhcpcd.conf}
+lease_clients() {
+ all=$(pgrep -x dhcpcd 2>/dev/null) mine=
+ for pid in $all; do
+  tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -qw -- "$iface" || continue
+  # Tests only: several test runs on one machine must not see each other's stand-in clients.
+  [ -z "${FLIP_WIFI_CLIENT_SCOPE:-}" ] || tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -qF -- "$FLIP_WIFI_CLIENT_SCOPE" || continue
+  mine="$mine $pid"
+ done
+ for depth in 1 2 3; do                # the descendants (the manager's proxies have their own helpers)
+  for pid in $all; do
+   case " $mine " in *" $pid "*) continue ;; esac
+   parent=$(awk '{sub(/^.*\) /, ""); print $2}' "/proc/$pid/stat" 2>/dev/null)
+   case " $mine " in *" $parent "*) mine="$mine $pid" ;; esac
+  done
+ done
+ for pid in $mine; do echo "$pid"; done
+}
+stop_clients() {                      # 0 only when none is left
+ [ -z "$(lease_clients)" ] || timeout 5 dhcpcd -4 -x "$iface" >/dev/null 2>&1 </dev/null   # an orderly exit first
+ for signal in TERM KILL; do
+  clients=$(lease_clients); [ -n "$clients" ] || return 0
+  for pid in $clients; do
+   [ "${FLIP_WIFI_TEST_FAULT:-}" != client-survives ] || continue
+   pkill "-$signal" -P "$pid" 2>/dev/null; kill "-$signal" "$pid" 2>/dev/null
+  done
+  for wait in 1 2 3 4 5 6 7 8 9 10; do [ -n "$(lease_clients)" ] || return 0; sleep 0.2 2>/dev/null || sleep 1; done
+ done
+ return 1
+}
+# 0 only when no lease client is left and the interface has no address. Telling the server is best effort.
+release_address() {
+ [ -n "$(lease_clients)" ] || has_address || return 0      # nothing of ours on the interface
+ # the running client tells the server, removes the address and its routes, and exits
+ [ -z "$(lease_clients)" ] || timeout "${FLIP_WIFI_RELEASE_WAIT:-5}" dhcpcd -4 -k "$iface" >/dev/null 2>&1 </dev/null ||
+  klog "address release not sent"
+ stop_clients || return 1             # a client that hung
+ ip -4 addr flush dev "$iface" scope global 2>/dev/null
+ ! has_address
+}
+case "$iface" in wlan0) ;; *) exit 0 ;; esac
+case "$event" in
+CONNECTED|ACQUIRE|DISCONNECTED|RELEASE)
+ # radio may read it (flip-mobiled watches the address record: inotify needs read); only root sets the group
+ mkdir -p "$RUN" && { [ "$(id -u)" -ne 0 ] || chgrp 1001 "$RUN"; } && chmod 750 "$RUN" || exit 1
+ exec flock -w "${FLIP_WIFI_LOCK_WAIT:-60}" -E 75 -o "$RUN/event.lock" "$0" "$iface" "_$event" ;;
+_RELEASE)
+ release_address || { klog "ERROR: address client not stopped"; exit 1; }
+ rm -f "$RUN/network" ;;
+_CONNECTED|_ACQUIRE)
+ current_generation || { [ "$event" != _ACQUIRE ] || exit 2; exit 0; }
+ # Who to cancel if the network is about to change: this process, told apart from a reused pid by its start time.
+ printf '%s %s\n' "$$" "$(awk '{sub(/^.*\) /, ""); print $20}' "/proc/$$/stat" 2>/dev/null)" > "$RUN/action"
+ trap 'rm -f "$RUN/action"' EXIT
+ network=$(current_network) || {
+  [ "$event" != _ACQUIRE ] || { klog "ERROR: no current association"; exit 2; }
+  exit 0                              # an old queued event, not a current association
+ }
+ if [ "$(cat "$RUN/network" 2>/dev/null)" = "$network" ] && has_address; then exit 0; fi
+ rm -f "$RUN/network"
+ if ! release_address; then klog "ERROR: previous address not released"; exit 1; fi
+ # Gives up after 40 s itself (-t); the timeout is the bound if it hangs. Metric 0: Wi-Fi's route is in front of
+ # mobile data's (600).
+ if ! timeout "${FLIP_WIFI_DHCP_WAIT:-45}" dhcpcd -f "$DHCP_CONF" -4 -w -t 40 -m 0 "$iface" >/dev/null 2>&1 </dev/null; then
+  # Whatever is left would go on and could still set an address later.
+  release_address || klog "ERROR: address client not stopped"
+  klog "ERROR: no address obtained"; exit 1
+ fi
+ # The radio can roam or disconnect during DHCP. A reply for the previous
+ # network must not be published as readiness for the new one.
+ current=$(current_network) || current=
+ if ! current_generation; then exit 2; fi          # superseded: whoever restarted the supplicant owns the address now
+ if [ "$network" != "$current" ] || ! has_address; then
+  release_address || klog "ERROR: stale address not released"
+  klog "ERROR: association changed or address missing"; exit 2
+ fi
+ # the address record, for flip-mobiled (stock's radio user) to read: 0640, group radio
+ if ! { printf '%s\n' "$network" > "$RUN/network.new" && { [ "$(id -u)" -ne 0 ] || chgrp 1001 "$RUN/network.new"; } &&
+   chmod 640 "$RUN/network.new" && mv -f "$RUN/network.new" "$RUN/network"; }; then
+  rm -f "$RUN/network.new";klog "ERROR: address state not recorded";exit 1
+ fi
+ klog "address obtained"
+ # Fixed command from flip-wifi (the clock sync); never text from the network.
+ [ -z "${FLIP_WIFI_AFTER_ADDRESS:-}" ] || $FLIP_WIFI_AFTER_ADDRESS </dev/null >/dev/null 2>&1 || true ;;
+_DISCONNECTED)
+ current_generation || exit 0
+ # A disconnect can sit behind a DHCP request or another connection event.
+ # Do not invalidate a newer association just because that old event arrived.
+ current_network >/dev/null && exit 0
+ # No association: give the address up now, as stock's IpClient does on a disconnect. A lease kept on a link
+ # that is gone keeps Wi-Fi's default route (metric 0) in front of mobile data's (600): no internet out of range.
+ rm -f "$RUN/network"
+ release_address || klog "ERROR: address client not stopped" ;;
+*) exit 0 ;;
+esac

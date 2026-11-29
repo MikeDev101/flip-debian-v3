@@ -1,0 +1,56 @@
+#!/bin/sh
+# Storage: the file systems are mounted as the build and init scripts mount them, the state directories exist,
+# and private files keep their modes. SILENT: reads /proc/mounts, directory listings and file modes; writes nothing
+# (a write test would change the phone, so "writable" here means mounted read-write).
+#   FLIP_ROOT   fixture tree for the host tests (empty on the phone)
+set -u
+. "${0%/*}/../checklib.sh"
+need_tools awk stat df
+MOUNTS=$R/proc/mounts
+
+# options and type of the last mount at this mount point ("" if not mounted)
+mounted() { awk -v m="$1" '$2 == m { t = $3; o = $4 } END { if (t != "") print t, o }' "$MOUNTS" 2>/dev/null; }
+rw() { case ",${1#* }," in *,rw,*) return 0 ;; esac; return 1; }
+
+[ -r "$MOUNTS" ] || { echo "cannot read $MOUNTS" >&2; exit 2; }
+
+# build/configure-rootfs.sh fstab: root ext4 rw (mounted by the boot ramdisk), /tmp tmpfs.
+m=$(mounted /)
+rw "$m" && say PASS root-rw "root file system mounted read-write" || say FAIL root-rw "root is ${m:-not in $MOUNTS}"
+m=$(mounted /tmp)
+[ "${m%% *}" = tmpfs ] && rw "$m" && say PASS tmp "/tmp is tmpfs, read-write" || say FAIL tmp "/tmp is ${m:-not mounted}"
+
+# etc/init.d/flip-hw: the 'cache' partition, ext4, rw, at /state (boot counter, logs, shutdown journal).
+m=$(mounted /state)
+if [ "${m%% *}" = ext4 ] && rw "$m"; then say PASS state-mounted "/state is ext4, read-write"
+else say FAIL state-mounted "/state is ${m:-not mounted}: boot counter and logs are not kept"; fi
+# /state/logs must already exist for the shutdown journal (tools/platform/power-provenance/README.md, RECORD_DIR).
+[ -d "$R/state/logs" ] && [ ! -L "$R/state/logs" ] && say PASS state-logs "/state/logs present" || say FAIL state-logs "/state/logs missing or a link"
+
+# etc/init.d/flip-nvram: radio calibration partitions, exactly as Android mounts them.
+missing=""
+for point in nvdata nvcfg protect_f protect_s persist; do [ -n "$(mounted "/mnt/vendor/$point")" ] || missing="$missing $point"; done
+[ -z "$missing" ] && say PASS calibration-mounts "the five calibration partitions are mounted" || say FAIL calibration-mounts "not mounted under /mnt/vendor:$missing"
+
+# Settings and service state directories (written by the GUI, etc/init.d/flip-battery, flip-rild).
+[ -d "$R/etc/flip" ] && say PASS settings-dir "/etc/flip present" || say FAIL settings-dir "/etc/flip missing"
+[ -d "$R/var/lib/flip" ] && say PASS state-dir "/var/lib/flip present" || say FAIL state-dir "/var/lib/flip missing"
+
+# Saved persist.* properties (etc/init.d/flip-android): private, because they hold the SIM's ICCID.
+P=$R/var/lib/flip/persist
+if [ -d "$P" ]; then [ "$(mode "$P")" = 700 ] && say PASS persist-dir "private (0700)" || say FAIL persist-dir "mode $(mode "$P"), want 700"
+else say FAIL persist-dir "/var/lib/flip/persist missing: flip-android did not run"; fi
+if [ -s "$P/props" ]; then
+	[ "$(mode "$P/props")" = 600 ] && say PASS persist-file "private (0600)" || say FAIL persist-file "mode $(mode "$P/props"), want 600"
+else say INFO persist-file "nothing saved yet"; fi
+
+# Saved Wi-Fi networks: keys inside, so 0600. Names are never printed.
+W=$R/etc/wpa_supplicant/wpa_supplicant-wlan0.conf
+if [ -e "$W" ]; then [ "$(mode "$W")" = 600 ] && say PASS wifi-store-private "saved networks file is 0600" || say FAIL wifi-store-private "mode $(mode "$W"), want 600"
+else say INFO wifi-store-private "no network saved"; fi
+
+# Free space: no threshold is set anywhere in the repository, so it is reported, never judged.
+free_mib() { df -Pk "$R$1" 2>/dev/null | awk 'NR == 2 { print int($4 / 1024) }'; }
+say INFO free-root "$(free_mib /) MiB free on /"
+say INFO free-state "$(free_mib /state) MiB free on /state"
+finish

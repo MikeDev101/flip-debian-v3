@@ -1,0 +1,42 @@
+#!/bin/sh
+# Run COMMAND with a stock service's identity, as stock init starts that service (docs/platform/privileges.md):
+# its user, primary group, supplementary groups and capabilities from /usr/share/flip/stock-identities (generated from
+# the stock vendor image by tools/platform/privileges/stock-identities.py), or from /usr/share/flip/our-identities for
+# a daemon of ours with no stock init file (same columns, hand-written; a name in both tables is refused).
+#   android-as SERVICE COMMAND [ARG...]
+#   android-as /vendor/bin/EXECUTABLE COMMAND [ARG...]   the stock service of that executable (refused when several
+#                                                        stock services share it with different identities)
+# A service missing from the table is refused: nothing silently stays root. Stock's root services (uid 0 with all of
+# root's capabilities) keep them and get stock's groups (e.g. nvram_daemon: root, group system, radio, wifi, ...);
+# one with no groups (gid 0) runs COMMAND as it is.
+# A service named in /usr/share/flip/extra-groups also gets the groups of ours listed there (flip-run, which may create
+# names in /run); no other service gets any. A row there whose group is not a number refuses that service; with
+# the table missing no service gets one (fewer rights, never more: such a service cannot create its files in /run).
+#   FLIP_STOCK_IDENTITIES, FLIP_OUR_IDENTITIES, FLIP_EXTRA_GROUPS   the tables (host tests)
+#   FLIP_SETPRIV   setpriv (host tests)
+set -u
+TABLE=${FLIP_STOCK_IDENTITIES:-/usr/share/flip/stock-identities}
+OURS=${FLIP_OUR_IDENTITIES:-/usr/share/flip/our-identities}
+EXTRA=${FLIP_EXTRA_GROUPS:-/usr/share/flip/extra-groups}
+SETPRIV=${FLIP_SETPRIV:-setpriv}
+[ $# -ge 2 ] || { echo "usage: android-as SERVICE COMMAND [ARG...]" >&2; exit 2; }
+service=$1; shift
+row=$(awk -F '\t' -v s="$service" '!/^#/ && ($1 == s || $8 == s) { id = $2 " " $3 " " $4 " " $5
+	if (found && (id != row || FILENAME != file)) { ambiguous = 1 }; row = id; file = FILENAME; found = 1; name = $1 }
+	END { if (found && !ambiguous) print name, row; exit !(found && !ambiguous) }' "$TABLE" $([ -r "$OURS" ] && echo "$OURS") 2>/dev/null) \
+	|| { echo "android-as: no single identity for '$service' in $TABLE or $OURS: not started" >&2; exit 126; }
+set -- $row "$@"
+name=$1 uid=$2 gid=$3 groups=$4 caps=$5; shift 5
+if [ -e "$EXTRA" ]; then
+	extra=$(awk -F '\t' -v s="$name" '!/^#/ && $1 == s { if ($2 !~ /^[0-9]+$/) { bad = 1; exit }; list = list "," $2 }
+		END { if (!bad) print substr(list, 2); exit bad }' "$EXTRA") \
+		|| { echo "android-as: $EXTRA cannot be read or names a group of '$name' that is not a number: not started" >&2; exit 126; }
+	[ -z "$extra" ] || { [ "$groups" = - ] && groups=$extra || groups="$groups,$extra"; }
+fi
+[ "$groups" = - ] && groups="--clear-groups" || groups="--groups=$groups"
+if [ "$uid" = 0 ] && [ "$caps" = all ]; then
+	[ "$gid" = 0 ] && [ "$groups" = --clear-groups ] && exec "$@"
+	exec "$SETPRIV" --regid="$gid" "$groups" "$@"
+fi
+[ "$caps" = - ] && caps="-all" || caps="-all,+$(printf '%s' "$caps" | sed 's/,/,+/g')"
+exec "$SETPRIV" --reuid="$uid" --regid="$gid" "$groups" --inh-caps="$caps" --ambient-caps="$caps" --bounding-set="$caps" "$@"

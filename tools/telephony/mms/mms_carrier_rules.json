@@ -1,0 +1,2855 @@
+{
+ "by_carrier_id": {
+  "1": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "10005": {
+   "enableGroupMms": false,
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 8
+  },
+  "10009": {
+   "enableMultipartSMS": false,
+   "httpParams": "X-CS3G-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "10010": {
+   "enableMultipartSMS": false,
+   "httpParams": "X-CS3G-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "10021": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "10024": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 8388608,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "10025": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "10027": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "recipientLimit": -1
+  },
+  "10028": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "10029": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "10035": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "10038": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "1008": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "1185": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1228800,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "1187": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "1190": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "1193": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "1243": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "1246": {
+   "mmsCloseConnection": true
+  },
+  "1263": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1228800,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "13": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 102400
+  },
+  "1345": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "1358": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "1403": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "1404": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10,
+   "smsToMmsTextThreshold": 5
+  },
+  "1428": {
+   "enableGroupMms": false
+  },
+  "1454": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "1464": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "1487": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "1492": {
+   "smsToMmsTextThreshold": 10
+  },
+  "1566": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "1567": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "1608": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 131072
+  },
+  "1609": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 256000
+  },
+  "1690": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "1693": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "1695": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "1735": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 512000
+  },
+  "1737": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 512000
+  },
+  "1776": {
+   "enableMultipartSMS": false,
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true,
+   "sendMultipartSmsAsSeparateMessages": true,
+   "supportMmsContentDisposition": false
+  },
+  "1778": {
+   "mmsCloseConnection": true
+  },
+  "1779": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "1784": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "1788": {
+   "httpParams": "X-MDN: ##LINE1##|Proxy-Authorization: Basic ##NAI##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "naiSuffix": ":pcs",
+   "recipientLimit": 40,
+   "smsToMmsTextThreshold": 6,
+   "supportMmsContentDisposition": false
+  },
+  "1789": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "1802": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 8388608,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "1813": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1228800,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "1815": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "1828": {
+   "mmsCloseConnection": true
+  },
+  "1829": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1258291,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "1836": {
+   "enableMultipartSMS": false,
+   "httpParams": "X-CS3G-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "1839": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "1843": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "1845": {
+   "mmsCloseConnection": true
+  },
+  "1846": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "1848": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "1849": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1228800,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "1853": {
+   "httpParams": "X-MDN: ##LINE1##|Proxy-Authorization: Basic ##NAI##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "naiSuffix": ":pcs",
+   "recipientLimit": 40,
+   "smsToMmsTextThreshold": 6,
+   "supportMmsContentDisposition": false
+  },
+  "1890": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "1891": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "1892": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "1894": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "recipientLimit": -1
+  },
+  "1895": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "1910": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "1913": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "1917": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "recipientLimit": -1
+  },
+  "1929": {
+   "enableGroupMms": false
+  },
+  "1951": {
+   "httpParams": "X-MDN: ##LINE1##|Proxy-Authorization: Basic ##NAI##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "naiSuffix": ":pcs",
+   "recipientLimit": 40,
+   "smsToMmsTextThreshold": 6,
+   "supportMmsContentDisposition": false
+  },
+  "1952": {
+   "enableMultipartSMS": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-vzw-mdn: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "1955": {
+   "enableGroupMms": false,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "1958": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "1961": {
+   "httpSocketTimeout": 300000
+  },
+  "1962": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "1969": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 102400
+  },
+  "1971": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 153600
+  },
+  "1972": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 409600
+  },
+  "1985": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 102400
+  },
+  "20": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "2005": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "2008": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 3072000,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "2011": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1228800,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "2018": {
+   "httpSocketTimeout": 300000
+  },
+  "2032": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "2053": {
+   "enableGroupMms": false,
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 8
+  },
+  "2054": {
+   "enableGroupMms": false,
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 8
+  },
+  "2055": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "2056": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "2057": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "2060": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2062": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2064": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2065": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2066": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2067": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2068": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2070": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2071": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2073": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2074": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2075": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2076": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2077": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2079": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2080": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2081": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2083": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2086": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2087": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2090": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "2093": {
+   "smsToMmsTextThreshold": 10
+  },
+  "2105": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400,
+   "supportMmsContentDisposition": false
+  },
+  "2118": {
+   "smsToMmsTextThreshold": 10
+  },
+  "2122": {
+   "enableGroupMms": false,
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 8
+  },
+  "2135": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "2252": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "2255": {
+   "enableMultipartSMS": false,
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "2288": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "2319": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "2334": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "2357": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 512000
+  },
+  "2411": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "recipientLimit": -1
+  },
+  "2414": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "2416": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "2499": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "2500": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "2501": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "2502": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "2503": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "2516": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "2517": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "2518": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "2519": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2520": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "2521": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "2522": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2523": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2525": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "2526": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "2527": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "2528": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "2534": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "2538": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "2539": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "2540": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "2541": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "2542": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "2543": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "2544": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "2545": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "2556": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "2572": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "2573": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "2575": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "2576": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2577": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2578": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2594": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "2606": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "2607": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "2608": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "2609": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "2610": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "2611": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "2612": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2613": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "2614": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "2615": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "2616": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "2617": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "2618": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "2619": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "2620": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "2621": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "2622": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "2627": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2629": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "2638": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "2641": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "2654": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "2655": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "27": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "28": {
+   "smsToMmsTextThreshold": 10
+  },
+  "32": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "33": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "34": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 512000
+  },
+  "576": {
+   "enableGroupMms": false,
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 8
+  },
+  "578": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "580": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "678": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "902": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 102400
+  },
+  "958": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "959": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "968": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400,
+   "supportMmsContentDisposition": false
+  }
+ },
+ "by_mccmnc": {
+  "20809": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "20810": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "20811": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "20813": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "20815": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "20820": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "20821": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "20888": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "21405": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 512000
+  },
+  "21407": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 512000
+  },
+  "21438": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 512000
+  },
+  "21805": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "22201": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "22208": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "23410": {
+   "smsToMmsTextThreshold": 10
+  },
+  "23802": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "23866": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "24001": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "24004": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "24008": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "24024": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "24201": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "24202": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "24212": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "26207": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "26211": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "27402": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "27403": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "28601": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 512000
+  },
+  "28603": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 512000
+  },
+  "28604": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 512000
+  },
+  "29402": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 131072
+  },
+  "29403": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 256000
+  },
+  "302270": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "302290": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "302320": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "302490": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "302500": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 3072000,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "302510": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 3072000,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "302520": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 3072000,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "302610": {
+   "enableGroupMms": false,
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 8
+  },
+  "302630": {
+   "enableGroupMms": false,
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 8
+  },
+  "30264": {
+   "enableGroupMms": false,
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 8
+  },
+  "302640": {
+   "enableGroupMms": false,
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 8
+  },
+  "302654": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "30268": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "302680": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "302681": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "30272": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "302720": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "302780": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "302781": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "310010": {
+   "enableMultipartSMS": false,
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true,
+   "sendMultipartSmsAsSeparateMessages": true,
+   "supportMmsContentDisposition": false
+  },
+  "310012": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "310013": {
+   "mmsCloseConnection": true
+  },
+  "310023": {
+   "enableMultipartSMS": false,
+   "httpParams": "X-CS3G-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "310026": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "310030": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "310040": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "310070": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "310120": {
+   "httpParams": "X-MDN: ##LINE1##|Proxy-Authorization: Basic ##NAI##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "naiSuffix": ":pcs",
+   "recipientLimit": 40,
+   "smsToMmsTextThreshold": 6,
+   "supportMmsContentDisposition": false
+  },
+  "310130": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "310150": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "310160": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "310170": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "310200": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "310210": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "310220": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "310230": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "310240": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "310250": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "31026": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "310260": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "310270": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "310280": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "310300": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "310310": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "310360": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1228800,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "310380": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "310410": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "310420": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "310450": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "310490": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "310530": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "310560": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "310580": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1228800,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "310590": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "310591": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "310592": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "310593": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "310594": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "310595": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "310596": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "310597": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "310598": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "310599": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "310640": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "310660": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "310680": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "310750": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1228800,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "310770": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "310800": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "310890": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "310910": {
+   "mmsCloseConnection": true
+  },
+  "310920": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1258291,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "310950": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "310980": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "311012": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311070": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "311100": {
+   "enableMultipartSMS": false,
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "311110": {
+   "mmsCloseConnection": true
+  },
+  "311180": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 10
+  },
+  "311220": {
+   "enableMultipartSMS": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-vzw-mdn: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "311221": {
+   "enableMultipartSMS": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-vzw-mdn: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "311222": {
+   "enableMultipartSMS": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-vzw-mdn: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "311223": {
+   "enableMultipartSMS": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-vzw-mdn: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "311224": {
+   "enableMultipartSMS": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-vzw-mdn: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "311225": {
+   "enableMultipartSMS": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-vzw-mdn: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "311226": {
+   "enableMultipartSMS": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-vzw-mdn: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "311227": {
+   "enableMultipartSMS": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-vzw-mdn: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "311228": {
+   "enableMultipartSMS": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-vzw-mdn: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "311229": {
+   "enableMultipartSMS": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-vzw-mdn: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "311230": {
+   "enableMultipartSMS": false,
+   "httpParams": "X-CS3G-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "311270": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311271": {
+   "mmsCloseConnection": true
+  },
+  "311272": {
+   "mmsCloseConnection": true
+  },
+  "311273": {
+   "mmsCloseConnection": true
+  },
+  "311274": {
+   "mmsCloseConnection": true
+  },
+  "311275": {
+   "mmsCloseConnection": true
+  },
+  "311276": {
+   "mmsCloseConnection": true
+  },
+  "311277": {
+   "mmsCloseConnection": true
+  },
+  "311278": {
+   "mmsCloseConnection": true
+  },
+  "311279": {
+   "mmsCloseConnection": true
+  },
+  "311280": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311281": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311282": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311283": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311284": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311285": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311286": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311287": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311288": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311289": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311340": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1228800,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "311370": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "311390": {
+   "mmsCloseConnection": true
+  },
+  "311410": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "311430": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "311440": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1228800,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "311480": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311481": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311482": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311483": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311484": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311485": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311486": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311487": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311488": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311489": {
+   "aliasEnabled": true,
+   "allowAttachAudio": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-up-calling-line-id: 1##LINE1NOCOUNTRYCODE##|X-VzW-MDN: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1258291,
+   "mmsCloseConnection": true,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 7,
+   "uaProfTagName": "Profile"
+  },
+  "311490": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "311580": {
+   "enableMultipartSMS": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-vzw-mdn: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "311581": {
+   "enableMultipartSMS": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-vzw-mdn: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "311582": {
+   "enableMultipartSMS": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-vzw-mdn: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "311583": {
+   "enableMultipartSMS": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-vzw-mdn: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "311584": {
+   "enableMultipartSMS": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-vzw-mdn: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "311585": {
+   "enableMultipartSMS": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-vzw-mdn: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "311586": {
+   "enableMultipartSMS": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-vzw-mdn: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "311587": {
+   "enableMultipartSMS": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-vzw-mdn: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "311588": {
+   "enableMultipartSMS": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-vzw-mdn: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "311589": {
+   "enableMultipartSMS": false,
+   "enabledNotifyWapMMSC": true,
+   "enabledTransID": true,
+   "httpParams": "x-vzw-mdn: 1##LINE1NOCOUNTRYCODE##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20
+  },
+  "311870": {
+   "httpParams": "X-MDN: ##LINE1##|Proxy-Authorization: Basic ##NAI##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "naiSuffix": ":pcs",
+   "recipientLimit": 40,
+   "smsToMmsTextThreshold": 6,
+   "supportMmsContentDisposition": false
+  },
+  "311882": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "312160": {
+   "httpParams": "X-MDN: ##LINE1##",
+   "maxImageHeight": 2432,
+   "maxImageWidth": 4320,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 1
+  },
+  "312250": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "mmsCloseConnection": true
+  },
+  "312530": {
+   "httpParams": "X-MDN: ##LINE1##|Proxy-Authorization: Basic ##NAI##",
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576,
+   "naiSuffix": ":pcs",
+   "recipientLimit": 40,
+   "smsToMmsTextThreshold": 6,
+   "supportMmsContentDisposition": false
+  },
+  "33011": {
+   "enableGroupMms": false,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "330110": {
+   "enableGroupMms": false,
+   "maxMessageSize": 1048576,
+   "recipientLimit": 20,
+   "smsToMmsTextThreshold": 6
+  },
+  "33402": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "334020": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "40402": {
+   "httpSocketTimeout": 300000
+  },
+  "40403": {
+   "httpSocketTimeout": 300000
+  },
+  "40410": {
+   "httpSocketTimeout": 300000
+  },
+  "40416": {
+   "httpSocketTimeout": 300000
+  },
+  "40431": {
+   "httpSocketTimeout": 300000
+  },
+  "40440": {
+   "httpSocketTimeout": 300000
+  },
+  "40445": {
+   "httpSocketTimeout": 300000
+  },
+  "40449": {
+   "httpSocketTimeout": 300000
+  },
+  "40470": {
+   "httpSocketTimeout": 300000
+  },
+  "40490": {
+   "httpSocketTimeout": 300000
+  },
+  "40492": {
+   "httpSocketTimeout": 300000
+  },
+  "40493": {
+   "httpSocketTimeout": 300000
+  },
+  "40494": {
+   "httpSocketTimeout": 300000
+  },
+  "40495": {
+   "httpSocketTimeout": 300000
+  },
+  "40496": {
+   "httpSocketTimeout": 300000
+  },
+  "40497": {
+   "httpSocketTimeout": 300000
+  },
+  "40498": {
+   "httpSocketTimeout": 300000
+  },
+  "40551": {
+   "httpSocketTimeout": 300000
+  },
+  "40552": {
+   "httpSocketTimeout": 300000
+  },
+  "40553": {
+   "httpSocketTimeout": 300000
+  },
+  "40554": {
+   "httpSocketTimeout": 300000
+  },
+  "40555": {
+   "httpSocketTimeout": 300000
+  },
+  "40556": {
+   "httpSocketTimeout": 300000
+  },
+  "405840": {
+   "httpSocketTimeout": 300000
+  },
+  "405854": {
+   "httpSocketTimeout": 300000
+  },
+  "405855": {
+   "httpSocketTimeout": 300000
+  },
+  "405856": {
+   "httpSocketTimeout": 300000
+  },
+  "405857": {
+   "httpSocketTimeout": 300000
+  },
+  "405858": {
+   "httpSocketTimeout": 300000
+  },
+  "405859": {
+   "httpSocketTimeout": 300000
+  },
+  "405860": {
+   "httpSocketTimeout": 300000
+  },
+  "405861": {
+   "httpSocketTimeout": 300000
+  },
+  "405862": {
+   "httpSocketTimeout": 300000
+  },
+  "405863": {
+   "httpSocketTimeout": 300000
+  },
+  "405864": {
+   "httpSocketTimeout": 300000
+  },
+  "405865": {
+   "httpSocketTimeout": 300000
+  },
+  "405866": {
+   "httpSocketTimeout": 300000
+  },
+  "405867": {
+   "httpSocketTimeout": 300000
+  },
+  "405868": {
+   "httpSocketTimeout": 300000
+  },
+  "405869": {
+   "httpSocketTimeout": 300000
+  },
+  "405870": {
+   "httpSocketTimeout": 300000
+  },
+  "405871": {
+   "httpSocketTimeout": 300000
+  },
+  "405872": {
+   "httpSocketTimeout": 300000
+  },
+  "405873": {
+   "httpSocketTimeout": 300000
+  },
+  "405874": {
+   "httpSocketTimeout": 300000
+  },
+  "41805": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 102400
+  },
+  "41820": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 153600
+  },
+  "41830": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 153600
+  },
+  "42004": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 409600
+  },
+  "44000": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "recipientLimit": -1
+  },
+  "44020": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "recipientLimit": -1
+  },
+  "44100": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "recipientLimit": -1
+  },
+  "44120": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "recipientLimit": -1
+  },
+  "45000": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "450006": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "45002": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "45004": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "45005": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "45006": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "45008": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 1048576
+  },
+  "50501": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "50539": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "50571": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "50572": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 2097152
+  },
+  "53005": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400,
+   "supportMmsContentDisposition": false
+  },
+  "60400": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 102400
+  },
+  "60402": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 102400
+  },
+  "64710": {
+   "maxImageHeight": 1944,
+   "maxImageWidth": 2592,
+   "maxMessageSize": 614400
+  },
+  "71606": {
+   "enableGroupMms": false
+  },
+  "73002": {
+   "enableGroupMms": false
+  },
+  "73007": {
+   "enableGroupMms": false
+  }
+ },
+ "default": {
+  "aliasEnabled": false,
+  "allowAttachAudio": true,
+  "enableGroupMms": true,
+  "enableMMSDeliveryReports": false,
+  "enableMMSReadReports": false,
+  "enableMultipartSMS": true,
+  "enabledNotifyWapMMSC": false,
+  "enabledTransID": false,
+  "httpParams": "",
+  "httpSocketTimeout": 60000,
+  "maxImageHeight": 480,
+  "maxImageWidth": 640,
+  "maxMessageSize": 307200,
+  "mmsCloseConnection": false,
+  "naiSuffix": "",
+  "recipientLimit": 2147483647,
+  "sendMultipartSmsAsSeparateMessages": false,
+  "smsToMmsTextThreshold": -1,
+  "supportHttpCharsetHeader": false,
+  "supportMmsContentDisposition": true,
+  "uaProfTagName": "x-wap-profile",
+  "uaProfUrl": "",
+  "userAgent": ""
+ },
+ "source": "stock MtkCarrierConfig assets + stock defaults (tools/telephony/carrierconfig)"
+}

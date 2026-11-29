@@ -1,0 +1,40 @@
+#!/bin/sh
+# Time: the clock is set, the hardware clock keeps it, the time-zone link and name agree, and the network-time
+# helper is installed. SILENT: reads files and the clock only. The zone files are written by build/configure-rootfs.sh
+# and tools/telephony/nitz/flip-nitz.c.
+# The zone name itself is not printed.
+#   FLIP_ROOT   fixture tree for the host tests (empty on the phone)     FLIP_DATE  clock command (date)
+set -u
+. "${0%/*}/../checklib.sh"
+need_tools sed readlink
+DATE=${FLIP_DATE:-date}
+RTC=$R/sys/class/rtc/rtc0/since_epoch
+
+now=$($DATE +%s 2>/dev/null); year=$($DATE +%Y 2>/dev/null)
+if ! is_number "$now" || ! is_number "$year"; then say FAIL clock-set "the clock could not be read"; year=0
+elif [ "$year" -lt 2025 ]; then say FAIL clock-set "the system clock is not set (year $year)"
+else say PASS clock-set "the system clock is set"; fi
+
+rtc=""; read -r rtc 2>/dev/null < "$RTC"
+if ! is_number "$rtc"; then say FAIL hardware-clock "$RTC not readable"
+elif [ "$year" -lt 2025 ]; then say TODO hardware-clock "not checked: the system clock itself is not set"
+else
+	drift=$((rtc - now)); [ "$drift" -lt 0 ] && drift=$((-drift))
+	[ "$drift" -le 3 ] && say PASS hardware-clock "RTC within ${drift}s of the system clock" \
+		|| say FAIL hardware-clock "RTC differs from the system clock by ${drift}s: a network time was not saved"
+fi
+
+zone=$(readlink "$R/etc/localtime" 2>/dev/null | sed 's|.*zoneinfo/||'); name=""; read -r name 2>/dev/null < "$R/etc/timezone"
+[ -n "$zone" ] && [ "$zone" = "$name" ] && say PASS zone-consistent "/etc/localtime and /etc/timezone agree" \
+	|| say FAIL zone-consistent "/etc/localtime and /etc/timezone disagree or are missing"
+
+[ -x "$R/usr/local/sbin/flip-nitz" ] && say PASS time-helper "flip-nitz installed" || say FAIL time-helper "flip-nitz missing"
+# flip-nitz writes what the network's time did to the clock, each time it applies one, to /run (this boot only)
+outcome=$(cat "$R/run/flip/nitz-outcome" 2>/dev/null)
+case "${outcome#* }" in
+clock=set|clock=kept) say PASS time-from-network "the network's time reached the clock this boot (${outcome#* })" ;;
+clock=failed) say FAIL time-from-network "the network's time could not be set on the clock this boot" ;;
+clock=off) say INFO time-from-network "automatic date & time is off: the network's time was not applied" ;;
+*) say TODO time-from-network "no network time applied this boot (no signal with a time yet)" ;;
+esac
+finish

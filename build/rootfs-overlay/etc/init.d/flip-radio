@@ -1,0 +1,42 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          flip-radio
+# Required-Start:    $local_fs flip-hw flip-nvram flip-battery flip-android
+# Required-Stop:
+# Default-Start:     2 3 5
+# Default-Stop:
+# Short-Description: Bring up modem / WiFi at boot (opt-in flags in /etc/flip)
+### END INIT INFO
+# /etc/flip/autostart-modem   start the cellular modem (flip-modem up)
+# /etc/flip/autostart-wifi    rejoin the saved WiFi network (set by flip-wifi connect)
+# /etc/flip/autostart-bt      start Bluetooth
+# /etc/flip/airplane-resume-{wifi,bt}  was on before airplane mode: left off while it is on, back on otherwise
+# Airplane mode (/etc/flip/flight_mode): the modem still starts (SIM, emergency calls); the radio adapter keeps
+# RF off. Wi-Fi and Bluetooth start only if they were turned on during airplane mode.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# Each start runs under the bounded collector (bounded-log.sh): whatever it leaves running writes there too.
+. "${FLIP_BOUNDED_LOG:-/usr/local/lib/flip/bounded-log.sh}"
+case "$1" in
+start)
+	# Each radio can take time to initialize. Keep them independent so a missing
+	# SIM or a modem timeout does not hold up the saved Wi-Fi connection.
+	if [ -e /etc/flip/autostart-modem ]; then
+		logged flip-modem up &
+	fi
+	airplane=$(flip-flight saved)
+	start_radio() {   # start_radio NAME COMMAND...: per the saved choice (radio-preference)
+		name=$1; shift
+		if [ -e "/etc/flip/airplane-resume-$name" ]; then
+			[ "$airplane" = 1 ] || logged "flip-$name" resume &
+		elif [ -e "/etc/flip/autostart-$name" ]; then
+			logged "$@" &
+		fi
+	}
+	start_radio wifi flip-wifi reconnect
+	start_radio bt flip-bt up
+	# The audio service at boot, as stock starts its audio HAL: started by root here, it no longer waits for a
+	# first caller that may not be root (the GUI, privileges.md, The GUI); it stays resident after its first use anyway.
+	logged flip-audio-native status &
+	;;
+esac
+exit 0

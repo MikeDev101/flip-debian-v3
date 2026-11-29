@@ -1,0 +1,9 @@
+# name	id	[group]  -- our own ids (not Android's): made Debian users and groups of that name by flip-android-ids (docs/platform/privileges.md, step 3); "group": a group only, no user
+# flip-ui: the GUI, in the range of stock's apps (AID_APP_START 10000), not system: stock daemons run as system here
+flip-ui	10100
+# flip-parse: the media parser (flip-ffmpeg), no groups: it gets only the file it parses, as a descriptor
+flip-parse	10101
+# flip-run: the group that may create names in /run besides root (/run is root:flip-run 1775, build/initramfs/init);
+# only the services of usr/share/flip/extra-groups get it. Android's range for ids an OEM adds (AID_OEM_RESERVED_START 2900;
+# stock's vendor/etc/group defines none)
+flip-run	2900	group

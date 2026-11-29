@@ -1,0 +1,29 @@
+#!/usr/bin/python3 -B
+"""Fake dnsmasq for host tests: a real process named dnsmasq that records its argv and every SIGHUP (re-read the
+servers file) and exits on SIGTERM. $FAKE_DIR/dnsmasq.mode: normal, fail (exit 2 at once), ignore-term."""
+import os
+import signal
+import sys
+
+fake = os.environ["FAKE_DIR"]
+try:
+    mode = open(os.path.join(fake, "dnsmasq.mode")).read().strip()
+except FileNotFoundError:
+    mode = "normal"
+with open(os.path.join(fake, "procs"), "a") as registry:
+    registry.write("dnsmasq %d\n" % os.getpid())
+with open(os.path.join(fake, "dnsmasq.argv"), "w") as seen:
+    seen.write("\n".join(sys.argv) + "\n")
+if mode == "fail":
+    sys.exit(2)
+
+
+def hangup(*unused):
+    with open(os.path.join(fake, "dnsmasq.hup"), "a") as log:
+        log.write("hup\n")
+
+
+signal.signal(signal.SIGHUP, hangup)
+signal.signal(signal.SIGTERM, signal.SIG_IGN if mode == "ignore-term" else lambda *unused: sys.exit(0))
+while True:
+    signal.pause()

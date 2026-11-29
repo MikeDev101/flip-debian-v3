@@ -1,0 +1,264 @@
+#!/usr/bin/python3 -B
+"""flip-mms: MMS on the cellular MMS bearer.
+
+  flip-mms describe ID [--private]                JSON metadata for a message
+  flip-mms download ID [--deferred] [--announce] [--wait-service]
+                                                  fetch, store, then notify/acknowledge; --announce: when it ends,
+                                                  retrieved or not, the message is announced ("+FLIPSMS: received")
+                                                  and its automatic retrieval is no longer pending;
+                                                  --wait-service: first wait (3 min at most) for the network
+  flip-mms send NUMBER[,NUMBER...] [--text TEXT] [--subject S] [--attach PATH]...
+
+Exit: 0 ok, 1 failure, 3 send outcome unknown (never retried automatically) or a download stored but not confirmed
+on flash (the MMSC is not told; retried from the kept retrieve.pdu), 4 refused by the dial guard.
+Output: one JSON object on stdout.
+"""
+import argparse
+import json
+import mimetypes
+import os
+import sqlite3
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+for p in (HERE, Path("/usr/local/lib/flip/mms"), Path("/usr/local/lib/flip")):
+    if p.is_dir() and str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+import mms_net        # noqa: E402
+import mms_pdu        # noqa: E402
+import mms_store      # noqa: E402
+from flip_atomic import PublicationUnconfirmed
+from sqlite_durable import CommitUncertain   # noqa: E402
+
+ALLOWED = ("image/", "audio/", "video/", "text/plain", "text/x-vcard", "text/x-vcalendar")
+DIAL_GUARD = "/etc/flip/dial-guard"     # tools/telephony/dial-guard: armed for unattended testing
+
+
+def dial_guard_armed():
+    """While the dial-guard file exists in ANY form (valid, malformed, unreadable, a directory, a dangling link),
+    no MMS is sent: this helper brings up its own MMS bearer, so it must refuse before asking for one.
+    FLIP_DIAL_GUARD_EXTRA (tests) can only add a path to check, never remove the real one."""
+    for path in (DIAL_GUARD, os.environ.get("FLIP_DIAL_GUARD_EXTRA") or None):
+        if not path:
+            continue
+        try:
+            os.lstat(path)
+            return True
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError:
+            return True             # cannot tell (permissions, I/O error): treat as armed
+    return False
+
+
+def carrier_config():
+    c = json.loads(Path(os.environ.get("FLIP_CARRIER_JSON", "/etc/flip/carrier.json")).read_text())
+    p = (c.get("profiles") or {}).get("mms") or {}
+    if not p.get("mmsc"):
+        raise RuntimeError("the inserted SIM's carrier has no MMSC")
+    cfg = dict(c.get("mms_settings") or {})
+    cfg.update(mmsc=p["mmsc"], mmsproxy=p.get("mmsproxy") or "", mmsport=p.get("mmsport") or "80")
+    line1 = own_number()
+    operator = str(c.get("operator") or "")
+    cfg["extraHeaders"] = mms_net.http_params(mms_net.load_params(), c.get("carrier_id"), operator, line1)
+    import carrier_rules
+    import stock_http
+    rules = carrier_rules.for_carrier(carrier_rules.load(), c.get("carrier_id"), operator)
+    cfg["carrierRules"] = rules
+    cfg["stockHeaders"] = [h for h in stock_http.stock_headers(operator, line1) if h[0] != "Accept-Language"]
+    cfg["closeConnection"] = bool(rules.get("mmsCloseConnection"))
+    if rules.get("maxMessageSize") and not cfg.get("maxMessageSize"):
+        cfg["maxMessageSize"] = rules["maxMessageSize"]
+    return cfg
+
+
+def own_number():
+    """Line 1 like TelephonyManager.getLine1Number: user setting /etc/flip/line1, else the SIM (AT+CNUM)."""
+    if os.environ.get("FLIP_LINE1"):
+        return os.environ["FLIP_LINE1"]
+    try:
+        v = Path("/etc/flip/line1").read_text().strip()
+        if v:
+            return v
+    except OSError:
+        pass
+    import re
+    import subprocess
+    try:
+        out = subprocess.run(["flip-modem", "at", "AT+CNUM"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    m = re.search(r'\+CNUM:\s*"[^"]*"\s*,\s*"([+0-9]+)"', out)
+    return m.group(1) if m else ""
+
+
+def with_bearer(fn):
+    import fcntl
+    import data_connection
+    root = Path(os.environ.get("FLIP_SMS_STORE", "/var/lib/flip"))
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(root / "mms-operation.lock", os.O_CREAT | os.O_RDWR, 0o600)
+    with os.fdopen(fd, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        ctx = data_connection.up("mms")
+        try:
+            return fn(ctx)
+        finally:
+            try:
+                data_connection.down("mms")
+            except Exception:
+                pass
+
+
+def announce():
+    """The automatic retrieval's end (flip-sms-event starts it): the message is announced now, with what it holds,
+    as stock notifies after its auto-retrieval; on the store's own events journal, the real store's only
+    (FLIP_SMS_EVENTS names another for a test)."""
+    events = os.environ.get("FLIP_SMS_EVENTS") or (None if os.environ.get("FLIP_SMS_STORE") else "/run/flip-modem.events")
+    if events:
+        import flip_journal
+        try:
+            flip_journal.append(events, "+FLIPSMS: received", separate=True)
+        except OSError:
+            pass            # it is stored and counted unread: listed at the GUI's next refresh, without a heads-up
+
+
+def reason(error):
+    """What failed, without the store's paths or contents: an OSError's description, not its file name."""
+    return error.strerror if isinstance(error, OSError) and error.strerror else str(error)
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="flip-mms")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    d = sub.add_parser("describe")
+    d.add_argument("id")
+    d.add_argument("--private", action="store_true")
+    g = sub.add_parser("download")
+    g.add_argument("id")
+    g.add_argument("--deferred", action="store_true")
+    g.add_argument("--announce", action="store_true")
+    g.add_argument("--wait-service", action="store_true")
+    s = sub.add_parser("send")
+    s.add_argument("to")
+    s.add_argument("--text")
+    s.add_argument("--subject")
+    s.add_argument("--attach", action="append", default=[])
+    r = sub.add_parser("resend")                       # a failed message again, in its own row (stock menu_resend)
+    r.add_argument("id")
+    a = ap.parse_args(argv)
+    if a.cmd == "download" and a.wait_service:
+        wait_service()
+    if a.cmd == "download" and a.announce:
+        try:                                   # whatever happens, from opening the store on: announced at the end
+            return run(a)
+        finally:
+            finished(a.id)
+            announce()
+    return run(a)
+
+
+SERVICE_WAIT = 180
+
+
+def wait_service():
+    """A retrieval resumed at the radio's start (flip-sms-event): the MMS bearer needs the network, which
+    comes some seconds after; the adapter's status (pid, SIM, registration: 1 home, 5 roaming) is read every 2 s for
+    SERVICE_WAIT seconds at most, then the retrieval is tried whatever it says."""
+    import time
+    status = Path(os.environ.get("FLIP_MODEM_STATUS", "/run/flip-modem.sock.status"))
+    deadline = time.monotonic() + SERVICE_WAIT
+    while time.monotonic() < deadline:
+        try:
+            if status.read_text().split()[2] in ("1", "5"):
+                return
+        except (OSError, IndexError):
+            pass
+        time.sleep(2)
+
+
+def finished(message):
+    """Its automatic retrieval is no longer pending (the store's mms_auto_pending), retrieved or not; an older store
+    without the table, or a failure to say so, only means one more attempt at the next radio start."""
+    try:
+        db = sqlite3.connect(Path(os.environ.get("FLIP_SMS_STORE", "/var/lib/flip")) / "messages.sqlite", timeout=15)
+        try:
+            with db:
+                db.execute("DELETE FROM mms_auto_pending WHERE message=?", (message,))
+        finally:
+            db.close()
+    except sqlite3.Error:
+        pass
+
+
+def run(a):
+    if a.cmd in ("send", "resend") and dial_guard_armed():         # first: before the store, carrier config, files and bearer
+        print(json.dumps(dict(error="refused: dial guard armed", status="Refused")))
+        return 4
+    try:
+        store = mms_store.MmsStore()                   # opening may fail like any store write: one exit contract
+        if a.cmd == "describe":
+            out = store.describe(a.id, a.private)
+        elif a.cmd == "resend":
+            cfg = carrier_config()
+            # the row moves to Sending only once the bearer is up: a bearer failure leaves it Failed, resendable
+            mid = with_bearer(lambda ctx: mms_store.resend(store, a.id, ctx, cfg, mms_net.exchange))
+            out = dict(id=mid, status="Sent")
+        elif a.cmd == "download":
+            cfg = carrier_config()
+            body = with_bearer(lambda ctx: mms_store.download(store, a.id, ctx, cfg, mms_net.exchange, a.deferred))
+            out = dict(id=a.id, status="Received", body=body)
+        else:
+            cfg = carrier_config()
+            recipients = [x.strip() for x in a.to.split(",") if x.strip()]
+            attachments = []
+            limit = int(cfg.get("maxMessageSize") or 1048576)
+            total = len((a.text or "").encode())
+            for path in a.attach:
+                ct = mms_store.content_type_for(path)
+                if ct.startswith("audio/") and not cfg["carrierRules"].get("allowAttachAudio", True):
+                    # stock CarrierConfig allowAttachAudio false (Verizon and the operators on it): stock offers no
+                    # audio; the composer leaves it out, and a draft kept from another SIM is refused here
+                    raise ValueError("audio attachments are not allowed by this carrier")
+                import stat
+                # Arbitrary ordinary files are valid MMS attachments. Never
+                # read a FIFO/device or allocate an unbounded attachment.
+                resolved = Path(path).resolve(strict=True)
+                if not resolved.is_file():
+                    raise ValueError("attachment is not a regular file")
+                fd = os.open(resolved, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+                with os.fdopen(fd, "rb") as file:
+                    info = os.fstat(file.fileno())
+                    if not stat.S_ISREG(info.st_mode):
+                        raise ValueError("attachment is not a regular file")
+                    total += info.st_size
+                    if total > limit:
+                        raise ValueError("attachments exceed carrier size limit")
+                    data = file.read(info.st_size + 1)
+                    if len(data) != info.st_size:
+                        raise ValueError("attachment changed while reading")
+                attachments.append((ct, Path(path).name, data))
+            mid = with_bearer(lambda ctx: mms_store.send(store, recipients, a.text, attachments, ctx, cfg,
+                                                          mms_net.exchange, a.subject))
+            out = dict(id=mid, status="Sent")
+    except mms_net.Ambiguous as e:
+        print(json.dumps(dict(error=str(e), status="Unknown")))
+        return 3
+    except (CommitUncertain, PublicationUnconfirmed) as e:
+        if a.cmd in ("download", "describe"):         # a local storage outcome (describe: the store's own open)
+            print(json.dumps(dict(error=reason(e), status="Unconfirmed")))
+            return 3
+        # send/resend: after the MMSC an unconfirmed record is Ambiguous (mms_store.submit); this one came first
+        print(json.dumps(dict(error="not sent: %s" % reason(e))))
+        return 1
+    except (OSError, ValueError, LookupError, RuntimeError, mms_pdu.PduError, sqlite3.Error) as e:
+        print(json.dumps(dict(error=reason(e))))
+        return 1
+    print(json.dumps(out, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

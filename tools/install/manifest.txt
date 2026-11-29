@@ -1,0 +1,181 @@
+# What goes onto the phone: the one list read by build/configure-rootfs.sh (image), tools/flip-deploy.sh (running
+# phone) and tools/acceptance/phone-drift/drift.py (audit). tools/install/install.py reads it; see its header.
+#
+#   file MODE SRC... DEST        SRC is a repository path or glob; DEST ending in / is a directory
+#   tree SRC DEST                every git-tracked file under SRC; 0755 if executable in git, else 0644
+#   build-tree SRC DEST          every file of a generated tree (0755 if owner-executable, else 0644); an image
+#                                build replaces DEST with it
+#   gen MODE DEST SCRIPT ARG...  the standard output of python3 SCRIPT ARG...
+#   link TARGET DEST             symbolic link
+#   dir MODE DEST                directory with a mode other than 0755 (every other directory is 0755)
+#   run COMMAND...               run inside the target after the files (chroot for an image, ssh for the phone)
+#   base NAME...                 Debian packages of the image from the debootstrap step (README "Building")
+#   package NAME...              Debian packages of the image installed after it (configure-rootfs.sh)
+#   retired NAME...              Debian packages the image once had: configure-rootfs.sh purges them if present
+#   bringup REGEX...             destinations the stage-1 bring-up root keeps (see its section below)
+#   state REGEX WRITER...        written by the phone at run time (WRITER: which program); never compared
+#   gone PATH...                 a file the image once installed and no longer does (before the installed list)
+#   data PATH WHAT...            the person's data and the phone's own identity: carried over a reflash of the
+#                                main root (tools/flip-reflash.sh), exactly as it was
+# Everything is owned by root:root. Directories not named by a dir line are 0755.
+
+# --- Debian packages --------------------------------------------------------------------------------------------
+# The debootstrap --include set (README "Building"; tools/install/test_install.py checks the two are the same).
+base sysvinit-core sysv-rc initscripts busybox openssh-server iproute2 ifupdown kmod procps evtest fbset nano
+base less ca-certificates wpasupplicant iw psmisc e2fsprogs dbus locales
+# Installed by configure-rootfs.sh. Hotspot (tools/platform/hotspot): hostapd (access point), dnsmasq-base (DHCP/DNS,
+# no service of its own), iptables (the kernel has no nf_tables: flip-hotspot calls iptables-legacy by name).
+# libvterm-dev: build/flipterm links its libvterm.a from the rootfs.
+package rsync strace i2c-tools usbutils htop file libvterm0 libvterm-dev console-setup-linux alsa-utils whiptail
+package tzdata bluez python3 hostapd dnsmasq-base iptables
+# Wi-Fi's DHCP client (tools/platform/wifi/flip-wifi-event): dhcpcd, whose network side runs unprivileged in a
+# chroot (privilege separation); it replaced ISC dhclient (end of life upstream, root parsing what the network sends).
+package dhcpcd-base
+retired isc-dhcp-client isc-dhcp-common
+# Files the image once installed, from before it kept a list of them (/usr/share/flip/installed.list): removed by an
+# image build and a deploy (install.py retire). Everything dropped later is found through the list itself.
+gone /usr/share/doc/flip2/copyright
+
+# --- files of the repository -----------------------------------------------------------------------------------
+tree build/rootfs-overlay /
+
+# --- stock Android runtime (extract-android-rt.sh; checked complete by android-rt-check.py first) -----------------
+build-tree build/android-rt /opt/android
+link opt/android/system /system
+link opt/android/vendor /vendor
+link opt/android/apex /apex
+file 0644 build/android-rt/android-props.defaults /etc/android-props.defaults
+dir 0700 /data/vendor/audiohal
+dir 0755 /data/vendor/audiohal/audio_param
+
+# --- built programs (build/build-all.sh) ------------------------------------------------------------------------
+file 0755 build/gui/flip-ui build/flipterm/flipterm build/tools/fbkeys build/tools/flip-bootanim build/tools/flip-ffmpeg /usr/local/bin/
+# LVGL (the interface's toolkit, linked into flip-ui) under its own licence, in Debian's form: Legal info lists it
+file 0644 build/gui/lvgl/LICENCE.txt /usr/share/doc/lvgl/copyright
+file 0755 build/tools/android-shim build/tools/stpbt-vhci build/tools/flip-modemd build/tools/flip-ims-watch /usr/local/sbin/
+file 0755 build/tools/flip-radio-shutdown build/tools/reboot2 build/tools/flip-battery-guard build/tools/flip-suspendd /usr/local/sbin/
+file 0755 build/tools/flip-hotspotd build/tools/flip-music build/tools/ccci-reset build/tools/flip-nitz build/tools/flip-hookd build/tools/flip-stock-owners /usr/local/sbin/
+file 0755 build/tools/flip-charger /usr/local/sbin/
+file 0755 build/tools/flip-camera build/tools/flip-bt-pair build/tools/flip-contacts build/tools/flip-mobiled build/tools/flip-message-read /usr/local/sbin/
+file 0755 build/busybox.static /usr/local/sbin/busybox
+file 0644 build/tools/libflip-atomic.so build/tools/libflip-rild.so build/tools/libflip-audiod.so /usr/local/lib/flip/
+file 0644 build/tools/libflip-bt-chip.so build/tools/libflip-hwservice.so build/tools/libflip-camera-probe.so /usr/local/lib/flip/
+file 0755 build/tools/libalsa-time-compat.so /usr/local/lib/
+# Bluetooth modules built from the TCL kernel tree with the stock config (ABI checked with tools/modcrc.py).
+file 0644 kbuild-bt/net/bluetooth/bluetooth.ko kbuild-bt/net/bluetooth/hidp/hidp.ko /usr/lib/modules/4.14.186-gf745a32-dirty/extra/
+file 0644 kbuild-bt/net/bluetooth/rfcomm/rfcomm.ko kbuild-bt/net/bluetooth/bnep/bnep.ko /usr/lib/modules/4.14.186-gf745a32-dirty/extra/
+file 0644 kbuild-bt/drivers/bluetooth/hci_vhci.ko kbuild-bt/crypto/ecdh_generic.ko /usr/lib/modules/4.14.186-gf745a32-dirty/extra/
+
+# --- scripts and data from tools/ ---------------------------------------------------------------------------------
+file 0644 tools/platform/atomic-file/flip_atomic.py tools/telephony/voicemail-dial/voicemail_number.py /usr/local/lib/flip/
+file 0755 tools/platform/hotspot/flip_hotspot.py /usr/local/sbin/flip-hotspot
+file 0755 tools/platform/screen-lock/flip_lock.py /usr/local/sbin/flip-lock
+file 0755 tools/platform/power-provenance/install-power-provenance.py /usr/local/sbin/flip-power-provenance
+file 0755 tools/ux/music/flip-music-index tools/telephony/flip-carrier-pack /usr/local/sbin/
+file 0755 tools/platform/wifi/flip-wifi-config tools/platform/wifi/flip-wifi-event /usr/local/sbin/
+file 0644 tools/telephony/nitz/mcc_iso.h /usr/share/flip/
+file 0644 tools/ux/nanp/nanp.bin /usr/share/flip/
+file 0644 tools/telephony/data/operator_map_list.txt tools/telephony/data/usp-info.txt tools/telephony/data/usp-content-OP*.txt /usr/local/share/flip/carrier-pack/
+file 0644 tools/telephony/mms/mms_pdu.py tools/telephony/mms/mms_net.py tools/telephony/mms/mms_store.py /usr/local/lib/flip/mms/
+file 0644 tools/telephony/mms/carrier_rules.py tools/telephony/mms/stock_http.py tools/telephony/mms/reports.py /usr/local/lib/flip/mms/
+file 0644 tools/telephony/mms/mms_carrier_params.json tools/telephony/mms/mms_carrier_rules.json /usr/local/lib/flip/mms/
+file 0755 tools/telephony/mms/flip-mms /usr/local/sbin/
+file 0644 tools/telephony/carrierconfig/carrier_config.py /usr/local/lib/flip/carrierconfig/
+tree tools/telephony/carrierconfig/stock /usr/share/flip/carrierconfig
+file 0644 tools/telephony/signal/signal_conf.py /usr/local/lib/flip/signal/
+file 0644 tools/telephony/cellbroadcast/cell_broadcast.py tools/telephony/cellbroadcast/cb_pdu.py /usr/local/lib/flip/cellbroadcast/
+file 0644 tools/telephony/cellbroadcast/alerts.py tools/telephony/cellbroadcast/alert_ui.py /usr/local/lib/flip/cellbroadcast/
+file 0644 tools/telephony/cellbroadcast/channels.json /usr/local/lib/flip/cellbroadcast/
+file 0755 tools/telephony/cellbroadcast/flip-alert-event /usr/local/sbin/
+gen 0644 /usr/share/flip/cb-default-channels tools/telephony/cellbroadcast/cell_broadcast.py "" ""
+# This system's own licence text (NOTICE and the licence files it names), first under Settings > About phone > Legal info
+gen 0644 /usr/share/doc/flipian/copyright tools/open-source/phone-notice.py
+
+# --- inside the target, after the files ------------------------------------------------------------------------
+run depmod -a 4.14.186-gf745a32-dirty
+# Android's ids as users and groups aid_NAME (D-Bus and others refuse a uid they cannot name)
+run /usr/local/sbin/flip-android-ids
+# stage/rsync restore directory modes; restore GUI data/settings access before its restart, as at boot.
+run /usr/local/sbin/flip-person-data
+run update-rc.d flip-firstboot defaults
+run update-rc.d flip-hw defaults
+run update-rc.d flip-firewall defaults
+run update-rc.d flip-bootok defaults
+run update-rc.d flip-android defaults
+run update-rc.d flip-nvram defaults
+run update-rc.d flip-battery defaults
+run update-rc.d flip-thermal defaults
+run update-rc.d flip-tee defaults
+run update-rc.d flip-radio defaults
+run update-rc.d flip-hotspot defaults
+run update-rc.d flip-mobile-data defaults
+run update-rc.d flip-radio-shutdown defaults
+# Debian's Bluetooth service without runlevel 4 (power-off charging), from /etc/insserv/overrides/bluetooth
+run update-rc.d bluetooth defaults
+# No VTs on this kernel; udev needs devtmpfs; hostapd is started only by flip-hotspotd.
+run update-rc.d keyboard-setup.sh disable
+run update-rc.d console-setup.sh disable
+run update-rc.d hostapd disable
+run update-rc.d udev disable
+# alsa-utils' boot script: with no saved state it runs amixer for ~100 control names (sanify_levels), 5 s on every boot
+# (Home 16.2 s instead of 13.1 s, measured 2026-11-23) and levels stock never sets: the audio service (flip-audiod)
+# sets the codec as stock's HAL does. The package stays (amixer); its script runs at no boot.
+run update-rc.d alsa-utils disable
+
+# --- the stage-1 bring-up root (build/bringup-rootfs.sh -> build/out/rootfs-432m.ext4) ----------------------------
+# Stage 1 (tools/install-stage1-android.sh) boots it from the free 436 MiB tail of super; it only has to come up on
+# USB with SSH and run stage 2 (tools/install-stage2.sh). It is this image cut down to the base packages (with what
+# they depend on) and these destinations: the USB network, /dev and state service, the boot commit, per-phone SSH
+# host keys, the dead-man and reboot2 for a supervised install. install.py refuses a kept script naming a dropped file.
+bringup /etc/init\.d/flip-(hw|firstboot|bootok) /etc/mdev\.conf /usr/local/lib/flip/(bounded-log|flip-run)\.sh
+bringup /usr/local/sbin/(busybox|reboot2|android-shim|flip-commit|flip-deadman|flip-suspendd|flip-stock-owners|flip-person-data)
+# flip-hw starts flip-suspendd as stock's suspend service, after stock's kernel file owners (docs/platform/privileges.md)
+bringup /usr/local/bin/android-as /usr/share/flip/(stock-identities|our-identities|extra-groups|stock-owners)
+
+# --- written by the phone itself ----------------------------------------------------------------------------------
+state /etc/flip/(brightness|theme|time_format|screen_timeout|volume|shortcuts|call_sound|message_tone|call_vibration|message_vibration|message_preview|mms_auto_retrieve|mms_roaming_retrieve|predictive_text|alert_[a-z_]+|alarms|alarm_(silence|snooze|volume_keys)|timer|timer_sound|timer_vibrate|stopwatch|lock_notifications|lock_sensitive|menu|ringer_mode) flip-ui Settings, Clock, Menu (build/gui: settings_write_*, plat_write_file)
+state /etc/flip/(auto_time|auto_time_zone) flip-ui Settings (build/gui/settings.c), read by flip-nitz
+state /etc/flip/setup_pending flip-firstboot marks first setup; flip-ui first_boot.c clears it on completion
+state /etc/flip/(flip_open_to_answer_call|any_key_to_answer_call|auto_answer_with_handsfree) flip-ui Call settings (build/gui/call_settings.c), read by the call screen
+state /etc/flip/(terminal_text_size|terminal_size) the Terminal text size: terminal_text_size by flip-ui (Options › Zoom, Settings › Display), terminal_size by the recovery console (flipterm)
+state /etc/flip/flight_mode flip-flight (airplane mode, written first, as stock Settings.Global airplane_mode_on)
+state /etc/flip/(autostart|airplane-resume)-(wifi|bt) radio-preference (usr/local/lib/flip), when Wi-Fi or Bluetooth is turned on or off
+state /etc/flip/audio_dev flip-audio (the ALSA device it found)
+state /etc/flip/(carrier\.json|carrier-pack\.props|CXP_SBP\.orig) flip-carrier, flip-carrier-pack (operator pack of the SIM, one-time factory backup)
+state /etc/flip/hotspot\.json flip-hotspot (hotspot name and password)
+state /etc/flip/(mobile_data|data_roaming) flip-ui Settings › Network › Mobile network (build/gui/settings.c), read by flip-mobiled
+state /etc/init\.d/\.depend\.(boot|start|stop) insserv, run by update-rc.d
+state /usr/local/man base-files postinst (Debian layout: symbolic link to share/man)
+state /var/log/(README|alternatives\.log|bootstrap\.log|dpkg\.log|apt/(eipp\.log\.xz|history\.log|term\.log)|fsck/check(fs|root)|wtmp|btmp|lastlog|faillog|dmesg(\.[0-9]+(\.gz)?)?) Debian (debootstrap, dpkg/apt, initscripts, login)
+state /var/log/(android-shim\.log(\.1)?|android-shim-start\.log) flip-android (the vendor log collector, 2 x 2 MiB)
+state /var/log/flip-flight\.log(\.1)? flip-flight (bounded_log)
+state /var/log/flip-radio-(restore|shutdown)\.log(\.1)? flip-radio-restore, flip-radio-shutdown (bounded_log)
+state /var/log/flip-wakeups-[0-9]{8}-[0-9]{6}\.txt sample-wakeups.sh, a measurement run by hand
+state /state/logs/[0-9]{8}-[0-9]{6}-[0-9]+-[a-z0-9-]+ boot ramdisk archive_pstore (build/initramfs/init), newest 30
+state /state/logs/last-initramfs\.log boot ramdisk (build/initramfs/init)
+state /state/logs/(battery|deadman)\.log(\.1)? flip-deadman
+state /state/logs/shutdown-requests\.(log(\.1)?|lock) flip-power-record (tools/platform/power-provenance)
+
+# --- carried over a reflash (tools/flip-reflash.sh) ---------------------------------------------------------------
+# Everything else on the main root comes from the image. flip-reflash.sh also archives the whole old root on the
+# host first and lists any file of it that is neither here nor in the image, before anything is written.
+data /var/lib/flip messages, calls, contacts, photos, voice notes, music, alarms and the spool of the radio
+data /var/lib/bluetooth paired devices (BlueZ)
+data /data data of the stock vendor daemons (audio HAL, GNSS, NVRAM links)
+data /root SSH keys of the operator
+data /etc/flip settings (the state lines above)
+data /etc/wpa_supplicant/wpa_supplicant-wlan0.conf saved Wi-Fi networks (flip-wifi)
+data /etc/wpa_supplicant/wpa_supplicant-wlan0.conf.previous previous version of the store (flip-wifi)
+data /etc/ssh/ssh_host_ecdsa_key SSH identity of the phone (made at first boot)
+data /etc/ssh/ssh_host_ecdsa_key.pub
+data /etc/ssh/ssh_host_ed25519_key
+data /etc/ssh/ssh_host_ed25519_key.pub
+data /etc/ssh/ssh_host_rsa_key
+data /etc/ssh/ssh_host_rsa_key.pub
+data /etc/machine-id the machine identity (made at first boot)
+data /var/lib/dbus/machine-id
+data /etc/localtime the time zone (flip-nitz)
+data /etc/timezone
+data /var/lib/urandom the random seed
+data /var/lib/alsa the mixer state (alsa-utils)
+data /var/log the logs (their history)

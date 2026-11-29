@@ -1,0 +1,12 @@
+# Keys build/extract-android-rt.sh removes from the shared android-props.defaults: the model identity and per-build
+# ids that differ between families, and every key a <family>.props sets. With an unknown family nothing then claims
+# a model (propshim's ro.product.* aliases fall back to the per-partition keys removed here). ERE on "key=".
+^ro\.product\.(odm|vendor|product|system|system_ext)\.(model|name|device)=
+^ro\.product\.(model|name|device)=
+^ro\.build\.(product|flavor|description|display\.id|fingerprint|version\.incremental|sw_version|tf_modelnumber)=
+^ro\.(odm|vendor|system|system_ext|product|bootimage)\.build\.(fingerprint|version\.incremental)=
+^ro\.(tct\.sys\.ver|def\.ota\.ver)=
+^ro\.vendor\.tct\.(ver\.[a-z]+|svn|cdma\.less\.device|custom\.testsim\.sbpid)=
+^persist\.vendor\.disab2G=
+^ro\.vendor\.mtk_log_hide_gps=
+^ro\.product\.publicname=

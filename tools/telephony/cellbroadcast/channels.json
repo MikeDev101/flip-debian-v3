@@ -1,0 +1,3053 @@
+{
+ "by_mcc": {
+  "001": {
+   "cmas_alert_extreme_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4372,
+     "rat": "gsm",
+     "start": 4371
+    },
+    {
+     "emergency": "true",
+     "end": 4097,
+     "rat": "cdma",
+     "start": 4097
+    },
+    {
+     "emergency": "true",
+     "end": 4385,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4384
+    }
+   ],
+   "cmas_alerts_severe_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4378,
+     "rat": "gsm",
+     "start": 4373
+    },
+    {
+     "emergency": "true",
+     "end": 4098,
+     "rat": "cdma",
+     "start": 4098
+    },
+    {
+     "emergency": "true",
+     "end": 4391,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4386
+    }
+   ],
+   "cmas_amber_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4379,
+     "rat": "gsm",
+     "start": 4379
+    },
+    {
+     "emergency": "true",
+     "end": 4099,
+     "rat": "cdma",
+     "start": 4099
+    },
+    {
+     "emergency": "true",
+     "end": 4392,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4392
+    }
+   ],
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4096,
+     "rat": "cdma",
+     "start": 4096
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "exercise_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4381,
+     "rat": "gsm",
+     "start": 4381
+    },
+    {
+     "emergency": "true",
+     "end": 4394,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4394
+    }
+   ],
+   "geo_fencing_trigger_messages_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4400,
+     "rat": "gsm",
+     "start": 4400
+    }
+   ],
+   "operator_defined_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4382,
+     "rat": "gsm",
+     "start": 4382
+    },
+    {
+     "emergency": "true",
+     "end": 4395,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4395
+    }
+   ],
+   "public_safety_messages_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4396,
+     "rat": "gsm",
+     "start": 4396
+    },
+    {
+     "emergency": "true",
+     "end": 4397,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4397
+    }
+   ],
+   "required_monthly_test_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4380,
+     "rat": "gsm",
+     "start": 4380
+    },
+    {
+     "emergency": "true",
+     "end": 4100,
+     "rat": "cdma",
+     "start": 4100
+    },
+    {
+     "emergency": "true",
+     "end": 4393,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4393
+    }
+   ],
+   "show_override_dnd_settings": false,
+   "state_local_test_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4398,
+     "rat": "gsm",
+     "start": 4398
+    },
+    {
+     "emergency": "true",
+     "end": 4399,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4399
+    }
+   ]
+  },
+  "202": {
+   "cmas_alert_extreme_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4371,
+     "rat": "gsm",
+     "start": 4371
+    }
+   ],
+   "cmas_alerts_severe_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4375,
+     "rat": "gsm",
+     "start": 4375
+    }
+   ],
+   "cmas_amber_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4379,
+     "rat": "gsm",
+     "start": 4379
+    }
+   ],
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "rat": "gsm",
+     "start": 4370
+    }
+   ],
+   "etws_test_alerts_range_strings": [],
+   "exercise_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4381,
+     "rat": "gsm",
+     "start": 4381
+    }
+   ],
+   "operator_defined_alert_range_strings": [],
+   "required_monthly_test_range_strings": []
+  },
+  "204": {
+   "cmas_alert_extreme_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4372,
+     "rat": "gsm",
+     "start": 4372
+    }
+   ],
+   "public_safety_messages_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4371,
+     "rat": "gsm",
+     "start": 4371
+    }
+   ],
+   "show_amber_alert_settings": false,
+   "show_extreme_alert_settings": false,
+   "show_severe_alert_settings": false,
+   "show_test_settings": false
+  },
+  "222": {
+   "cmas_alert_extreme_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4371,
+     "rat": "gsm",
+     "start": 4371
+    },
+    {
+     "emergency": "true",
+     "end": 4375,
+     "rat": "gsm",
+     "start": 4375
+    },
+    {
+     "emergency": "true",
+     "end": 4379,
+     "rat": "gsm",
+     "start": 4379
+    },
+    {
+     "emergency": "true",
+     "end": 4384,
+     "rat": "gsm",
+     "start": 4384
+    },
+    {
+     "emergency": "true",
+     "end": 4388,
+     "rat": "gsm",
+     "start": 4388
+    },
+    {
+     "emergency": "true",
+     "end": 4392,
+     "rat": "gsm",
+     "start": 4392
+    }
+   ],
+   "cmas_alerts_severe_range_strings": [],
+   "cmas_amber_alerts_channels_range_strings": [],
+   "override_dnd_default": true
+  },
+  "226": {
+   "cmas_alert_extreme_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4371,
+     "rat": "gsm",
+     "start": 4371
+    }
+   ],
+   "cmas_alerts_severe_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4375,
+     "rat": "gsm",
+     "start": 4375
+    }
+   ],
+   "cmas_amber_alerts_channels_range_strings": [],
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "rat": "gsm",
+     "start": 4370
+    }
+   ],
+   "enable_alert_handling_during_call": true,
+   "exercise_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4381,
+     "rat": "gsm",
+     "start": 4381
+    }
+   ],
+   "operator_defined_alert_range_strings": [],
+   "public_safety_messages_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4379,
+     "rat": "gsm",
+     "start": 4379
+    }
+   ],
+   "required_monthly_test_range_strings": [],
+   "show_presidential_alerts_settings": true
+  },
+  "286": {
+   "public_safety_messages_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4396,
+     "rat": "gsm",
+     "start": 4396
+    },
+    {
+     "emergency": "true",
+     "end": 4397,
+     "rat": "gsm",
+     "start": 4397
+    }
+   ],
+   "state_local_test_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4398,
+     "rat": "gsm",
+     "start": 4398
+    },
+    {
+     "emergency": "true",
+     "end": 4399,
+     "rat": "gsm",
+     "start": 4399
+    }
+   ]
+  },
+  "310": {
+   "cmas_alert_extreme_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4372,
+     "rat": "gsm",
+     "start": 4371
+    },
+    {
+     "emergency": "true",
+     "end": 4097,
+     "rat": "cdma",
+     "start": 4097
+    },
+    {
+     "emergency": "true",
+     "end": 4385,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4384
+    }
+   ],
+   "cmas_alerts_severe_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4378,
+     "rat": "gsm",
+     "start": 4373
+    },
+    {
+     "emergency": "true",
+     "end": 4098,
+     "rat": "cdma",
+     "start": 4098
+    },
+    {
+     "emergency": "true",
+     "end": 4391,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4386
+    }
+   ],
+   "cmas_amber_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4379,
+     "rat": "gsm",
+     "start": 4379
+    },
+    {
+     "emergency": "true",
+     "end": 4099,
+     "rat": "cdma",
+     "start": 4099
+    },
+    {
+     "emergency": "true",
+     "end": 4392,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4392
+    }
+   ],
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4096,
+     "rat": "cdma",
+     "start": 4096
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "enable_alert_handling_during_call": true,
+   "exercise_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4381,
+     "rat": "gsm",
+     "start": 4381
+    },
+    {
+     "emergency": "true",
+     "end": 4394,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4394
+    }
+   ],
+   "geo_fencing_trigger_messages_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4400,
+     "rat": "gsm",
+     "start": 4400
+    }
+   ],
+   "operator_defined_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4382,
+     "rat": "gsm",
+     "start": 4382
+    },
+    {
+     "emergency": "true",
+     "end": 4395,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4395
+    }
+   ],
+   "public_safety_messages_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4396,
+     "rat": "gsm",
+     "start": 4396
+    },
+    {
+     "emergency": "true",
+     "end": 4397,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4397
+    }
+   ],
+   "required_monthly_test_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4380,
+     "rat": "gsm",
+     "start": 4380
+    },
+    {
+     "emergency": "true",
+     "end": 4100,
+     "rat": "cdma",
+     "start": 4100
+    },
+    {
+     "emergency": "true",
+     "end": 4393,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4393
+    }
+   ],
+   "state_local_test_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4398,
+     "rat": "gsm",
+     "start": 4398
+    },
+    {
+     "emergency": "true",
+     "end": 4399,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4399
+    }
+   ]
+  },
+  "311": {
+   "cmas_alert_extreme_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4372,
+     "rat": "gsm",
+     "start": 4371
+    },
+    {
+     "emergency": "true",
+     "end": 4097,
+     "rat": "cdma",
+     "start": 4097
+    },
+    {
+     "emergency": "true",
+     "end": 4385,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4384
+    }
+   ],
+   "cmas_alerts_severe_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4378,
+     "rat": "gsm",
+     "start": 4373
+    },
+    {
+     "emergency": "true",
+     "end": 4098,
+     "rat": "cdma",
+     "start": 4098
+    },
+    {
+     "emergency": "true",
+     "end": 4391,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4386
+    }
+   ],
+   "cmas_amber_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4379,
+     "rat": "gsm",
+     "start": 4379
+    },
+    {
+     "emergency": "true",
+     "end": 4099,
+     "rat": "cdma",
+     "start": 4099
+    },
+    {
+     "emergency": "true",
+     "end": 4392,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4392
+    }
+   ],
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4096,
+     "rat": "cdma",
+     "start": 4096
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "enable_alert_handling_during_call": true,
+   "exercise_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4381,
+     "rat": "gsm",
+     "start": 4381
+    },
+    {
+     "emergency": "true",
+     "end": 4394,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4394
+    }
+   ],
+   "geo_fencing_trigger_messages_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4400,
+     "rat": "gsm",
+     "start": 4400
+    }
+   ],
+   "operator_defined_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4382,
+     "rat": "gsm",
+     "start": 4382
+    },
+    {
+     "emergency": "true",
+     "end": 4395,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4395
+    }
+   ],
+   "public_safety_messages_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4396,
+     "rat": "gsm",
+     "start": 4396
+    },
+    {
+     "emergency": "true",
+     "end": 4397,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4397
+    }
+   ],
+   "required_monthly_test_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4380,
+     "rat": "gsm",
+     "start": 4380
+    },
+    {
+     "emergency": "true",
+     "end": 4100,
+     "rat": "cdma",
+     "start": 4100
+    },
+    {
+     "emergency": "true",
+     "end": 4393,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4393
+    }
+   ],
+   "state_local_test_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4398,
+     "rat": "gsm",
+     "start": 4398
+    },
+    {
+     "emergency": "true",
+     "end": 4399,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4399
+    }
+   ]
+  },
+  "312": {
+   "cmas_alert_extreme_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4372,
+     "rat": "gsm",
+     "start": 4371
+    },
+    {
+     "emergency": "true",
+     "end": 4097,
+     "rat": "cdma",
+     "start": 4097
+    },
+    {
+     "emergency": "true",
+     "end": 4385,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4384
+    }
+   ],
+   "cmas_alerts_severe_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4378,
+     "rat": "gsm",
+     "start": 4373
+    },
+    {
+     "emergency": "true",
+     "end": 4098,
+     "rat": "cdma",
+     "start": 4098
+    },
+    {
+     "emergency": "true",
+     "end": 4391,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4386
+    }
+   ],
+   "cmas_amber_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4379,
+     "rat": "gsm",
+     "start": 4379
+    },
+    {
+     "emergency": "true",
+     "end": 4099,
+     "rat": "cdma",
+     "start": 4099
+    },
+    {
+     "emergency": "true",
+     "end": 4392,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4392
+    }
+   ],
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4096,
+     "rat": "cdma",
+     "start": 4096
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "enable_alert_handling_during_call": true,
+   "exercise_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4381,
+     "rat": "gsm",
+     "start": 4381
+    },
+    {
+     "emergency": "true",
+     "end": 4394,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4394
+    }
+   ],
+   "geo_fencing_trigger_messages_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4400,
+     "rat": "gsm",
+     "start": 4400
+    }
+   ],
+   "operator_defined_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4382,
+     "rat": "gsm",
+     "start": 4382
+    },
+    {
+     "emergency": "true",
+     "end": 4395,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4395
+    }
+   ],
+   "public_safety_messages_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4396,
+     "rat": "gsm",
+     "start": 4396
+    },
+    {
+     "emergency": "true",
+     "end": 4397,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4397
+    }
+   ],
+   "required_monthly_test_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4380,
+     "rat": "gsm",
+     "start": 4380
+    },
+    {
+     "emergency": "true",
+     "end": 4100,
+     "rat": "cdma",
+     "start": 4100
+    },
+    {
+     "emergency": "true",
+     "end": 4393,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4393
+    }
+   ],
+   "state_local_test_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4398,
+     "rat": "gsm",
+     "start": 4398
+    },
+    {
+     "emergency": "true",
+     "end": 4399,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4399
+    }
+   ]
+  },
+  "313": {
+   "cmas_alert_extreme_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4372,
+     "rat": "gsm",
+     "start": 4371
+    },
+    {
+     "emergency": "true",
+     "end": 4097,
+     "rat": "cdma",
+     "start": 4097
+    },
+    {
+     "emergency": "true",
+     "end": 4385,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4384
+    }
+   ],
+   "cmas_alerts_severe_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4378,
+     "rat": "gsm",
+     "start": 4373
+    },
+    {
+     "emergency": "true",
+     "end": 4098,
+     "rat": "cdma",
+     "start": 4098
+    },
+    {
+     "emergency": "true",
+     "end": 4391,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4386
+    }
+   ],
+   "cmas_amber_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4379,
+     "rat": "gsm",
+     "start": 4379
+    },
+    {
+     "emergency": "true",
+     "end": 4099,
+     "rat": "cdma",
+     "start": 4099
+    },
+    {
+     "emergency": "true",
+     "end": 4392,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4392
+    }
+   ],
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4096,
+     "rat": "cdma",
+     "start": 4096
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "enable_alert_handling_during_call": true,
+   "exercise_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4381,
+     "rat": "gsm",
+     "start": 4381
+    },
+    {
+     "emergency": "true",
+     "end": 4394,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4394
+    }
+   ],
+   "geo_fencing_trigger_messages_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4400,
+     "rat": "gsm",
+     "start": 4400
+    }
+   ],
+   "operator_defined_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4382,
+     "rat": "gsm",
+     "start": 4382
+    },
+    {
+     "emergency": "true",
+     "end": 4395,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4395
+    }
+   ],
+   "public_safety_messages_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4396,
+     "rat": "gsm",
+     "start": 4396
+    },
+    {
+     "emergency": "true",
+     "end": 4397,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4397
+    }
+   ],
+   "required_monthly_test_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4380,
+     "rat": "gsm",
+     "start": 4380
+    },
+    {
+     "emergency": "true",
+     "end": 4100,
+     "rat": "cdma",
+     "start": 4100
+    },
+    {
+     "emergency": "true",
+     "end": 4393,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4393
+    }
+   ],
+   "state_local_test_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4398,
+     "rat": "gsm",
+     "start": 4398
+    },
+    {
+     "emergency": "true",
+     "end": 4399,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4399
+    }
+   ]
+  },
+  "314": {
+   "cmas_alert_extreme_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4372,
+     "rat": "gsm",
+     "start": 4371
+    },
+    {
+     "emergency": "true",
+     "end": 4097,
+     "rat": "cdma",
+     "start": 4097
+    },
+    {
+     "emergency": "true",
+     "end": 4385,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4384
+    }
+   ],
+   "cmas_alerts_severe_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4378,
+     "rat": "gsm",
+     "start": 4373
+    },
+    {
+     "emergency": "true",
+     "end": 4098,
+     "rat": "cdma",
+     "start": 4098
+    },
+    {
+     "emergency": "true",
+     "end": 4391,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4386
+    }
+   ],
+   "cmas_amber_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4379,
+     "rat": "gsm",
+     "start": 4379
+    },
+    {
+     "emergency": "true",
+     "end": 4099,
+     "rat": "cdma",
+     "start": 4099
+    },
+    {
+     "emergency": "true",
+     "end": 4392,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4392
+    }
+   ],
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4096,
+     "rat": "cdma",
+     "start": 4096
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "enable_alert_handling_during_call": true,
+   "exercise_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4381,
+     "rat": "gsm",
+     "start": 4381
+    },
+    {
+     "emergency": "true",
+     "end": 4394,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4394
+    }
+   ],
+   "geo_fencing_trigger_messages_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4400,
+     "rat": "gsm",
+     "start": 4400
+    }
+   ],
+   "operator_defined_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4382,
+     "rat": "gsm",
+     "start": 4382
+    },
+    {
+     "emergency": "true",
+     "end": 4395,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4395
+    }
+   ],
+   "public_safety_messages_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4396,
+     "rat": "gsm",
+     "start": 4396
+    },
+    {
+     "emergency": "true",
+     "end": 4397,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4397
+    }
+   ],
+   "required_monthly_test_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4380,
+     "rat": "gsm",
+     "start": 4380
+    },
+    {
+     "emergency": "true",
+     "end": 4100,
+     "rat": "cdma",
+     "start": 4100
+    },
+    {
+     "emergency": "true",
+     "end": 4393,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4393
+    }
+   ],
+   "state_local_test_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4398,
+     "rat": "gsm",
+     "start": 4398
+    },
+    {
+     "emergency": "true",
+     "end": 4399,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4399
+    }
+   ]
+  },
+  "315": {
+   "cmas_alert_extreme_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4372,
+     "rat": "gsm",
+     "start": 4371
+    },
+    {
+     "emergency": "true",
+     "end": 4097,
+     "rat": "cdma",
+     "start": 4097
+    },
+    {
+     "emergency": "true",
+     "end": 4385,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4384
+    }
+   ],
+   "cmas_alerts_severe_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4378,
+     "rat": "gsm",
+     "start": 4373
+    },
+    {
+     "emergency": "true",
+     "end": 4098,
+     "rat": "cdma",
+     "start": 4098
+    },
+    {
+     "emergency": "true",
+     "end": 4391,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4386
+    }
+   ],
+   "cmas_amber_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4379,
+     "rat": "gsm",
+     "start": 4379
+    },
+    {
+     "emergency": "true",
+     "end": 4099,
+     "rat": "cdma",
+     "start": 4099
+    },
+    {
+     "emergency": "true",
+     "end": 4392,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4392
+    }
+   ],
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4096,
+     "rat": "cdma",
+     "start": 4096
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "enable_alert_handling_during_call": true,
+   "exercise_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4381,
+     "rat": "gsm",
+     "start": 4381
+    },
+    {
+     "emergency": "true",
+     "end": 4394,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4394
+    }
+   ],
+   "geo_fencing_trigger_messages_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4400,
+     "rat": "gsm",
+     "start": 4400
+    }
+   ],
+   "operator_defined_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4382,
+     "rat": "gsm",
+     "start": 4382
+    },
+    {
+     "emergency": "true",
+     "end": 4395,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4395
+    }
+   ],
+   "public_safety_messages_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4396,
+     "rat": "gsm",
+     "start": 4396
+    },
+    {
+     "emergency": "true",
+     "end": 4397,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4397
+    }
+   ],
+   "required_monthly_test_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4380,
+     "rat": "gsm",
+     "start": 4380
+    },
+    {
+     "emergency": "true",
+     "end": 4100,
+     "rat": "cdma",
+     "start": 4100
+    },
+    {
+     "emergency": "true",
+     "end": 4393,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4393
+    }
+   ],
+   "state_local_test_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4398,
+     "rat": "gsm",
+     "start": 4398
+    },
+    {
+     "emergency": "true",
+     "end": 4399,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4399
+    }
+   ]
+  },
+  "316": {
+   "cmas_alert_extreme_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4372,
+     "rat": "gsm",
+     "start": 4371
+    },
+    {
+     "emergency": "true",
+     "end": 4097,
+     "rat": "cdma",
+     "start": 4097
+    },
+    {
+     "emergency": "true",
+     "end": 4385,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4384
+    }
+   ],
+   "cmas_alerts_severe_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4378,
+     "rat": "gsm",
+     "start": 4373
+    },
+    {
+     "emergency": "true",
+     "end": 4098,
+     "rat": "cdma",
+     "start": 4098
+    },
+    {
+     "emergency": "true",
+     "end": 4391,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4386
+    }
+   ],
+   "cmas_amber_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4379,
+     "rat": "gsm",
+     "start": 4379
+    },
+    {
+     "emergency": "true",
+     "end": 4099,
+     "rat": "cdma",
+     "start": 4099
+    },
+    {
+     "emergency": "true",
+     "end": 4392,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4392
+    }
+   ],
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4096,
+     "rat": "cdma",
+     "start": 4096
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "enable_alert_handling_during_call": true,
+   "exercise_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4381,
+     "rat": "gsm",
+     "start": 4381
+    },
+    {
+     "emergency": "true",
+     "end": 4394,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4394
+    }
+   ],
+   "geo_fencing_trigger_messages_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4400,
+     "rat": "gsm",
+     "start": 4400
+    }
+   ],
+   "operator_defined_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4382,
+     "rat": "gsm",
+     "start": 4382
+    },
+    {
+     "emergency": "true",
+     "end": 4395,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4395
+    }
+   ],
+   "public_safety_messages_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4396,
+     "rat": "gsm",
+     "start": 4396
+    },
+    {
+     "emergency": "true",
+     "end": 4397,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4397
+    }
+   ],
+   "required_monthly_test_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4380,
+     "rat": "gsm",
+     "start": 4380
+    },
+    {
+     "emergency": "true",
+     "end": 4100,
+     "rat": "cdma",
+     "start": 4100
+    },
+    {
+     "emergency": "true",
+     "end": 4393,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4393
+    }
+   ],
+   "state_local_test_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4398,
+     "rat": "gsm",
+     "start": 4398
+    },
+    {
+     "emergency": "true",
+     "end": 4399,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4399
+    }
+   ]
+  },
+  "334": {
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "alert_duration": "86400000",
+     "emergency": "true",
+     "end": 4370,
+     "rat": "gsm",
+     "start": 4370
+    }
+   ],
+   "override_dnd_default": true
+  },
+  "420": {
+   "always_enable_exercise_alert": true,
+   "cmas_amber_alerts_channels_range_strings": [],
+   "emergency_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4379,
+     "rat": "gsm",
+     "start": 4379
+    },
+    {
+     "emergency": "true",
+     "end": 4392,
+     "rat": "gsm",
+     "start": 4392
+    }
+   ],
+   "override_dnd_default": true,
+   "show_amber_alert_settings": false,
+   "show_extreme_alert_settings": false,
+   "show_severe_alert_settings": false
+  },
+  "422": {
+   "cmas_alert_extreme_channels_range_strings": [],
+   "cmas_alerts_severe_range_strings": [],
+   "cmas_amber_alerts_channels_range_strings": [],
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "alert_duration": "30000",
+     "emergency": "true",
+     "end": 4370,
+     "rat": "gsm",
+     "start": 4370
+    }
+   ],
+   "etws_test_alerts_range_strings": [],
+   "exercise_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4381,
+     "rat": "gsm",
+     "start": 4381
+    }
+   ],
+   "operator_defined_alert_range_strings": [],
+   "override_dnd_default": true,
+   "required_monthly_test_range_strings": [],
+   "test_alerts_enabled_default": true
+  },
+  "424": {
+   "always_enable_exercise_alert": true,
+   "cmas_amber_alerts_channels_range_strings": [],
+   "emergency_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4379,
+     "rat": "gsm",
+     "start": 4379
+    },
+    {
+     "emergency": "true",
+     "end": 4392,
+     "rat": "gsm",
+     "start": 4392
+    }
+   ],
+   "override_dnd_default": true,
+   "public_safety_messages_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4396,
+     "rat": "gsm",
+     "start": 4396,
+     "type": "info"
+    },
+    {
+     "emergency": "true",
+     "end": 4397,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4397,
+     "type": "info"
+    }
+   ],
+   "required_monthly_test_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4380,
+     "rat": "gsm",
+     "start": 4380,
+     "type": "info"
+    },
+    {
+     "emergency": "true",
+     "end": 4393,
+     "rat": "gsm",
+     "start": 4393,
+     "type": "info"
+    }
+   ],
+   "show_amber_alert_settings": false,
+   "show_extreme_alert_settings": false,
+   "show_severe_alert_settings": false,
+   "show_state_local_test_settings": false,
+   "state_local_test_alert_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4398,
+     "rat": "gsm",
+     "start": 4398,
+     "type": "info"
+    },
+    {
+     "emergency": "true",
+     "end": 4399,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4399,
+     "type": "info"
+    }
+   ],
+   "state_local_test_alerts_enabled_default": true
+  },
+  "425": {
+   "amber_alerts_enabled_default": false,
+   "cmas_alert_extreme_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "cmas_alerts_severe_range_strings": [
+    {
+     "emergency": "false",
+     "end": 4372,
+     "rat": "gsm",
+     "start": 4371
+    },
+    {
+     "emergency": "false",
+     "end": 4385,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4384
+    },
+    {
+     "emergency": "false",
+     "end": 922,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 919
+    }
+   ],
+   "cmas_amber_alerts_channels_range_strings": [
+    {
+     "emergency": "false",
+     "end": 4379,
+     "rat": "gsm",
+     "start": 4379
+    },
+    {
+     "emergency": "false",
+     "end": 4392,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4392
+    }
+   ],
+   "cmas_presidential_alerts_channels_range_strings": [],
+   "etws_test_alerts_range_strings": [],
+   "exercise_alert_range_strings": [
+    {
+     "emergency": "false",
+     "end": 4381,
+     "rat": "gsm",
+     "start": 4381
+    },
+    {
+     "emergency": "false",
+     "end": 4394,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4394
+    }
+   ],
+   "operator_defined_alert_range_strings": [],
+   "public_safety_messages_channels_range_strings": [
+    {
+     "emergency": "false",
+     "end": 4378,
+     "rat": "gsm",
+     "start": 4373
+    },
+    {
+     "emergency": "false",
+     "end": 4391,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4386
+    }
+   ],
+   "required_monthly_test_range_strings": [
+    {
+     "emergency": "false",
+     "end": 4380,
+     "rat": "gsm",
+     "start": 4380
+    },
+    {
+     "emergency": "false",
+     "end": 4393,
+     "filter_language": "true",
+     "rat": "gsm",
+     "start": 4393
+    }
+   ]
+  },
+  "440": {
+   "override_dnd_default": true,
+   "show_amber_alert_settings": false,
+   "show_extreme_alert_settings": false,
+   "show_override_dnd_settings": true,
+   "show_severe_alert_settings": false
+  },
+  "441": {
+   "override_dnd_default": true,
+   "show_amber_alert_settings": false,
+   "show_extreme_alert_settings": false,
+   "show_override_dnd_settings": true,
+   "show_severe_alert_settings": false
+  },
+  "450": {
+   "cmas_alert_extreme_channels_range_strings": [],
+   "cmas_alerts_severe_range_strings": [],
+   "cmas_amber_alerts_channels_range_strings": [],
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "alert_duration": "60000",
+     "emergency": "true",
+     "end": 4370,
+     "rat": "gsm",
+     "start": 4370
+    }
+   ],
+   "emergency_alerts_channels_range_strings": [
+    {
+     "alert_duration": "60000",
+     "emergency": "true",
+     "end": 4371,
+     "rat": "gsm",
+     "start": 4371
+    }
+   ],
+   "etws_test_alerts_range_strings": [],
+   "exercise_alert_range_strings": [],
+   "operator_defined_alert_range_strings": [],
+   "override_dnd_default": true,
+   "public_safety_messages_channels_range_strings": [
+    {
+     "alert_duration": "60000",
+     "emergency": "false",
+     "end": 4372,
+     "rat": "gsm",
+     "start": 4372
+    }
+   ],
+   "required_monthly_test_range_strings": [],
+   "show_amber_alert_settings": false,
+   "show_extreme_alert_settings": false,
+   "show_severe_alert_settings": false
+  },
+  "454": {
+   "cmas_alert_extreme_channels_range_strings": [],
+   "cmas_alerts_severe_range_strings": [],
+   "cmas_amber_alerts_channels_range_strings": [],
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "emergency_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4378,
+     "rat": "gsm",
+     "start": 4371
+    },
+    {
+     "emergency": "true",
+     "end": 4391,
+     "rat": "gsm",
+     "start": 4384
+    }
+   ],
+   "exercise_alert_range_strings": [],
+   "operator_defined_alert_range_strings": [],
+   "required_monthly_test_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4380,
+     "rat": "gsm",
+     "start": 4380,
+     "type": "info"
+    },
+    {
+     "emergency": "true",
+     "end": 4393,
+     "rat": "gsm",
+     "start": 4393,
+     "type": "info"
+    }
+   ],
+   "show_extreme_alert_settings": false,
+   "show_severe_alert_settings": false
+  },
+  "466": {
+   "cmas_alert_extreme_channels_range_strings": [],
+   "cmas_alerts_severe_range_strings": [],
+   "cmas_amber_alerts_channels_range_strings": [],
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "emergency_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4379,
+     "rat": "gsm",
+     "start": 4371
+    },
+    {
+     "emergency": "true",
+     "end": 4392,
+     "rat": "gsm",
+     "start": 4384
+    }
+   ],
+   "exercise_alert_range_strings": [],
+   "operator_defined_alert_range_strings": [],
+   "public_safety_messages_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 911,
+     "start": 911,
+     "type": "info",
+     "vibration": "0|350|250|350"
+    },
+    {
+     "emergency": "true",
+     "end": 919,
+     "start": 919,
+     "type": "info",
+     "vibration": "0|350|250|350"
+    }
+   ],
+   "required_monthly_test_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4380,
+     "rat": "gsm",
+     "start": 4380
+    },
+    {
+     "emergency": "true",
+     "end": 4393,
+     "rat": "gsm",
+     "start": 4393
+    }
+   ],
+   "show_amber_alert_settings": false,
+   "show_extreme_alert_settings": false,
+   "show_severe_alert_settings": false
+  },
+  "530": {
+   "cmas_amber_alerts_channels_range_strings": [],
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4370
+    }
+   ],
+   "show_presidential_alerts_settings": true
+  },
+  "716": {
+   "cmas_alert_extreme_channels_range_strings": [],
+   "cmas_alerts_severe_range_strings": [],
+   "cmas_amber_alerts_channels_range_strings": [],
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "alert_duration": "180000",
+     "emergency": "true",
+     "end": 4370,
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "alert_duration": "180000",
+     "emergency": "true",
+     "end": 4383,
+     "rat": "gsm",
+     "start": 4383
+    },
+    {
+     "alert_duration": "180000",
+     "emergency": "true",
+     "end": 50,
+     "rat": "gsm",
+     "start": 50
+    }
+   ],
+   "etws_test_alerts_range_strings": [],
+   "exercise_alert_range_strings": [
+    {
+     "alert_duration": "180000",
+     "emergency": "true",
+     "end": 4381,
+     "rat": "gsm",
+     "start": 4381
+    }
+   ],
+   "operator_defined_alert_range_strings": [],
+   "override_dnd_default": true,
+   "public_safety_messages_channels_range_strings": [
+    {
+     "alert_duration": "180000",
+     "emergency": "true",
+     "end": 4382,
+     "rat": "gsm",
+     "start": 4382
+    }
+   ],
+   "required_monthly_test_range_strings": [
+    {
+     "alert_duration": "180000",
+     "emergency": "true",
+     "end": 4380,
+     "rat": "gsm",
+     "start": 4380
+    }
+   ],
+   "show_amber_alert_settings": false,
+   "show_extreme_alert_settings": false,
+   "show_public_safety_settings": false,
+   "show_severe_alert_settings": false
+  },
+  "730": {
+   "cmas_alert_extreme_channels_range_strings": [
+    {
+     "alert_duration": "86400000",
+     "emergency": "true",
+     "end": 4372,
+     "rat": "gsm",
+     "start": 4371
+    }
+   ],
+   "cmas_alerts_severe_range_strings": [
+    {
+     "alert_duration": "86400000",
+     "emergency": "true",
+     "end": 4378,
+     "rat": "gsm",
+     "start": 4373
+    }
+   ],
+   "cmas_amber_alerts_channels_range_strings": [
+    {
+     "alert_duration": "86400000",
+     "emergency": "true",
+     "end": 4379,
+     "rat": "gsm",
+     "start": 4379
+    }
+   ],
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "alert_duration": "86400000",
+     "emergency": "true",
+     "end": 4370,
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4385,
+     "rat": "gsm",
+     "start": 4384
+    }
+   ],
+   "exercise_alert_range_strings": [
+    {
+     "alert_duration": "86400000",
+     "emergency": "true",
+     "end": 4381,
+     "rat": "gsm",
+     "start": 4381
+    }
+   ],
+   "operator_defined_alert_range_strings": [
+    {
+     "alert_duration": "86400000",
+     "emergency": "true",
+     "end": 4382,
+     "rat": "gsm",
+     "start": 4382
+    }
+   ],
+   "override_dnd_default": true,
+   "public_safety_messages_channels_range_strings": [
+    {
+     "alert_duration": "86400000",
+     "emergency": "true",
+     "end": 919,
+     "start": 919,
+     "type": "other"
+    },
+    {
+     "emergency": "false",
+     "end": 921,
+     "start": 921,
+     "type": "other"
+    }
+   ],
+   "required_monthly_test_range_strings": [
+    {
+     "alert_duration": "86400000",
+     "emergency": "true",
+     "end": 4380,
+     "rat": "gsm",
+     "start": 4380
+    },
+    {
+     "alert_duration": "86400000",
+     "emergency": "true",
+     "end": 519,
+     "rat": "gsm",
+     "start": 519
+    }
+   ],
+   "show_amber_alert_settings": false,
+   "show_extreme_alert_settings": false,
+   "show_severe_alert_settings": false
+  },
+  "732": {
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "alert_duration": "86400000",
+     "emergency": "true",
+     "end": 4370,
+     "rat": "gsm",
+     "start": 4370
+    }
+   ],
+   "override_dnd_default": true
+  },
+  "740": {
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "alert_duration": "86400000",
+     "emergency": "true",
+     "end": 4370,
+     "rat": "gsm",
+     "start": 4370
+    }
+   ],
+   "override_dnd_default": true
+  }
+ },
+ "by_mccmnc": {
+  "310012": {
+   "show_test_settings": false
+  },
+  "310120": {
+   "etws_test_alerts_range_strings": [],
+   "show_test_settings": false
+  },
+  "310150": {
+   "show_presidential_alerts_settings": true,
+   "show_test_settings": false
+  },
+  "31016": {
+   "show_presidential_alerts_settings": true,
+   "show_test_settings": false
+  },
+  "310160": {
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "show_test_settings": false
+  },
+  "310170": {
+   "show_presidential_alerts_settings": true,
+   "show_test_settings": false
+  },
+  "310200": {
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "show_test_settings": false
+  },
+  "310210": {
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "show_test_settings": false
+  },
+  "310220": {
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "show_test_settings": false
+  },
+  "310230": {
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "show_test_settings": false
+  },
+  "310240": {
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "show_test_settings": false
+  },
+  "310250": {
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "show_test_settings": false
+  },
+  "31026": {
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "show_test_settings": false
+  },
+  "310260": {
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "show_test_settings": false
+  },
+  "310270": {
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "show_test_settings": false
+  },
+  "310280": {
+   "show_presidential_alerts_settings": true,
+   "show_test_settings": false
+  },
+  "31030": {
+   "show_presidential_alerts_settings": true,
+   "show_test_settings": false
+  },
+  "310300": {
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "show_test_settings": false
+  },
+  "310310": {
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "show_test_settings": false
+  },
+  "310380": {
+   "show_presidential_alerts_settings": true,
+   "show_test_settings": false
+  },
+  "310410": {
+   "show_presidential_alerts_settings": true,
+   "show_test_settings": false
+  },
+  "310490": {
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "show_test_settings": false
+  },
+  "310530": {
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "show_test_settings": false
+  },
+  "310560": {
+   "show_presidential_alerts_settings": true,
+   "show_test_settings": false
+  },
+  "310590": {
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "show_test_settings": false
+  },
+  "310660": {
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "show_test_settings": false
+  },
+  "310680": {
+   "show_presidential_alerts_settings": true,
+   "show_test_settings": false
+  },
+  "31070": {
+   "show_presidential_alerts_settings": true,
+   "show_test_settings": false
+  },
+  "310800": {
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "show_test_settings": false
+  },
+  "31090": {
+   "show_presidential_alerts_settings": true,
+   "show_test_settings": false
+  },
+  "310950": {
+   "show_presidential_alerts_settings": true,
+   "show_test_settings": false
+  },
+  "311180": {
+   "show_presidential_alerts_settings": true,
+   "show_test_settings": false
+  },
+  "311480": {
+   "show_test_settings": false
+  },
+  "311660": {
+   "cmas_presidential_alerts_channels_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4370,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4370
+    },
+    {
+     "emergency": "true",
+     "end": 4383,
+     "override_dnd": "true",
+     "rat": "gsm",
+     "start": 4383
+    }
+   ],
+   "show_test_settings": false
+  },
+  "312530": {
+   "etws_test_alerts_range_strings": [],
+   "show_test_settings": false
+  },
+  "312670": {
+   "show_presidential_alerts_settings": true,
+   "show_test_settings": false
+  },
+  "313100": {
+   "show_presidential_alerts_settings": true,
+   "show_test_settings": false
+  },
+  "313110": {
+   "show_presidential_alerts_settings": true,
+   "show_test_settings": false
+  },
+  "313120": {
+   "show_presidential_alerts_settings": true,
+   "show_test_settings": false
+  },
+  "313130": {
+   "show_presidential_alerts_settings": true,
+   "show_test_settings": false
+  },
+  "313140": {
+   "show_presidential_alerts_settings": true,
+   "show_test_settings": false
+  },
+  "44000": {
+   "show_test_settings": false
+  },
+  "44010": {
+   "etws_test_alerts_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4355,
+     "rat": "gsm",
+     "start": 4355
+    },
+    {
+     "emergency": "true",
+     "end": 42239,
+     "rat": "gsm",
+     "start": 41984
+    }
+   ]
+  },
+  "44011": {
+   "etws_alerts_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4352,
+     "rat": "gsm",
+     "start": 4352,
+     "type": "etws_earthquake"
+    },
+    {
+     "emergency": "true",
+     "end": 4353,
+     "rat": "gsm",
+     "start": 4353,
+     "type": "etws_tsunami"
+    },
+    {
+     "emergency": "true",
+     "end": 4354,
+     "rat": "gsm",
+     "start": 4354,
+     "type": "etws_earthquake"
+    },
+    {
+     "emergency": "true",
+     "end": 4356,
+     "rat": "gsm",
+     "start": 4356,
+     "type": "other"
+    },
+    {
+     "emergency": "true",
+     "end": 43016,
+     "rat": "gsm",
+     "scope": "carrier",
+     "start": 43016,
+     "type": "other"
+    }
+   ]
+  },
+  "44020": {
+   "show_test_settings": false
+  },
+  "44050": {
+   "etws_alerts_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4352,
+     "rat": "gsm",
+     "start": 4352,
+     "type": "etws_earthquake"
+    },
+    {
+     "emergency": "true",
+     "end": 4353,
+     "rat": "gsm",
+     "start": 4353,
+     "type": "etws_tsunami"
+    },
+    {
+     "emergency": "true",
+     "end": 43016,
+     "rat": "gsm",
+     "scope": "carrier",
+     "start": 43016,
+     "type": "other"
+    }
+   ]
+  },
+  "44051": {
+   "etws_alerts_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4352,
+     "rat": "gsm",
+     "start": 4352,
+     "type": "etws_earthquake"
+    },
+    {
+     "emergency": "true",
+     "end": 4353,
+     "rat": "gsm",
+     "start": 4353,
+     "type": "etws_tsunami"
+    },
+    {
+     "emergency": "true",
+     "end": 43016,
+     "rat": "gsm",
+     "scope": "carrier",
+     "start": 43016,
+     "type": "other"
+    }
+   ]
+  },
+  "44052": {
+   "etws_alerts_range_strings": [
+    {
+     "emergency": "true",
+     "end": 4352,
+     "rat": "gsm",
+     "start": 4352,
+     "type": "etws_earthquake"
+    },
+    {
+     "emergency": "true",
+     "end": 4353,
+     "rat": "gsm",
+     "start": 4353,
+     "type": "etws_tsunami"
+    },
+    {
+     "emergency": "true",
+     "end": 43016,
+     "rat": "gsm",
+     "scope": "carrier",
+     "start": 43016,
+     "type": "other"
+    }
+   ]
+  },
+  "44100": {
+   "show_test_settings": false
+  },
+  "44120": {
+   "show_test_settings": false
+  },
+  "50501": {
+   "show_amber_alert_settings": false,
+   "show_extreme_alert_settings": false,
+   "show_severe_alert_settings": false
+  },
+  "50511": {
+   "show_amber_alert_settings": false,
+   "show_extreme_alert_settings": false,
+   "show_severe_alert_settings": false
+  },
+  "50571": {
+   "show_amber_alert_settings": false,
+   "show_extreme_alert_settings": false,
+   "show_severe_alert_settings": false
+  },
+  "50572": {
+   "show_amber_alert_settings": false,
+   "show_extreme_alert_settings": false,
+   "show_severe_alert_settings": false
+  },
+  "65510": {
+   "area_update_info_alerts_enabled_default": false
+  },
+  "65512": {
+   "area_update_info_alerts_enabled_default": false
+  }
+ },
+ "default": {
+  "always_enable_exercise_alert": false,
+  "amber_alerts_enabled_default": true,
+  "area_update_info_alerts_enabled_default": true,
+  "cmas_alert_extreme_channels_range_strings": [
+   {
+    "emergency": "true",
+    "end": 4372,
+    "rat": "gsm",
+    "start": 4371
+   },
+   {
+    "emergency": "true",
+    "end": 4097,
+    "rat": "cdma",
+    "start": 4097
+   },
+   {
+    "emergency": "true",
+    "end": 4385,
+    "filter_language": "true",
+    "rat": "gsm",
+    "start": 4384
+   }
+  ],
+  "cmas_alerts_severe_range_strings": [
+   {
+    "emergency": "true",
+    "end": 4378,
+    "rat": "gsm",
+    "start": 4373
+   },
+   {
+    "emergency": "true",
+    "end": 4098,
+    "rat": "cdma",
+    "start": 4098
+   },
+   {
+    "emergency": "true",
+    "end": 4391,
+    "filter_language": "true",
+    "rat": "gsm",
+    "start": 4386
+   }
+  ],
+  "cmas_amber_alerts_channels_range_strings": [
+   {
+    "emergency": "true",
+    "end": 4379,
+    "rat": "gsm",
+    "start": 4379
+   },
+   {
+    "emergency": "true",
+    "end": 4099,
+    "rat": "cdma",
+    "start": 4099
+   },
+   {
+    "emergency": "true",
+    "end": 4392,
+    "filter_language": "true",
+    "rat": "gsm",
+    "start": 4392
+   }
+  ],
+  "cmas_presidential_alerts_channels_range_strings": [
+   {
+    "always_on": "true",
+    "emergency": "true",
+    "end": 4370,
+    "rat": "gsm",
+    "start": 4370
+   },
+   {
+    "always_on": "true",
+    "emergency": "true",
+    "end": 4096,
+    "rat": "cdma",
+    "start": 4096
+   },
+   {
+    "always_on": "true",
+    "emergency": "true",
+    "end": 4383,
+    "filter_language": "true",
+    "rat": "gsm",
+    "start": 4383
+   }
+  ],
+  "emergency_alerts_channels_range_strings": [],
+  "emergency_alerts_enabled_default": true,
+  "enable_alert_handling_during_call": false,
+  "etws_alerts_range_strings": [
+   {
+    "emergency": "true",
+    "end": 4354,
+    "rat": "gsm",
+    "start": 4352
+   },
+   {
+    "emergency": "true",
+    "end": 4356,
+    "rat": "gsm",
+    "start": 4356
+   }
+  ],
+  "etws_test_alerts_range_strings": [
+   {
+    "emergency": "true",
+    "end": 4355,
+    "rat": "gsm",
+    "start": 4355
+   }
+  ],
+  "exercise_alert_range_strings": [
+   {
+    "emergency": "true",
+    "end": 4381,
+    "rat": "gsm",
+    "start": 4381,
+    "type": "test"
+   },
+   {
+    "emergency": "true",
+    "end": 4394,
+    "filter_language": "true",
+    "rat": "gsm",
+    "start": 4394,
+    "type": "test"
+   }
+  ],
+  "extreme_threat_alerts_enabled_default": true,
+  "geo_fencing_trigger_messages_range_strings": [
+   {
+    "emergency": "true",
+    "end": 4400,
+    "rat": "gsm",
+    "start": 4400
+   }
+  ],
+  "master_toggle_enabled_default": true,
+  "operator_defined_alert_range_strings": [
+   {
+    "emergency": "true",
+    "end": 4382,
+    "rat": "gsm",
+    "start": 4382,
+    "type": "test"
+   },
+   {
+    "emergency": "true",
+    "end": 4395,
+    "filter_language": "true",
+    "rat": "gsm",
+    "start": 4395,
+    "type": "test"
+   }
+  ],
+  "override_dnd_default": false,
+  "public_safety_messages_channels_range_strings": [
+   {
+    "emergency": "true",
+    "end": 4396,
+    "rat": "gsm",
+    "start": 4396
+   },
+   {
+    "emergency": "true",
+    "end": 4397,
+    "filter_language": "true",
+    "rat": "gsm",
+    "start": 4397
+   }
+  ],
+  "public_safety_messages_enabled_default": true,
+  "required_monthly_test_range_strings": [
+   {
+    "emergency": "true",
+    "end": 4380,
+    "rat": "gsm",
+    "start": 4380,
+    "type": "test"
+   },
+   {
+    "emergency": "true",
+    "end": 4100,
+    "rat": "cdma",
+    "start": 4100,
+    "type": "test"
+   },
+   {
+    "emergency": "true",
+    "end": 4393,
+    "filter_language": "true",
+    "rat": "gsm",
+    "start": 4393,
+    "type": "test"
+   }
+  ],
+  "severe_threat_alerts_enabled_default": true,
+  "show_amber_alert_settings": true,
+  "show_exercise_settings": false,
+  "show_extreme_alert_settings": true,
+  "show_main_switch_settings": true,
+  "show_operator_defined_settings": false,
+  "show_override_dnd_settings": false,
+  "show_presidential_alerts_settings": false,
+  "show_public_safety_settings": true,
+  "show_separate_exercise_settings": false,
+  "show_separate_operator_defined_settings": false,
+  "show_severe_alert_settings": true,
+  "show_state_local_test_settings": true,
+  "show_test_settings": true,
+  "show_vibration_settings": true,
+  "state_local_test_alert_range_strings": [
+   {
+    "emergency": "true",
+    "end": 4398,
+    "rat": "gsm",
+    "start": 4398
+   },
+   {
+    "emergency": "true",
+    "end": 4399,
+    "filter_language": "true",
+    "rat": "gsm",
+    "start": 4399
+   }
+  ],
+  "state_local_test_alerts_enabled_default": false,
+  "test_alerts_enabled_default": false,
+  "test_exercise_alerts_enabled_default": false,
+  "test_operator_defined_alerts_enabled_default": false
+ },
+ "source": "default: stock FPWea (TCL); overlays: AOSP CellBroadcastReceiver android11-release"
+}

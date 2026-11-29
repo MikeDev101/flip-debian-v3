@@ -1,0 +1,20 @@
+[
+ {"zone":"America/New_York","local":"2026-11-01T01:30:00","utc":["2026-11-01T05:30:00Z","2026-11-01T06:30:00Z"]},
+ {"zone":"America/New_York","local":"2026-03-08T02:30:00","utc":[]},
+ {"zone":"Europe/Berlin","local":"2026-10-25T02:30:00","utc":["2026-10-25T00:30:00Z","2026-10-25T01:30:00Z"]},
+ {"zone":"Europe/Berlin","local":"2026-03-29T02:30:00","utc":[]},
+ {"zone":"Australia/Lord_Howe","local":"2026-04-05T01:45:00","utc":["2026-04-04T14:45:00Z","2026-04-04T15:15:00Z"]},
+ {"zone":"Australia/Lord_Howe","local":"2026-10-04T02:15:00","utc":[]},
+ {"zone":"Asia/Kathmandu","local":"2026-11-23T12:00:00","utc":["2026-11-23T06:15:00Z"]},
+ {"zone":"Asia/Kathmandu","local":"1986-01-01T00:14:59","utc":[]},
+ {"zone":"Asia/Kathmandu","local":"1986-01-01T00:15:00","utc":["1985-12-31T18:30:00Z"]},
+ {"zone":"Pacific/Apia","local":"2011-12-30T12:00:00","utc":[]},
+ {"zone":"Pacific/Apia","local":"2011-12-29T23:59:59","utc":["2011-12-30T09:59:59Z"]},
+ {"zone":"Pacific/Apia","local":"2011-12-31T00:00:00","utc":["2011-12-30T10:00:00Z"]},
+ {"zone":"America/Sao_Paulo","local":"2018-11-04T00:30:00","utc":[]},
+ {"zone":"America/Sao_Paulo","local":"2018-11-04T01:00:00","utc":["2018-11-04T03:00:00Z"]},
+ {"zone":"Europe/Dublin","local":"2026-10-25T01:30:00","utc":["2026-10-25T00:30:00Z","2026-10-25T01:30:00Z"]},
+ {"zone":"Europe/Dublin","local":"2026-03-29T01:30:00","utc":[]},
+ {"zone":"Africa/Casablanca","local":"2024-03-10T02:30:00","utc":["2024-03-10T01:30:00Z","2024-03-10T02:30:00Z"]},
+ {"zone":"Africa/Casablanca","local":"2024-04-14T02:30:00","utc":[]}
+]

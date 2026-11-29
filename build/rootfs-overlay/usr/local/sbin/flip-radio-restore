@@ -1,0 +1,90 @@
+#!/bin/sh
+# Restore the Android framework's per-modem-generation configuration duties.
+set -eu
+owner=${FLIP_RADIO_RESTORE_OWNER:-}
+case "$owner" in ''|0|1|*[!0-9]*) exit 2;; esac
+state=${FLIP_RADIO_RESTORE_STATE:-/run/flip-radio-restore}
+status=${FLIP_RADIO_RESTORE_STATUS:-/run/flip-modem.sock.status}
+proc=${FLIP_RADIO_RESTORE_PROC:-/proc}
+shutdown=${FLIP_RADIO_RESTORE_SHUTDOWN:-/run/flip-radio-shutdown}
+lock=${FLIP_RADIO_RESTORE_LOCK:-/run/lock/flip-radio-restore.lock}
+log=${FLIP_RADIO_RESTORE_LOG:-/var/log/flip-radio-restore.log}
+case "${1:-}" in
+'') exec timeout 90 flock -x -w 30 -o "$lock" "$0" _restore ;;
+_restore) ;;
+*) exit 2 ;;
+esac
+umask 077
+current() {
+    [ ! -e "$shutdown" ] && [ -r "$status" ] || return 1
+    read -r backend rest < "$status" || return 1
+    [ "$backend" = "$owner" ] && [ "$(cat "$proc/$owner/comm" 2>/dev/null)" = flip-rild ]
+}
+# The adapter's view of the card: 1 = READY. It requests a restore again when a
+# card becomes READY, so a removed, locked or unreadable card needs no retries here.
+ready() {
+    read -r backend sim rest < "$status" 2>/dev/null && [ "$backend" = "$owner" ] && [ "$sim" = 1 ]
+}
+# What is selected now: a digest of the SIM identity and its configuration
+# (reads only; never subscriber data in files or logs). Empty when unreadable.
+selected() { flip-carrier domain 2>/dev/null || true; }
+stamp() {
+    printf '%s %s\n' "$owner" "$1" > "$state.$owner.tmp"
+    mv -f "$state.$owner.tmp" "$state"
+}
+ok() { flip-modem at "$1" | grep -q '^OK$'; }
+restore() {
+    current || return 1
+    # RF is already on via the typed RIL startup. Use the current SIM database
+    # and IA selection, never a cached subscriber or a Verizon-only fallback.
+    FLIP_CARRIER_CONFIG_ONLY=1 flip-carrier auto || return $?
+    current || return 1
+    for command in 'AT+EDALLOW=2,1' 'AT+ECNCFG=1,0,,0' 'AT+EDALLOW=1' \
+        'AT+CSMS=1' 'AT+CMGF=0' 'AT+CNMI=1,2,2,1,1'; do
+        current || return 1
+        ok "$command" || return 1
+    done
+    # Carrier-derived IMS flags; no EFUN/CFUN cycle after defining the IA.
+    FLIP_IMS_REATTACH=0 flip-ims enable || return 1
+    current
+}
+current || exit 1
+ready || exit 0
+# A cold-boot caller, serve() and SIM events may request the same work; the outer
+# flock serializes them. Only a completed restore of the still-selected SIM and
+# configuration, by the current owner, is cached: a different card is applied, a
+# repeated event for the same card reads the SIM and writes nothing.
+want=$(selected)
+[ -n "$want" ] || exit 0
+current || exit 1
+[ "$(cat "$state" 2>/dev/null)" != "$owner ok $want" ] || exit 0
+[ ! -f "$log" ] || mv -f "$log" "$log.1"
+exec > "$log" 2>&1
+stamp pending
+for attempt in 1 2 3; do
+    current || exit 1
+    result=0
+    restore || result=$?
+    if [ "$result" = 0 ]; then
+        # The card may have changed while it was applied: cache only what is still selected.
+        now=$(selected)
+        current || exit 1
+        if [ "$now" = "$want" ]; then stamp "ok $want"; exit 0; fi
+        if [ -z "$now" ]; then stamp pending; exit 0; fi     # removed or locked meanwhile
+        want=$now
+        continue
+    fi
+    if [ "$result" = 75 ]; then
+        stamp pending
+        # A cold-boot external caller is not the adapter's child. Transfer its
+        # deferred work to the existing native call-idle event loop, then release
+        # this lock. A backend leaving for reset may already be gone.
+        current && flip-modem at 'AT+FLIPRESTORE' >/dev/null 2>&1 || true
+        exit 75
+    fi
+    if [ "$result" = 78 ]; then stamp failed; exit 78; fi
+    current || exit 1
+    sleep "$attempt"
+done
+stamp failed
+exit 1

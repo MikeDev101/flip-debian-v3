@@ -1,0 +1,16 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          flip-bootok
+# Required-Start:    $all
+# Required-Stop:
+# Default-Start:     2 3 4 5
+# Default-Stop:
+# Short-Description: Mark boot successful when not in development mode
+### END INIT INFO
+case "$1" in
+start)
+	# in dev mode the HOST must commit (proves it can actually reach us)
+	[ -e /state/devmode ] || /usr/local/sbin/flip-commit >/dev/null
+	;;
+esac
+exit 0

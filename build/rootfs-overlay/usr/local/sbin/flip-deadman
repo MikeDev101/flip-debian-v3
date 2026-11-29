@@ -1,0 +1,62 @@
+#!/bin/sh
+# Development watchdog, enabled by /state/devmode. Elapsed time is boot-relative:
+# network/NTP clock corrections must never turn a fresh heartbeat into a stale one.
+COMMIT_TIMEOUT=${COMMIT_TIMEOUT:-600}
+HEARTBEAT_TIMEOUT=${HEARTBEAT_TIMEOUT:-2700}
+RUN=${FLIP_DEADMAN_RUN:-/run}
+STATE=${FLIP_DEADMAN_STATE:-/state}
+UPTIME=${FLIP_DEADMAN_UPTIME:-/proc/uptime}
+BOUNDED_LOG=${FLIP_BOUNDED_LOG:-${0%/*}/../lib/flip/bounded-log.sh}
+[ -r "$BOUNDED_LOG" ] || BOUNDED_LOG=/usr/local/lib/flip/bounded-log.sh
+. "$BOUNDED_LOG"
+RUN_FILE=${FLIP_RUN_FILE:-${0%/*}/../lib/flip/flip-run.sh}
+[ -r "$RUN_FILE" ] || RUN_FILE=/usr/local/lib/flip/flip-run.sh
+. "$RUN_FILE"
+[ ! -r "$STATE/devmode.conf" ] || . "$STATE/devmode.conf"
+
+monotonic() {
+    read -r seconds rest < "$UPTIME" || return 1
+    seconds=${seconds%%.*}
+    case "$seconds" in ''|*[!0-9]*) return 1;; esac
+    printf '%s\n' "$seconds"
+}
+log() {
+    echo "flip-deadman: $*" > "${FLIP_DEADMAN_KMSG:-/dev/kmsg}" 2>/dev/null || true
+    { bounded_log "$STATE/logs/deadman.log" && echo "$(date '+%F %T') $*" >> "$STATE/logs/deadman.log"; } 2>/dev/null || true
+}
+die_reboot() {
+    log "REBOOT: $*"
+    sync
+    "${FLIP_DEADMAN_REBOOT:-/sbin/reboot}" &
+    sleep "${FLIP_DEADMAN_FORCE_DELAY:-90}"
+    "${FLIP_DEADMAN_FORCE_REBOOT:-/usr/local/sbin/reboot2}"
+    exit 1
+}
+# only root's markers count (flip-run.sh): another user's file or link here neither commits nor feeds it
+heartbeat_stamp() { ! run_marker "$RUN/flip-heartbeat" || stat -c '%d:%i:%Y:%Z' "$RUN/flip-heartbeat" 2>/dev/null || true; }
+mkdir -p "$STATE/logs"
+start=$(monotonic) || die_reboot 'boot-relative clock unavailable'
+log "started (commit ${COMMIT_TIMEOUT}s, heartbeat ${HEARTBEAT_TIMEOUT}s), root=$(cat "$RUN/flip-root" 2>/dev/null) attempt=$(cat "$RUN/flip-attempt" 2>/dev/null)"
+while ! run_marker "$RUN/flip-committed"; do
+    sleep "${FLIP_DEADMAN_COMMIT_POLL:-10}"
+    now=$(monotonic) || die_reboot 'boot-relative clock unavailable'
+    [ $((now - start)) -lt "$COMMIT_TIMEOUT" ] || die_reboot "boot not committed within ${COMMIT_TIMEOUT}s"
+done
+log 'boot committed'
+last_seen=$(monotonic) || die_reboot 'boot-relative clock unavailable'
+last_battery=$last_seen
+stamp=$(heartbeat_stamp)
+while true; do
+    sleep "${FLIP_DEADMAN_HEARTBEAT_POLL:-60}"
+    now=$(monotonic) || die_reboot 'boot-relative clock unavailable'
+    next=$(heartbeat_stamp)
+    # Observe a touch / replacement; never subtract its wall-clock timestamp.
+    if [ -n "$next" ] && [ "$next" != "$stamp" ]; then last_seen=$now; stamp=$next; fi
+    age=$((now - last_seen))
+    [ "$age" -lt "$HEARTBEAT_TIMEOUT" ] || die_reboot "no host heartbeat for ${age}s"
+    if [ $((now - last_battery)) -ge 600 ]; then
+        { bounded_log "$STATE/logs/battery.log" &&
+          echo "$(date '+%F %T') $(cat /sys/class/power_supply/battery/capacity 2>/dev/null)% $(cat /sys/class/power_supply/battery/status 2>/dev/null)" >> "$STATE/logs/battery.log"; } 2>/dev/null || true
+        last_battery=$now
+    fi
+done

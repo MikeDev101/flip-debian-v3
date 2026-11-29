@@ -1,0 +1,1447 @@
+{
+"abortFemtoCellList": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"accept": [
+"ImsService:ImsCallSessionProxy",
+"ImsService:ImsRILAdapter"
+],
+"acceptCall": [
+"telephony-common:GsmCdmaCallTracker"
+],
+"acceptVideoCall": [
+"ImsService:ImsCallSessionProxy",
+"ImsService:ImsRILAdapter"
+],
+"acknowledgeIncomingGsmSmsWithPdu": [
+"telephony-common:UsimDataDownloadHandler"
+],
+"acknowledgeLastIncomingCdmaSms": [
+"telephony-common:CdmaInboundSmsHandler"
+],
+"acknowledgeLastIncomingCdmaSmsEx": [
+"ImsService:ImsService"
+],
+"acknowledgeLastIncomingGsmSms": [
+"ImsService:ImsService",
+"telephony-common:GsmInboundSmsHandler",
+"telephony-common:GsmSMSDispatcher",
+"telephony-common:UsimDataDownloadHandler"
+],
+"approveEccRedial": [
+"ImsService:ImsCallSessionProxy"
+],
+"areUiccApplicationsEnabled": [
+"telephony-common:GsmCdmaPhone"
+],
+"cacheEmergencyNumberListIndication": [
+"telephony-common:RadioIndication"
+],
+"cacheIccid": [
+"mediatek-telephony-common:MtkRadioExIndication"
+],
+"canToggleUiccApplicationsEnablement": [
+"telephony-common:GsmCdmaPhone"
+],
+"cancelAvailableNetworks": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"cancelPendingUssd": [
+"telephony-common:GsmMmiCode"
+],
+"cancelPendingUssi": [
+"ImsService:ImsCallSessionProxy"
+],
+"changeBarringPassword": [
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"mediatek-telephony-common:MtkGsmMmiCode",
+"telephony-common:GsmCdmaPhone",
+"telephony-common:GsmMmiCode"
+],
+"changeIccPin2ForApp": [
+"telephony-common:RIL",
+"telephony-common:UiccCardApplication"
+],
+"changeIccPinForApp": [
+"telephony-common:RIL",
+"telephony-common:UiccCardApplication"
+],
+"clearRequestList": [
+"ImsService:ImsRILAdapter",
+"ImsService:ImsService"
+],
+"conference": [
+"ImsService:ImsRILAdapter",
+"telephony-common:GsmCdmaCallTracker"
+],
+"conferenceDial": [
+"ImsService:ImsRILAdapter"
+],
+"constructCdmaSendSmsRilRequest": [
+"ImsService:ImsRILAdapter"
+],
+"convertDedicatedDataCallResult": [
+"mediatek-telephony-common:MtkRadioExIndication"
+],
+"convertNullToEmptyString": [
+"ImsService:ImsRILAdapter"
+],
+"deactivateDataCall": [
+"mediatek-telephony-common:IwlanDataService$IwlanDataServiceProvider",
+"mediatek-telephony-common:MtkDataConnection",
+"telephony-common:CellularDataService$CellularDataServiceProvider"
+],
+"deleteSmsOnRuim": [
+"telephony-common:IccSmsInterfaceManager"
+],
+"deleteSmsOnSim": [
+"mediatek-telephony-common:MtkIccSmsInterfaceManager$2$1",
+"telephony-common:IccSmsInterfaceManager"
+],
+"deleteUPBEntry": [
+"mediatek-telephony-common:MtkUsimPhoneBookManager"
+],
+"deregisterIms": [
+"ImsService:ImsService"
+],
+"deregisterImsWithCause": [
+"ImsService:ImsRILAdapter",
+"ImsService:ImsService"
+],
+"dial": [
+"ImsService:ImsRILAdapter",
+"mediatek-telephony-common:MtkGsmCdmaCallTracker",
+"mediatek-telephony-common:MtkGsmCdmaCallTracker$WaitForHoldToRedial",
+"telephony-common:GsmCdmaCallTracker",
+"telephony-common:RIL"
+],
+"doGeneralSimAuthentication": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"editUPBEntry": [
+"mediatek-telephony-common:MtkRIL",
+"mediatek-telephony-common:MtkUsimPhoneBookManager"
+],
+"enableModem": [
+"telephony-common:PhoneConfigurationManager"
+],
+"enableUiccApplications": [
+"telephony-common:GsmCdmaPhone"
+],
+"exitEmergencyCallbackMode": [
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"telephony-common:GsmCdmaPhone"
+],
+"explicitCallTransfer": [
+"ImsService:ImsCallSessionProxy",
+"telephony-common:GsmCdmaCallTracker"
+],
+"fixupSignalStrength10": [
+"telephony-common:RadioIndication"
+],
+"forceHangup": [
+"ImsService:ImsCallSessionProxy",
+"ImsService:ImsRILAdapter"
+],
+"getATR": [
+"mediatek-telephony-common:MtkUiccProfile"
+],
+"getAllowedCarriers": [
+"telephony-common:Phone"
+],
+"getApcInfo": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"getAvailableNetworks": [
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"telephony-common:GsmCdmaPhone"
+],
+"getBarringInfo": [
+"telephony-common:DeviceStateMonitor"
+],
+"getBasebandVersion": [
+"telephony-common:GsmCdmaPhone"
+],
+"getCDMASubscription": [
+"telephony-common:RuimRecords",
+"telephony-common:ServiceStateTracker"
+],
+"getCLIR": [
+"ImsService:ImsUtImpl",
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"mediatek-telephony-common:MtkGsmMmiCode",
+"mediatek-telephony-common:MtkSSRequestDecisionMaker",
+"telephony-common:GsmCdmaPhone",
+"telephony-common:GsmMmiCode"
+],
+"getCOLP": [
+"ImsService:ImsUtImpl",
+"mediatek-telephony-common:MtkGsmMmiCode",
+"mediatek-telephony-common:MtkSSRequestDecisionMaker"
+],
+"getCOLR": [
+"ImsService:ImsUtImpl",
+"mediatek-telephony-common:MtkGsmMmiCode",
+"mediatek-telephony-common:MtkSSRequestDecisionMaker"
+],
+"getCallSubAddress": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"getCdmaSubscriptionSource": [
+"telephony-common:CdmaSubscriptionSourceManager"
+],
+"getCellInfoList": [
+"telephony-common:ServiceStateTracker"
+],
+"getClientRequestStats": [
+"telephony-common:Phone"
+],
+"getCompatVersion": [
+"telephony-common:RIL"
+],
+"getCurrentCalls": [
+"telephony-common:CallTracker",
+"telephony-common:GsmCdmaCallTracker"
+],
+"getCurrentPOLList": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"getDataCallList": [
+"mediatek-telephony-common:IwlanDataService$IwlanDataServiceProvider",
+"telephony-common:CellularDataService$CellularDataServiceProvider",
+"telephony-common:RIL"
+],
+"getDataRegistrationState": [
+"mediatek-telephony-common:MtkServiceStateTracker$MtkHandler",
+"telephony-common:CellularNetworkService$CellularNetworkServiceProvider",
+"telephony-common:RadioResponse"
+],
+"getDeviceIdentity": [
+"telephony-common:GsmCdmaPhone",
+"telephony-common:VendorGsmCdmaPhone"
+],
+"getDisable2G": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"getFemtoCellList": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"getGsmBroadcastActivation": [
+"mediatek-telephony-common:MtkIccSmsInterfaceManager"
+],
+"getGsmBroadcastConfig": [
+"mediatek-telephony-common:MtkIccSmsInterfaceManager"
+],
+"getGsmBroadcastLangs": [
+"mediatek-telephony-common:MtkIccSmsInterfaceManager"
+],
+"getHalVersion": [
+"mediatek-telephony-common:MtkServiceStateTracker",
+"telephony-common:Phone"
+],
+"getHardwareConfig": [
+"telephony-common:TelephonyDevController"
+],
+"getIMSIForApp": [
+"mediatek-telephony-common:MtkSIMRecords",
+"telephony-common:RIL",
+"telephony-common:RuimRecords",
+"telephony-common:SIMRecords"
+],
+"getIccCardStatus": [
+"mediatek-telephony-common:MtkUiccController",
+"telephony-common:UiccController"
+],
+"getImsCfgFeatureValue": [
+"ImsService:ImsConfigController"
+],
+"getImsCfgProvisionValue": [
+"ImsService:ImsConfigController"
+],
+"getImsCfgResourceCapValue": [
+"ImsService:ImsConfigController"
+],
+"getImsRegistrationState": [
+"telephony-common:ServiceStateTracker",
+"telephony-common:SmsDispatchersController"
+],
+"getLastCallFailCause": [
+"ImsService:ImsCallSessionProxy",
+"ImsService:ImsCallSessionProxy$MyHandler",
+"ImsService:ImsRILAdapter",
+"mediatek-telephony-common:MtkGsmCdmaCallTracker",
+"telephony-common:GsmCdmaCallTracker"
+],
+"getLteOnCdmaMode": [
+"telephony-common:Phone"
+],
+"getModemActivityInfo": [
+"telephony-common:Phone"
+],
+"getModemStatus": [
+"telephony-common:PhoneConfigurationManager"
+],
+"getMtkRadioExIndication": [
+"mediatek-telephony-common:MtkGsmCdmaCallTracker"
+],
+"getMtkRadioExProxy": [
+"mediatek-telephony-common:MtkRIL"
+],
+"getMtkRadioResponse": [
+"mediatek-telephony-common:MtkRadioExResponse"
+],
+"getNetworkSelectionMode": [
+"mediatek-telephony-common:MtkServiceStateTracker",
+"telephony-common:Phone",
+"telephony-common:ServiceStateTracker"
+],
+"getOemHookProxy": [
+"telephony-common:RIL"
+],
+"getOperator": [
+"mediatek-telephony-common:MtkServiceStateTracker",
+"mediatek-telephony-common:MtkServiceStateTracker$MtkHandler",
+"telephony-common:ServiceStateTracker"
+],
+"getPOLCapability": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"getPreferredNetworkType": [
+"telephony-common:Phone",
+"telephony-common:ServiceStateTracker"
+],
+"getPreferredVoicePrivacy": [
+"telephony-common:GsmCdmaPhone"
+],
+"getProvisionValue": [
+"ImsService:ImsConfigStorage",
+"ImsService:ImsRILAdapter"
+],
+"getRadioCapability": [
+"telephony-common:GsmCdmaPhone"
+],
+"getRadioProxy": [
+"mediatek-telephony-common:MtkRIL",
+"telephony-common:RIL"
+],
+"getRadioState": [
+"mediatek-telephony-common:ModemSwitchHandler",
+"mediatek-telephony-common:MtkCatService",
+"mediatek-telephony-common:MtkRadioIndication",
+"mediatek-telephony-common:MtkSIMRecords",
+"mediatek-telephony-common:MtkServiceStateTracker",
+"mediatek-telephony-common:MtkUiccController",
+"mediatek-telephony-common:RadioManager",
+"mediatek-telephony-common:WorldMode",
+"mediatek-telephony-common:WorldPhoneOm",
+"mediatek-telephony-common:WorldPhoneOp01",
+"telephony-common:GsmCdmaCallTracker",
+"telephony-common:GsmCdmaPhone",
+"telephony-common:Phone",
+"telephony-common:ServiceStateTracker",
+"telephony-common:UiccSlot",
+"telephony-common:VendorServiceStateTracker",
+"telephony-common:VendorSubscriptionController"
+],
+"getRilOp": [
+"mediatek-telephony-common:MtkRIL"
+],
+"getRilRequestList": [
+"mediatek-telephony-common:MtkRIL"
+],
+"getRoamingEnable": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"getRxTestResult": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"getSignalStrength": [
+"mediatek-telephony-common:MtkServiceStateTracker",
+"mediatek-telephony-common:MtkServiceStateTracker$MtkHandler",
+"telephony-common:ServiceStateTracker"
+],
+"getSmsParameters": [
+"mediatek-telephony-common:MtkIccSmsInterfaceManager"
+],
+"getSmsRuimMemoryStatus": [
+"mediatek-telephony-common:MtkIccSmsInterfaceManager"
+],
+"getSmsSimMemoryStatus": [
+"mediatek-telephony-common:MtkIccSmsInterfaceManager"
+],
+"getSmscAddress": [
+"telephony-common:IccSmsInterfaceManager",
+"telephony-common:Phone"
+],
+"getSuggestedPlmnList": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"getVoiceRadioTechnology": [
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"telephony-common:GsmCdmaPhone"
+],
+"getVoiceRegistrationState": [
+"mediatek-telephony-common:MtkServiceStateTracker$MtkHandler",
+"telephony-common:CellularNetworkService$CellularNetworkServiceProvider",
+"telephony-common:RadioResponse"
+],
+"getXcapStatus": [
+"ImsService:MtkSuppServExt"
+],
+"handleCallSetupRequestFromSim": [
+"telephony-common:CatService"
+],
+"handleDtmfQueueNext": [
+"ImsService:RadioResponseImpl",
+"mediatek-telephony-common:MtkRadioResponse"
+],
+"handleMtkRadioProxyExceptionForRR": [
+"mediatek-telephony-common:MtkRIL"
+],
+"handleRadioProxyExceptionForRR": [
+"mediatek-telephony-common:MtkRIL",
+"telephony-common:RIL"
+],
+"handleStkCallSetupRequestFromSimWithResCode": [
+"mediatek-telephony-common:MtkCatService"
+],
+"hangup": [
+"ImsService:ImsRILAdapter"
+],
+"hangupAll": [
+"mediatek-telephony-common:MtkGsmCdmaCallTracker"
+],
+"hangupAllCall": [
+"ImsService:ImsCallSessionProxy",
+"ImsService:ImsService"
+],
+"hangupConnection": [
+"mediatek-telephony-common:MtkGsmCdmaCallTracker",
+"telephony-common:GsmCdmaCallTracker"
+],
+"hangupConnectionWithCause": [
+"mediatek-telephony-common:MtkGsmCdmaCallTracker"
+],
+"hangupForegroundResumeBackground": [
+"mediatek-telephony-common:MtkGsmCdmaCallTracker",
+"telephony-common:GsmCdmaCallTracker"
+],
+"hangupWaitingOrBackground": [
+"mediatek-telephony-common:MtkGsmCdmaCallTracker",
+"telephony-common:GsmCdmaCallTracker"
+],
+"hidePLMN": [
+"mediatek-telephony-common:MtkRadioExResponse",
+"mediatek-telephony-common:MtkRadioIndication"
+],
+"hold": [
+"ImsService:ImsCallSessionProxy",
+"ImsService:ImsCallSessionProxy$MyHandler"
+],
+"iccCloseLogicalChannel": [
+"telephony-common:CloseLogicalChannelInvocation",
+"telephony-common:UiccProfile"
+],
+"iccIO": [
+"mediatek-telephony-common:MtkUiccProfile",
+"telephony-common:UiccProfile"
+],
+"iccIOForApp": [
+"mediatek-telephony-common:MtkIccFileHandler",
+"telephony-common:IccFileHandler",
+"telephony-common:RIL",
+"telephony-common:RuimFileHandler"
+],
+"iccOpenLogicalChannel": [
+"telephony-common:OpenLogicalChannelInvocation",
+"telephony-common:UiccProfile"
+],
+"iccTransmitApduBasicChannel": [
+"telephony-common:UiccProfile"
+],
+"iccTransmitApduLogicalChannel": [
+"telephony-common:TransmitApduLogicalChannelInvocation",
+"telephony-common:UiccProfile"
+],
+"inviteParticipants": [
+"ImsService:ImsCallSessionProxy",
+"ImsService:ImsCallSessionProxy$MyHandler"
+],
+"inviteParticipantsByCallId": [
+"ImsService:ImsCallSessionProxy",
+"ImsService:ImsCallSessionProxy$MyHandler"
+],
+"invokeOemRilRequestRaw": [
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"mediatek-telephony-common:NrMap",
+"telephony-common:Phone"
+],
+"invokeOemRilRequestStrings": [
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"mediatek-telephony-common:MtkRadioExIndication",
+"telephony-common:Phone"
+],
+"isGetHidlServiceSync": [
+"telephony-common:RIL"
+],
+"isNRAttached": [
+"mediatek-telephony-common:MtkRIL"
+],
+"iwlanSetRegisterCellularQualityReport": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"lookupOperator5GName": [
+"mediatek-telephony-common:MtkRIL"
+],
+"lookupOperatorName": [
+"mediatek-telephony-common:MtkRIL",
+"mediatek-telephony-common:MtkRadioExResponse",
+"mediatek-telephony-common:MtkRadioIndication",
+"mediatek-telephony-common:MtkServiceStateTracker"
+],
+"lookupOperatorName5GEons": [
+"mediatek-telephony-common:MtkRIL"
+],
+"lookupOperatorNameEons": [
+"mediatek-telephony-common:MtkRIL"
+],
+"lookupOperatorNameForPlmnList": [
+"mediatek-telephony-common:MtkRadioExResponse",
+"mediatek-telephony-common:MtkRadioIndication",
+"mediatek-telephony-common:MtkRadioResponse"
+],
+"lookupOperatorNameMVNO": [
+"mediatek-telephony-common:MtkRIL"
+],
+"lookupOperatorNameNitz": [
+"mediatek-telephony-common:MtkRIL"
+],
+"lookupOperatorSPN": [
+"mediatek-telephony-common:MtkRIL"
+],
+"makeStaticRadioCapability": [
+"telephony-common:RadioResponse"
+],
+"merge": [
+"ImsService:ImsCallSessionProxy"
+],
+"mtkRiljLog": [
+"mediatek-telephony-common:MtkRIL",
+"mediatek-telephony-common:MtkRIL$DtmfQueueHandler",
+"mediatek-telephony-common:MtkRadioIndication"
+],
+"mtkRiljLoge": [
+"mediatek-telephony-common:MtkRIL"
+],
+"notifyImsServiceReady": [
+"ImsService:ImsRILAdapter$RilHandler",
+"ImsService:ImsService$MyHandler"
+],
+"notifyPlmnMvnoData": [
+"mediatek-telephony-common:MtkRadioExIndication"
+],
+"notifyRadioStateChanged": [
+"ImsService:RadioIndicationImpl"
+],
+"notifyRegistrantsCdmaInfoRec": [
+"telephony-common:RadioIndication"
+],
+"notifyRegistrantsRilConnectionChanged": [
+"mediatek-telephony-common:MtkRadioIndication",
+"telephony-common:RadioIndication"
+],
+"nvReadItem": [
+"telephony-common:Phone"
+],
+"nvResetConfig": [
+"telephony-common:Phone"
+],
+"nvWriteCdmaPrl": [
+"telephony-common:Phone"
+],
+"nvWriteItem": [
+"telephony-common:Phone"
+],
+"obtainRequest": [
+"mediatek-telephony-common:MtkRIL",
+"telephony-common:RIL"
+],
+"onSlotActiveStatusChange": [
+"telephony-common:PhoneConfigurationManager"
+],
+"processIndication": [
+"ImsService:ImsRadioIndication",
+"ImsService:RadioIndicationImpl",
+"mediatek-telephony-common:MtkRadioExIndication",
+"mediatek-telephony-common:MtkRadioIndication",
+"telephony-common:OemHookIndication",
+"telephony-common:RadioIndication"
+],
+"processRequestAck": [
+"mediatek-telephony-common:MtkRadioExResponse",
+"telephony-common:RadioResponse"
+],
+"processResponse": [
+"ImsService:ImsRadioResponse",
+"ImsService:RadioResponseImpl",
+"mediatek-telephony-common:MtkMessageBoost",
+"mediatek-telephony-common:MtkRadioExResponse",
+"telephony-common:OemHookResponse",
+"telephony-common:RadioResponse"
+],
+"processResponseDone": [
+"ImsService:ImsRadioResponse",
+"ImsService:RadioResponseImpl",
+"mediatek-telephony-common:MtkMessageBoost",
+"mediatek-telephony-common:MtkRIL",
+"mediatek-telephony-common:MtkRadioExResponse",
+"telephony-common:OemHookResponse",
+"telephony-common:RadioResponse"
+],
+"processResponseFallback": [
+"telephony-common:RadioResponse"
+],
+"pullCall": [
+"ImsService:ImsCallSessionProxy"
+],
+"pullLceData": [
+"telephony-common:DcNetworkAgent"
+],
+"queryAvailableBandMode": [
+"telephony-common:Phone"
+],
+"queryCLIP": [
+"ImsService:ImsUtImpl",
+"mediatek-telephony-common:MtkGsmMmiCode",
+"mediatek-telephony-common:MtkSSRequestDecisionMaker",
+"telephony-common:GsmMmiCode"
+],
+"queryCallForwardInTimeSlotStatus": [
+"ImsService:MtkImsUtImpl",
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"mediatek-telephony-common:MtkSuppServQueueHelper$SuppServQueueHelperHandler"
+],
+"queryCallForwardStatus": [
+"ImsService:ImsUtImpl",
+"ImsService:MtkImsUtImpl",
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"mediatek-telephony-common:MtkGsmMmiCode",
+"mediatek-telephony-common:MtkSSRequestDecisionMaker",
+"mediatek-telephony-common:MtkSuppServQueueHelper$SuppServQueueHelperHandler",
+"telephony-common:GsmCdmaPhone",
+"telephony-common:GsmMmiCode"
+],
+"queryCallWaiting": [
+"ImsService:ImsUtImpl",
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"mediatek-telephony-common:MtkGsmMmiCode",
+"mediatek-telephony-common:MtkImsPhoneMmiCode",
+"mediatek-telephony-common:MtkSSRequestDecisionMaker",
+"telephony-common:GsmCdmaPhone",
+"telephony-common:GsmMmiCode"
+],
+"queryCdmaRoamingPreference": [
+"telephony-common:Phone"
+],
+"queryFacilityLock": [
+"ImsService:ImsUtImpl",
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"mediatek-telephony-common:MtkGsmMmiCode",
+"telephony-common:GsmCdmaPhone",
+"telephony-common:GsmMmiCode"
+],
+"queryFacilityLockForApp": [
+"ImsService:ImsRILAdapter",
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"mediatek-telephony-common:MtkGsmMmiCode",
+"mediatek-telephony-common:MtkSSRequestDecisionMaker",
+"mediatek-telephony-common:MtkUiccCardApplication",
+"telephony-common:RIL",
+"telephony-common:UiccCardApplication"
+],
+"queryFemtoCellSystemSelectionMode": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"queryNetworkLock": [
+"mediatek-telephony-common:MtkUiccCardApplication"
+],
+"queryPhbStorageInfo": [
+"mediatek-telephony-common:MtkAdnRecordLoader",
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"mediatek-telephony-common:MtkUsimPhoneBookManager"
+],
+"queryTTYMode": [
+"telephony-common:Phone"
+],
+"queryUPBAvailable": [
+"mediatek-telephony-common:MtkUsimPhoneBookManager"
+],
+"queryUPBCapability": [
+"mediatek-telephony-common:MtkUsimPhoneBookManager"
+],
+"readPhbEntry": [
+"mediatek-telephony-common:MtkAdnRecordLoader"
+],
+"readUPBAasList": [
+"mediatek-telephony-common:MtkUsimPhoneBookManager"
+],
+"readUPBAnrEntry": [
+"mediatek-telephony-common:MtkUsimPhoneBookManager"
+],
+"readUPBEmailEntry": [
+"mediatek-telephony-common:MtkUsimPhoneBookManager"
+],
+"readUPBGasList": [
+"mediatek-telephony-common:MtkUsimPhoneBookManager"
+],
+"readUPBGrpEntry": [
+"mediatek-telephony-common:MtkUsimPhoneBookManager"
+],
+"readUPBSneEntry": [
+"mediatek-telephony-common:MtkUsimPhoneBookManager"
+],
+"registerFoT53ClirlInfo": [
+"telephony-common:Phone"
+],
+"registerUiccApplicationEnablementChanged": [
+"telephony-common:GsmCdmaPhone"
+],
+"reject": [
+"ImsService:ImsCallSessionProxy"
+],
+"rejectCall": [
+"telephony-common:GsmCdmaCallTracker"
+],
+"reloadModemType": [
+"mediatek-telephony-common:ModemSwitchHandler",
+"mediatek-telephony-common:WorldMode",
+"mediatek-telephony-common:WorldPhoneOm",
+"mediatek-telephony-common:WorldPhoneOp01"
+],
+"removeCellBroadcastMsg": [
+"mediatek-telephony-common:MtkIccSmsInterfaceManager"
+],
+"removeParticipants": [
+"ImsService:ImsCallSessionProxy",
+"ImsService:ImsCallSessionProxy$MyHandler"
+],
+"reportSmsMemoryStatus": [
+"mediatek-telephony-common:MtkGsmSMSDispatcher",
+"mediatek-telephony-common:MtkSmsStorageMonitor",
+"telephony-common:SmsStorageMonitor",
+"telephony-common:SmsStorageMonitor$1"
+],
+"reportStkServiceIsRunning": [
+"mediatek-telephony-common:MtkCatService",
+"telephony-common:CatService"
+],
+"requestExitEmergencyCallbackMode": [
+"ImsService:ImsEcbmProxy"
+],
+"requestIccSimAuthentication": [
+"telephony-common:IccRecords"
+],
+"requestShutdown": [
+"mediatek-telephony-common:MtkServiceStateTracker",
+"telephony-common:ServiceStateTracker"
+],
+"resetMdDataRetryCount": [
+"mediatek-telephony-common:MtkRetryManager"
+],
+"resetMtkProxyAndRequestList": [
+"mediatek-telephony-common:MtkRIL",
+"mediatek-telephony-common:MtkRIL$MtkRilHandler"
+],
+"resetProxyAndRequestList": [
+"telephony-common:RIL",
+"telephony-common:RIL$RilHandler"
+],
+"responseBearerStateConfirm": [
+"ImsService:ImsDataTracker",
+"ImsService:ImsRILAdapter"
+],
+"restartRILD": [
+"mediatek-telephony-common:CarrierExpressFwkHandler",
+"mediatek-telephony-common:ModemSwitchHandler",
+"mediatek-telephony-common:MtkSIMRecords",
+"mediatek-telephony-common:MtkUiccController",
+"mediatek-telephony-common:WorldMode"
+],
+"resume": [
+"ImsService:ImsCallSessionProxy",
+"ImsService:ImsCallSessionProxy$MyHandler"
+],
+"riljLog": [
+"ImsService:ImsRILAdapter",
+"ImsService:ImsRILAdapter$DtmfQueueHandler",
+"ImsService:ImsRILAdapter$MtkRadioProxyDeathRecipient",
+"ImsService:ImsRILAdapter$RadioProxyDeathRecipient",
+"ImsService:ImsRILAdapter$RilHandler",
+"ImsService:ImsRadioIndication",
+"mediatek-telephony-common:MtkRIL",
+"mediatek-telephony-common:MtkRIL$MtkRadioExProxyDeathRecipient",
+"mediatek-telephony-common:MtkRIL$MtkRilHandler",
+"mediatek-telephony-common:MtkRadioExIndication",
+"mediatek-telephony-common:MtkRadioExResponse",
+"mediatek-telephony-common:MtkRadioIndication",
+"mediatek-telephony-common:MtkRadioResponse",
+"telephony-common:RIL",
+"telephony-common:RIL$RadioProxyDeathRecipient",
+"telephony-common:RIL$RilHandler",
+"telephony-common:RadioIndication",
+"telephony-common:RadioResponse"
+],
+"riljLoge": [
+"ImsService:ImsRILAdapter",
+"ImsService:ImsRadioIndication",
+"ImsService:ImsRadioResponse",
+"ImsService:RadioIndicationImpl",
+"ImsService:RadioResponseImpl",
+"mediatek-telephony-common:MtkRIL",
+"mediatek-telephony-common:MtkRIL$MtkRilHandler",
+"telephony-common:RIL",
+"telephony-common:RadioIndication"
+],
+"riljLogi": [
+"ImsService:ImsRILAdapter"
+],
+"riljLogv": [
+"ImsService:ImsRILAdapter",
+"ImsService:ImsRadioIndication",
+"ImsService:ImsRadioResponse",
+"ImsService:RadioResponseImpl",
+"telephony-common:RIL",
+"telephony-common:RadioResponse"
+],
+"runGbaAuthentication": [
+"ImsService:ImsService"
+],
+"selectFemtoCell": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"sendBurstDtmf": [
+"telephony-common:GsmCdmaPhone"
+],
+"sendCDMAFeatureCode": [
+"mediatek-telephony-common:MtkGsmCdmaCallTracker",
+"mediatek-telephony-common:MtkGsmCdmaCallTracker$1",
+"telephony-common:GsmCdmaCallTracker",
+"telephony-common:GsmCdmaCallTracker$2"
+],
+"sendCNAP": [
+"mediatek-telephony-common:MtkGsmMmiCode"
+],
+"sendCdmaSMSExpectMore": [
+"telephony-common:CdmaSMSDispatcher"
+],
+"sendCdmaSms": [
+"telephony-common:CdmaInboundSmsHandler",
+"telephony-common:CdmaSMSDispatcher",
+"telephony-common:RIL"
+],
+"sendDeviceState": [
+"telephony-common:DeviceStateMonitor"
+],
+"sendDtmf": [
+"ImsService:ImsCallSessionProxy",
+"telephony-common:GsmCdmaConnection",
+"telephony-common:GsmCdmaPhone"
+],
+"sendDtmfQueueRR": [
+"mediatek-telephony-common:MtkRIL"
+],
+"sendEmbmsAtCommand": [
+"mediatek-telephony-common:MtkEmbmsAdaptor$MtkEmbmsAdaptEventHandler"
+],
+"sendEnvelope": [
+"telephony-common:CatService"
+],
+"sendEnvelopeWithStatus": [
+"telephony-common:UiccProfile",
+"telephony-common:UsimDataDownloadHandler"
+],
+"sendImsCdmaSms": [
+"telephony-common:CdmaSMSDispatcher"
+],
+"sendImsGsmSms": [
+"telephony-common:GsmSMSDispatcher"
+],
+"sendRsuRequest": [
+"mediatek-telephony-common:Op08RsuSml15"
+],
+"sendRttModifyRequest": [
+"ImsService:ImsCallSessionProxy"
+],
+"sendRttText": [
+"ImsService:ImsCallSessionProxy"
+],
+"sendSMS": [
+"telephony-common:GsmSMSDispatcher"
+],
+"sendSMSExpectMore": [
+"telephony-common:GsmSMSDispatcher"
+],
+"sendSms": [
+"ImsService:ImsService"
+],
+"sendTerminalResponse": [
+"mediatek-telephony-common:BipService",
+"telephony-common:CatService"
+],
+"sendUSSD": [
+"telephony-common:GsmMmiCode"
+],
+"sendUSSI": [
+"ImsService:ImsCallSessionProxy"
+],
+"sendVsimNotification": [
+"mediatek-telephony-common:ExternalSimManager$VsimEvenHandler"
+],
+"sendVsimOperation": [
+"mediatek-telephony-common:ExternalSimManager$VsimEvenHandler"
+],
+"sendWfcProfileInfo": [
+"ImsService:ImsConfigController",
+"ImsService:ImsConfigStorage",
+"ImsService:ImsRILAdapter"
+],
+"separateConnection": [
+"telephony-common:GsmCdmaCallTracker"
+],
+"setAllowedCarriers": [
+"telephony-common:Phone"
+],
+"setApcMode": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"setAtInfoNotification": [
+"mediatek-telephony-common:MtkEmbmsAdaptor"
+],
+"setBandMode": [
+"telephony-common:Phone"
+],
+"setCDMACardInitalEsnMeid": [
+"mediatek-telephony-common:DeviceRegisterHandler"
+],
+"setCLIP": [
+"ImsService:ImsUtImpl",
+"mediatek-telephony-common:MtkGsmMmiCode",
+"mediatek-telephony-common:MtkSSRequestDecisionMaker"
+],
+"setCLIR": [
+"ImsService:ImsUtImpl",
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"mediatek-telephony-common:MtkGsmMmiCode",
+"mediatek-telephony-common:MtkImsPhoneMmiCode",
+"mediatek-telephony-common:MtkSSRequestDecisionMaker",
+"telephony-common:GsmCdmaPhone",
+"telephony-common:GsmMmiCode"
+],
+"setCOLP": [
+"ImsService:ImsUtImpl",
+"mediatek-telephony-common:MtkSSRequestDecisionMaker"
+],
+"setCOLR": [
+"ImsService:ImsUtImpl",
+"mediatek-telephony-common:MtkSSRequestDecisionMaker"
+],
+"setCallAdditionalInfo": [
+"ImsService:ImsService"
+],
+"setCallForward": [
+"ImsService:ImsUtImpl",
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"mediatek-telephony-common:MtkGsmMmiCode",
+"mediatek-telephony-common:MtkSSRequestDecisionMaker",
+"telephony-common:GsmCdmaPhone",
+"telephony-common:GsmMmiCode"
+],
+"setCallForwardInTimeSlot": [
+"ImsService:ImsUtImpl",
+"ImsService:MtkImsUtImpl",
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"setCallIndication": [
+"ImsService:ImsRILAdapter",
+"ImsService:ImsService",
+"ImsService:ImsService$MyHandler",
+"mediatek-telephony-common:MtkGsmCdmaCallTrackerHelper"
+],
+"setCallSubAddress": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"setCallWaiting": [
+"ImsService:ImsUtImpl",
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"mediatek-telephony-common:MtkGsmMmiCode",
+"mediatek-telephony-common:MtkImsPhoneMmiCode",
+"mediatek-telephony-common:MtkSSRequestDecisionMaker",
+"telephony-common:GsmCdmaPhone",
+"telephony-common:GsmMmiCode"
+],
+"setCdmaBroadcastActivation": [
+"telephony-common:IccSmsInterfaceManager"
+],
+"setCdmaBroadcastConfig": [
+"telephony-common:IccSmsInterfaceManager"
+],
+"setCdmaRoamingPreference": [
+"telephony-common:Phone"
+],
+"setCdmaSubscriptionSource": [
+"mediatek-telephony-common:MtkRadioIndication",
+"telephony-common:Phone",
+"telephony-common:RadioIndication"
+],
+"setCellInfoListRate": [
+"telephony-common:Phone"
+],
+"setCompatVersion": [
+"telephony-common:RadioResponse"
+],
+"setDataAllowed": [
+"telephony-common:PhoneSwitcher",
+"telephony-common:VendorPhoneSwitcher"
+],
+"setDataProfile": [
+"mediatek-telephony-common:IwlanDataService$IwlanDataServiceProvider",
+"mediatek-telephony-common:MtkDcTracker",
+"telephony-common:CellularDataService$CellularDataServiceProvider"
+],
+"setDisable2G": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"setEmergencyCallbackMode": [
+"telephony-common:GsmCdmaPhone"
+],
+"setEtws": [
+"mediatek-telephony-common:MtkIccSmsInterfaceManager"
+],
+"setFacilityLock": [
+"ImsService:ImsUtImpl",
+"ImsService:MtkImsUtImpl",
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"mediatek-telephony-common:MtkGsmMmiCode",
+"mediatek-telephony-common:MtkSSRequestDecisionMaker",
+"telephony-common:GsmCdmaPhone",
+"telephony-common:GsmMmiCode"
+],
+"setFacilityLockForApp": [
+"ImsService:ImsRILAdapter",
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"mediatek-telephony-common:MtkGsmMmiCode",
+"mediatek-telephony-common:MtkUiccCardApplication",
+"telephony-common:RIL",
+"telephony-common:UiccCardApplication"
+],
+"setFemtoCellSystemSelectionMode": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"setGsmBroadcastActivation": [
+"telephony-common:IccSmsInterfaceManager"
+],
+"setGsmBroadcastConfig": [
+"telephony-common:IccSmsInterfaceManager"
+],
+"setGsmBroadcastLangs": [
+"mediatek-telephony-common:MtkIccSmsInterfaceManager"
+],
+"setImsBearerNotification": [
+"ImsService:ImsDataTracker",
+"ImsService:ImsRILAdapter"
+],
+"setImsCallMode": [
+"ImsService:ImsCallSessionProxy"
+],
+"setImsCfg": [
+"ImsService:ImsConfigUtils",
+"ImsService:ImsRILAdapter"
+],
+"setImsCfgFeatureValue": [
+"ImsService:ImsConfigController"
+],
+"setImsCfgProvisionValue": [
+"ImsService:ImsConfigController"
+],
+"setImsRegistrationReport": [
+"ImsService:ImsRILAdapter",
+"ImsService:ImsService"
+],
+"setInitialAttachApn": [
+"mediatek-telephony-common:IwlanDataService$IwlanDataServiceProvider",
+"mediatek-telephony-common:MtkDcTracker",
+"telephony-common:CellularDataService$CellularDataServiceProvider"
+],
+"setInvalidSimInfo": [
+"mediatek-telephony-common:MtkServiceStateTracker",
+"mediatek-telephony-common:WorldPhoneOm",
+"mediatek-telephony-common:WorldPhoneOp01"
+],
+"setLinkCapacityReportingCriteria": [
+"telephony-common:GsmCdmaPhone"
+],
+"setLocationUpdates": [
+"telephony-common:ServiceStateTracker"
+],
+"setModemImsCfg": [
+"ImsService:ImsConfigController",
+"ImsService:ImsConfigStorage"
+],
+"setModemPower": [
+"mediatek-telephony-common:RadioManager"
+],
+"setMute": [
+"ImsService:ImsCallSessionProxy",
+"telephony-common:GsmCdmaCallTracker"
+],
+"setNetworkLock": [
+"mediatek-telephony-common:MtkUiccCardApplication"
+],
+"setNetworkSelectionModeAutomatic": [
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"telephony-common:Phone"
+],
+"setNetworkSelectionModeManual": [
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"telephony-common:Phone"
+],
+"setNetworkSelectionModeManualWithAct": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"setPOLEntry": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"setPhoneType": [
+"telephony-common:GsmCdmaPhone"
+],
+"setPhonebookReady": [
+"mediatek-telephony-common:MtkSIMRecords"
+],
+"setPreferredNetworkType": [
+"mediatek-telephony-common:MtkGsmCdmaPhone",
+"telephony-common:Phone",
+"telephony-common:ServiceStateTracker"
+],
+"setPreferredVoicePrivacy": [
+"telephony-common:GsmCdmaPhone"
+],
+"setProvisionValue": [
+"ImsService:ImsConfigStorage",
+"ImsService:ImsRILAdapter"
+],
+"setRadioCapability": [
+"telephony-common:Phone"
+],
+"setRadioPower": [
+"mediatek-telephony-common:MtkServiceStateTracker",
+"telephony-common:CommandsInterface",
+"telephony-common:GsmCdmaPhone",
+"telephony-common:RadioIndication",
+"telephony-common:ServiceStateTracker",
+"telephony-common:UiccController"
+],
+"setRadioState": [
+"ImsService:ImsRILAdapter",
+"ImsService:RadioIndicationImpl",
+"telephony-common:RIL",
+"telephony-common:RadioIndication"
+],
+"setRemoveRestrictEutranMode": [
+"mediatek-telephony-common:MtkDcTracker"
+],
+"setResponseFunctions": [
+"telephony-common:RIL"
+],
+"setResumeRegistration": [
+"mediatek-telephony-common:WorldPhoneOm",
+"mediatek-telephony-common:WorldPhoneOm$4",
+"mediatek-telephony-common:WorldPhoneOp01",
+"mediatek-telephony-common:WorldPhoneOp01$4"
+],
+"setRoamingEnable": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"setRttMode": [
+"ImsService:ImsCallSessionProxy",
+"ImsService:ImsService$MyHandler"
+],
+"setRttModifyRequestResponse": [
+"ImsService:ImsCallSessionProxy"
+],
+"setRxTestConfig": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"setServiceStateToModem": [
+"mediatek-telephony-common:MtkServiceStateTracker"
+],
+"setSignalStrengthReportingCriteria": [
+"telephony-common:GsmCdmaPhone"
+],
+"setSimCardPower": [
+"telephony-common:Phone"
+],
+"setSimPower": [
+"mediatek-telephony-common:MtkServiceStateTracker",
+"mediatek-telephony-common:MtkUiccController"
+],
+"setSipHeader": [
+"ImsService:ImsService"
+],
+"setSmsParameters": [
+"mediatek-telephony-common:MtkIccSmsInterfaceManager"
+],
+"setSmscAddress": [
+"telephony-common:IccSmsInterfaceManager",
+"telephony-common:Phone"
+],
+"setSuppServProperty": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"setSystemSelectionChannels": [
+"telephony-common:Phone"
+],
+"setTTYMode": [
+"telephony-common:Phone"
+],
+"setTrm": [
+"mediatek-telephony-common:MtkRIL$1"
+],
+"setUnsolResponseFilter": [
+"telephony-common:DeviceStateMonitor"
+],
+"setVendorSetting": [
+"mediatek-telephony-common:BipService",
+"mediatek-telephony-common:CarrierExpressFwkHandler$1",
+"mediatek-telephony-common:ModemSwitchHandler",
+"mediatek-telephony-common:MtkDcTracker",
+"mediatek-telephony-common:RadioManager"
+],
+"setVoiceDomainPreference": [
+"ImsService:ImsConfigController",
+"ImsService:ImsConfigStorage"
+],
+"setupDataCall": [
+"mediatek-telephony-common:IwlanDataService$IwlanDataServiceProvider",
+"mediatek-telephony-common:MtkDataConnection",
+"telephony-common:CellularDataService$CellularDataServiceProvider"
+],
+"setupXcapUserAgentString": [
+"ImsService:MtkImsUtImpl"
+],
+"start": [
+"ImsService:ImsCallSessionProxy"
+],
+"startConference": [
+"ImsService:ImsCallSessionProxy",
+"ImsService:ImsRILAdapter"
+],
+"startDtmf": [
+"ImsService:ImsCallSessionProxy",
+"telephony-common:GsmCdmaPhone",
+"telephony-common:VendorGsmCdmaPhone"
+],
+"startLceService": [
+"telephony-common:Phone"
+],
+"startNattKeepalive": [
+"telephony-common:DataConnection$DcActiveState"
+],
+"startNetworkScan": [
+"telephony-common:GsmCdmaPhone",
+"telephony-common:RadioResponse"
+],
+"stopDtmf": [
+"ImsService:ImsCallSessionProxy",
+"telephony-common:GsmCdmaPhone"
+],
+"stopNattKeepalive": [
+"telephony-common:DataConnection$DcActiveState"
+],
+"stopNetworkScan": [
+"telephony-common:GsmCdmaPhone"
+],
+"storeModemType": [
+"mediatek-telephony-common:ModemSwitchHandler",
+"mediatek-telephony-common:WorldMode",
+"mediatek-telephony-common:WorldPhoneOm",
+"mediatek-telephony-common:WorldPhoneOp01"
+],
+"supplyDeviceNetworkDepersonalization": [
+"mediatek-telephony-common:MtkUiccController"
+],
+"supplyIccPin2": [
+"mediatek-telephony-common:MtkAdnRecordLoader"
+],
+"supplyIccPin2ForApp": [
+"telephony-common:RIL",
+"telephony-common:UiccCardApplication"
+],
+"supplyIccPinForApp": [
+"mediatek-telephony-common:MtkUiccCardApplication",
+"telephony-common:RIL",
+"telephony-common:UiccCardApplication"
+],
+"supplyIccPuk2ForApp": [
+"mediatek-telephony-common:MtkUiccCardApplication",
+"telephony-common:RIL",
+"telephony-common:UiccCardApplication"
+],
+"supplyIccPukForApp": [
+"mediatek-telephony-common:MtkUiccCardApplication",
+"telephony-common:RIL",
+"telephony-common:UiccCardApplication"
+],
+"supplyNetworkDepersonalization": [
+"telephony-common:UiccCardApplication"
+],
+"supplySimDepersonalization": [
+"telephony-common:UiccCardApplication"
+],
+"swap": [
+"ImsService:ImsCallSessionProxy"
+],
+"switchWaitingOrHoldingAndActive": [
+"mediatek-telephony-common:MtkGsmCdmaCallTracker",
+"telephony-common:GsmCdmaCallTracker"
+],
+"terminate": [
+"ImsService:ImsCallSessionProxy",
+"ImsService:ImsCallSessionProxy$MyHandler"
+],
+"testingEmergencyCall": [
+"telephony-common:GsmCdmaPhone"
+],
+"toggleRttAudioIndication": [
+"ImsService:ImsCallSessionProxy"
+],
+"triggerModeSwitchByEcc": [
+"mediatek-telephony-common:MtkGsmCdmaPhone"
+],
+"turnOffIms": [
+"ImsService:ImsRILAdapter",
+"ImsService:ImsService",
+"ImsService:ImsService$IWifiOffloadListenerProxy"
+],
+"turnOffRcsUa": [
+"ImsService:ImsConfigEventReceiver",
+"ImsService:ImsConfigReceiver"
+],
+"turnOffVilte": [
+"ImsService:ImsConfigEventReceiver",
+"ImsService:ImsConfigImpl",
+"ImsService:ImsConfigReceiver",
+"ImsService:MtkImsConfigImpl"
+],
+"turnOffViwifi": [
+"ImsService:ImsConfigEventReceiver",
+"ImsService:ImsConfigImpl",
+"ImsService:ImsConfigReceiver",
+"ImsService:MtkImsConfigImpl"
+],
+"turnOffVolte": [
+"ImsService:ImsConfigEventReceiver",
+"ImsService:ImsConfigImpl",
+"ImsService:ImsConfigReceiver",
+"ImsService:MtkImsConfigImpl"
+],
+"turnOffWfc": [
+"ImsService:ImsConfigEventReceiver",
+"ImsService:ImsConfigImpl",
+"ImsService:ImsConfigReceiver",
+"ImsService:MtkImsConfigImpl"
+],
+"turnOnIms": [
+"ImsService:ImsRILAdapter",
+"ImsService:ImsService",
+"ImsService:ImsService$IWifiOffloadListenerProxy"
+],
+"turnOnRcsUa": [
+"ImsService:ImsConfigEventReceiver",
+"ImsService:ImsConfigReceiver"
+],
+"turnOnVilte": [
+"ImsService:ImsConfigEventReceiver",
+"ImsService:ImsConfigImpl",
+"ImsService:ImsConfigReceiver",
+"ImsService:MtkImsConfigImpl"
+],
+"turnOnViwifi": [
+"ImsService:ImsConfigEventReceiver",
+"ImsService:ImsConfigImpl",
+"ImsService:ImsConfigReceiver",
+"ImsService:MtkImsConfigImpl"
+],
+"turnOnVolte": [
+"ImsService:ImsConfigEventReceiver",
+"ImsService:ImsConfigImpl",
+"ImsService:ImsConfigReceiver",
+"ImsService:MtkImsConfigImpl"
+],
+"turnOnWfc": [
+"ImsService:ImsConfigEventReceiver",
+"ImsService:ImsConfigImpl",
+"ImsService:ImsConfigReceiver",
+"ImsService:MtkImsConfigImpl"
+],
+"unSetInvalidSimInfo": [
+"mediatek-telephony-common:MtkServiceStateTracker"
+],
+"unattendedCallTransfer": [
+"ImsService:ImsCallSessionProxy"
+],
+"unsljLog": [
+"ImsService:ImsRadioIndication",
+"ImsService:RadioIndicationImpl",
+"mediatek-telephony-common:MtkRadioExIndication",
+"mediatek-telephony-common:MtkRadioIndication",
+"telephony-common:RadioIndication"
+],
+"unsljLogMore": [
+"ImsService:RadioIndicationImpl",
+"mediatek-telephony-common:MtkRadioExIndication",
+"telephony-common:RadioIndication"
+],
+"unsljLogRet": [
+"ImsService:ImsRadioIndication",
+"mediatek-telephony-common:MtkRadioExIndication",
+"telephony-common:RIL",
+"telephony-common:RadioIndication"
+],
+"unsljLogvRet": [
+"mediatek-telephony-common:MtkRadioExIndication",
+"telephony-common:OemHookIndication",
+"telephony-common:RadioIndication"
+],
+"videoRingtoneEventRequest": [
+"ImsService:ImsCallSessionProxy"
+],
+"vtDial": [
+"ImsService:ImsRILAdapter"
+],
+"writeMetricsCallRing": [
+"telephony-common:RadioIndication"
+],
+"writeMetricsModemRestartEvent": [
+"telephony-common:RadioIndication"
+],
+"writeMetricsSrvcc": [
+"telephony-common:RadioIndication"
+],
+"writePhbEntry": [
+"mediatek-telephony-common:MtkAdnRecordLoader"
+],
+"writeSmsToRuim": [
+"mediatek-telephony-common:MtkCdmaSMSDispatcher",
+"mediatek-telephony-common:MtkIccSmsInterfaceManager",
+"telephony-common:IccSmsInterfaceManager"
+],
+"writeSmsToSim": [
+"mediatek-telephony-common:MtkGsmSMSDispatcher",
+"mediatek-telephony-common:MtkIccSmsInterfaceManager",
+"telephony-common:IccSmsInterfaceManager",
+"telephony-common:UsimDataDownloadHandler"
+],
+"writeUPBGrpEntry": [
+"mediatek-telephony-common:MtkUsimPhoneBookManager"
+]
+}

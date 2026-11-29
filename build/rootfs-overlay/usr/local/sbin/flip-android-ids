@@ -1,0 +1,87 @@
+#!/usr/bin/python3 -I
+"""Android's ids as Debian users and groups (docs/platform/privileges.md "Android's ids in Debian").
+
+Stock daemons and ours run with Android's numeric ids (android-as). Debian services resolve a client's uid to a name
+and its groups and refuse one they cannot: the D-Bus system bus never answers a process running as bluetooth (1002)
+without one. Each id of /usr/share/flip/android-ids becomes a group and a system user of the same
+number, named aid_NAME: no home (/nonexistent), no login shell, password locked, no password ageing (so the files are
+the same on every build). Run by the install (tools/install/manifest.txt); does nothing when every entry is present.
+An id or name already taken by something else is an error and nothing is written (nothing is renamed or replaced).
+After adding entries to the running system it asks the D-Bus system bus to reload: a policy naming one of these users
+(etc/dbus-1/system.d/flip-bluetooth.conf) read before the user existed has lost its rule until then (a deploy that
+installs the policy first leaves bluetoothd "Unable to get on D-Bus").
+Our own ids (/usr/share/flip/our-ids, e.g. the GUI's) are made the same way under their own names; a row marked
+"group" (flip-run, the group that may create names in /run) is a group only, with no user. Any other third
+column is an error and nothing is written.
+
+  flip-android-ids [ROOT]        ROOT: the tree to change (default /; tests and image builds)
+"""
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else "/")
+FILES = ("etc/passwd", "etc/group", "etc/shadow", "etc/gshadow")
+
+
+def entries(text):
+    return [line.split(":") for line in text.splitlines() if line and not line.startswith("#")]
+
+
+def main():
+    def table(name, prefix):
+        path = ROOT / "usr/share/flip" / name
+        rows = [line.split("\t") for line in path.read_text().splitlines() if line and not line.startswith("#")] \
+            if path.exists() or name == "android-ids" else []
+        return [(prefix + row[0], row[1], row[2:]) for row in rows]
+    ids = table("android-ids", "aid_") + table("our-ids", "")
+    for login, number, kind in ids:
+        if kind not in ([], ["group"]):
+            print(f"flip-android-ids: {login} ({number}): unknown kind {kind}: nothing written", file=sys.stderr)
+            return 1
+    texts = {name: (ROOT / name).read_text() if (ROOT / name).exists() else None for name in FILES}
+    passwd, group = entries(texts["etc/passwd"]), entries(texts["etc/group"])
+    users = {e[0]: e[2] for e in passwd}; uids = {e[2]: e[0] for e in passwd}
+    groups = {e[0]: e[2] for e in group}; gids = {e[2]: e[0] for e in group}
+    add = {name: [] for name in FILES}
+    for login, number, kind in ids:
+        group_only = kind == ["group"]
+        for table, by_id, kind in ((users, uids, "user"), (groups, gids, "group"))[group_only:]:
+            if table.get(login, number) != number or by_id.get(number, login) != login:
+                print(f"flip-android-ids: {kind} {login} ({number}) conflicts with "
+                      f"{by_id.get(number) or login + ' ' + table[login]}: nothing written", file=sys.stderr)
+                return 1
+        if login not in users and not group_only:
+            add["etc/passwd"].append(f"{login}:x:{number}:{number}::/nonexistent:/usr/sbin/nologin")
+            if texts["etc/shadow"] is not None:
+                add["etc/shadow"].append(f"{login}:!:::::::")
+        if login not in groups:
+            add["etc/group"].append(f"{login}:x:{number}:")
+            if texts["etc/gshadow"] is not None:
+                add["etc/gshadow"].append(f"{login}:!::")
+    for name in FILES:
+        if not add[name]:
+            continue
+        path = ROOT / name
+        text = texts[name]
+        if text and not text.endswith("\n"):
+            text += "\n"
+        status = path.stat()
+        tmp = path.with_name(path.name + ".flip-android-ids")
+        with open(tmp, "w") as out:
+            out.write(text + "".join(line + "\n" for line in add[name]))
+            out.flush(); os.fsync(out.fileno())
+        os.chown(tmp, status.st_uid, status.st_gid); os.chmod(tmp, status.st_mode & 0o7777)
+        os.replace(tmp, path)
+    if any(add.values()) and ROOT == Path("/") and os.path.exists("/run/dbus/system_bus_socket"):
+        reload = subprocess.run(["dbus-send", "--system", "--print-reply", "--dest=org.freedesktop.DBus", "/",
+                                 "org.freedesktop.DBus.ReloadConfig"], capture_output=True, timeout=30)
+        if reload.returncode:
+            print("flip-android-ids: the D-Bus system bus did not reload its policy", file=sys.stderr)
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

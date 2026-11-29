@@ -1,0 +1,176 @@
+vendor	/etc/.tp	
+vendor	/etc/MNL_Config.xml	939
+vendor	/etc/NOTICE.xml.gz	89713
+vendor	/etc/a2dp_audio_policy_configuration.xml	2034
+vendor	/etc/a2dp_in_audio_policy_configuration.xml	904
+vendor	/etc/aee-config	28
+vendor	/etc/apdb	
+vendor	/etc/audio_device.xml	12292
+vendor	/etc/audio_effects.xml	6239
+vendor	/etc/audio_em.xml	2456
+vendor	/etc/audio_param	
+vendor	/etc/audio_policy.conf	6435
+vendor	/etc/audio_policy_configuration.xml	18844
+vendor	/etc/audio_policy_configuration_bluetooth_legacy_hal.xml	14795
+vendor	/etc/audio_policy_volumes.xml	12678
+vendor	/etc/aurisys_config.xml	16772
+vendor	/etc/aurisys_param	
+vendor	/etc/bluetooth_audio_policy_configuration.xml	2099
+vendor	/etc/default_volume_tables.xml	5133
+vendor	/etc/ecc_list.xml	19363
+vendor	/etc/ecc_list_OP01.xml	2706
+vendor	/etc/ecc_list_OP02.xml	2494
+vendor	/etc/ecc_list_OP09.xml	2598
+vendor	/etc/ecc_list_OP12.xml	1516
+vendor	/etc/ecc_list_OP17.xml	1455
+vendor	/etc/ecc_list_OP18.xml	1457
+vendor	/etc/ecc_list_OP20.xml	1403
+vendor	/etc/ecc_list_OP236.xml	1496
+vendor	/etc/ecc_list_preference.xml	546
+vendor	/etc/factory.ini	3526
+vendor	/etc/firmware	
+vendor	/etc/fs_config_dirs	0
+vendor	/etc/fs_config_files	0
+vendor	/etc/fstab.enableswap	49
+vendor	/etc/fstab.mt6739	4809
+vendor	/etc/fstb.cfg	106
+vendor	/etc/gnss	
+vendor	/etc/group	0
+vendor	/etc/init	
+vendor	/etc/ipsec	
+vendor	/etc/mddb	
+vendor	/etc/media_codecs.xml	3503
+vendor	/etc/media_codecs_c2.xml	14660
+vendor	/etc/media_codecs_google_audio.xml	4831
+vendor	/etc/media_codecs_google_video_le.xml	5686
+vendor	/etc/media_codecs_mediatek_audio.xml	3522
+vendor	/etc/media_codecs_mediatek_video.xml	9773
+vendor	/etc/media_codecs_performance.xml	12339
+vendor	/etc/media_profiles_V1_0.xml	17923
+vendor	/etc/mkshrc	389
+vendor	/etc/mtk_omx_core.cfg	981
+vendor	/etc/partition_permission.sh	676
+vendor	/etc/passwd	0
+vendor	/etc/permissions	
+vendor	/etc/power_app_cfg.xml	1492
+vendor	/etc/powercontable.xml	9030
+vendor	/etc/powerscntbl.xml	3447
+vendor	/etc/public.libraries.txt	13
+vendor	/etc/r_submix_audio_policy_configuration.xml	2105
+vendor	/etc/security	
+vendor	/etc/selinux	
+vendor	/etc/slp_conf	220
+vendor	/etc/smsdbvisitor.xml	494
+vendor	/etc/special_pws_channel.xml	209
+vendor	/etc/spn-conf-op09.xml	57500
+vendor	/etc/usb_audio_policy_configuration.xml	2298
+vendor	/etc/vendor-apns-conf.xml	7425
+vendor	/etc/vintf	
+vendor	/etc/virtual-spn-conf-by-efgid1.xml	186
+vendor	/etc/virtual-spn-conf-by-efpnn.xml	241
+vendor	/etc/virtual-spn-conf-by-efspn.xml	3265
+vendor	/etc/virtual-spn-conf-by-imsi.xml	196
+vendor	/etc/wifi	
+vendor	/firmware/BT_FW.cfg	410
+vendor	/firmware/WIFI_RAM_CODE_6755	448480
+vendor	/firmware/WMT_SOC.cfg	83
+vendor	/firmware/fm_cust.cfg	304
+vendor	/firmware/rgx.fw	114688
+vendor	/firmware/rgx.sh	320912
+system	/system/etc/Conf_MultipleTest.ini	26445
+system	/system/etc/NOTICE.xml.gz	228662
+system	/system/etc/a2dp_audio_policy_configuration.xml	2090
+system	/system/etc/a2dp_in_audio_policy_configuration.xml	904
+system	/system/etc/ams_aal_config.xml	2476
+system	/system/etc/apns-conf-deviceinfo.xml	3256
+system	/system/etc/apns-conf.xml	693002
+system	/system/etc/audio_effects.conf	5668
+system	/system/etc/audio_policy_configuration.xml	12324
+system	/system/etc/audio_policy_configuration_bluetooth_legacy_hal.xml	12319
+system	/system/etc/audio_policy_configuration_stub.xml	1306
+system	/system/etc/audio_policy_engine_configuration.xml	990
+system	/system/etc/audio_policy_engine_default_stream_volumes.xml	5400
+system	/system/etc/audio_policy_engine_product_strategies.xml	4981
+system	/system/etc/audio_policy_engine_stream_volumes.xml	10355
+system	/system/etc/audio_policy_volumes.xml	13561
+system	/system/etc/bluetooth	
+system	/system/etc/bluetooth_audio_policy_configuration.xml	2099
+system	/system/etc/boot-image.bprof	9728
+system	/system/etc/boot-image.prof	75197
+system	/system/etc/bpf	
+system	/system/etc/cgroups.json	1046
+system	/system/etc/clatd.conf	0
+system	/system/etc/compatconfig	
+system	/system/etc/default-permissions	
+system	/system/etc/default_volume_tables.xml	5133
+system	/system/etc/dirty-image-objects	14351
+system	/system/etc/emdlogger_usb_config.prop	112
+system	/system/etc/event-log-tags	31038
+system	/system/etc/fonts.xml	33537
+system	/system/etc/fs_config_dirs	0
+system	/system/etc/fs_config_files	0
+system	/system/etc/gps_debug.conf	1585
+system	/system/etc/group	0
+system	/system/etc/hearing_aid_audio_policy_configuration.xml	685
+system	/system/etc/hosts	56
+system	/system/etc/init	
+system	/system/etc/media_profiles_V1_0.dtd	2727
+system	/system/etc/mke2fs.conf	1157
+system	/system/etc/mkshrc	389
+system	/system/etc/mmitest_config.xml	237
+system	/system/etc/mtklog-config.prop	794
+system	/system/etc/passwd	0
+system	/system/etc/permissions	
+system	/system/etc/ppp	
+system	/system/etc/preloaded-classes	532448
+system	/system/etc/prop.default	1674
+system	/system/etc/protolog.conf.json.gz	11363
+system	/system/etc/public.libraries-mtk.txt	197
+system	/system/etc/public.libraries.txt	471
+system	/system/etc/r_submix_audio_policy_configuration.xml	2105
+system	/system/etc/resolution_tuner_app_list.xml	576
+system	/system/etc/sanitizer.libraries.txt	142
+system	/system/etc/security	
+system	/system/etc/selinux	
+system	/system/etc/sysconfig	
+system	/system/etc/task_profiles.json	11670
+system	/system/etc/test_case_config_gflip6_att.xml	53739
+system	/system/etc/test_case_config_gflip6_can.xml	53786
+system	/system/etc/test_case_config_gflip6_ckt.xml	53750
+system	/system/etc/test_case_config_gflip6_dish.xml	53797
+system	/system/etc/test_case_config_gflip6_gc.xml	53924
+system	/system/etc/test_case_config_gflip6_na_om.xml	53797
+system	/system/etc/test_case_config_gflip6_tf.xml	53797
+system	/system/etc/test_case_config_gflip6_tmo.xml	53750
+system	/system/etc/test_case_config_gflip6_uscc.xml	53750
+system	/system/etc/test_case_config_gflip6_vzw.xml	53750
+system	/system/etc/test_sensor_0.ini	66826
+system	/system/etc/textclassifier	
+system	/system/etc/ueventd.rc	2608
+system	/system/etc/updatable-bcp-packages.txt	258
+system	/system/etc/usb_audio_policy_configuration.xml	2237
+system	/system/etc/vintf	
+system	/system/etc/vndkcorevariant.libraries.txt	8230
+system	/system/etc/xtables.lock	0
+system	/system/usr/hyphen-data	
+system	/system/usr/icu	30
+system	/system/usr/idc	
+system	/system/usr/keychars	
+system	/system/usr/keylayout	
+system	/system/usr/share	
+product	/etc/NOTICE.xml.gz	4378
+product	/etc/apns-conf.xml	2905568
+product	/etc/cdma_call_conf.xml	1392
+product	/etc/fs_config_dirs	0
+product	/etc/fs_config_files	0
+product	/etc/group	0
+product	/etc/passwd	0
+product	/etc/permissions	
+product	/etc/plmn-list.conf	52473
+product	/etc/selinux	
+product	/etc/sysconfig	
+product	/media/audio	
+product	/media/bootanimation.zip	66871
+product	/media/bootaudio.mp3	59394
+product	/media/shutaudio.mp3	56050
+product	/media/shutdownanimation.zip	176169

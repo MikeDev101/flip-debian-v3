@@ -1,0 +1,457 @@
+#!/usr/bin/python3 -B
+"""One-shot conversation, draft and attachment adapter for the keypad UI."""
+import argparse
+import errno
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib/flip"))
+import conversations
+from list_time import timestamp
+from message_store import DRAFT_SCHEMA, Busy, MessageStore
+from sqlite_durable import CommitUncertain, catch_up
+
+
+def escaped(value):
+    return str(value if value is not None else "").replace("\\", "\\\\").replace("\t", "\\t").replace("\r", "\\r").replace("\n", "\\n").replace("\0", "�")
+
+
+def emit(*fields):
+    print("\t".join(escaped(v) for v in fields))
+
+
+def message_row(row, full=True, compact=None, body=None):
+    body = body if body is not None else row["body"] if full else row["body"].replace("\n", " ")[:90]
+    emit(row["id"], row["direction"], row["status"], timestamp(row["created"], compact=not full if compact is None else compact),
+         row["peer"], body)
+
+
+def stand_in(body, kind, parts):
+    """The text a picture message without any of its own is stored with ("[MMS]" received, "[2 attachments]" sent):
+    a list's preview, never the bubble's text, which shows the attachments themselves (stock MessageListItem)."""
+    return kind == "mms" and parts and body in ("[MMS]", "[%d attachment%s]" % (len(parts), "" if len(parts) == 1 else "s"))
+
+
+def preview(row):
+    """A list's or a heads-up's text for a message: its own, or "Picture message" for a received multimedia message
+    with none (stored as "[MMS]"; docs/ui/message-notifications.md). One line."""
+    text = " ".join(row["body"].split())
+    return "Picture message" if row["kind"] == "mms" and text in ("", "[MMS]") else text
+
+
+def identifier(value):
+    if not re.fullmatch("[a-f0-9]{32}|[a-f0-9]{64}", value):
+        raise argparse.ArgumentTypeError("Invalid identifier")
+    return value
+
+
+def draft_key(value):
+    return value if value == "new" else identifier(value)
+
+
+def draft_session_key(value):
+    """A draft key, or an editing session of one ("KEY~32 hex"): what was typed before the draft itself was read,
+    kept apart from the draft and never merged into it."""
+    base, mark, session = value.partition("~")
+    if mark and not re.fullmatch("[a-f0-9]{32}", session):
+        raise argparse.ArgumentTypeError("Invalid identifier")
+    draft_key(base)
+    return value
+
+
+def session_only_key(value):
+    _, mark, _ = value.partition("~")
+    if not mark:
+        raise argparse.ArgumentTypeError("Invalid identifier")
+    return draft_session_key(value)
+
+
+def attachment_parts(store, mid):
+    if not store.db.execute("SELECT 1 FROM sqlite_master WHERE name='mms_parts'").fetchone(): return []
+    outgoing = store.get(mid)['direction'] == 'outgoing'
+    roles = {}
+    if store.db.execute("SELECT 1 FROM sqlite_master WHERE name='mms_part_roles'").fetchone():
+        roles = {r['sequence']: r['role'] for r in store.db.execute('SELECT * FROM mms_part_roles WHERE message=?', (mid,))}
+    return [dict(r) for r in store.db.execute('SELECT * FROM mms_parts WHERE message=? ORDER BY sequence', (mid,))
+            if r['content_type'] != 'application/smil' and (r['content_type'] != 'text/plain' or outgoing or roles.get(r['sequence']) == 'attachment')]
+
+
+def unread(store):
+    return store.db.execute("""SELECT count(*) FROM messages m JOIN message_read_state r ON r.message=m.id
+        WHERE m.direction='incoming' AND m.kind NOT IN ('service','wap') AND r.seen=0""").fetchone()[0]
+
+
+def boot_id():
+    return Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+
+
+def draft_deleted(db, key, boot, revision):
+    thread = key.partition("~")[0]
+    return db.execute("SELECT 1 FROM message_draft_deletions WHERE key=? AND boot=? AND revision>=?",
+                      (thread, boot, revision)).fetchone() is not None
+
+
+def save_draft(store, args, revision):
+    boot = boot_id()
+    with store.db:
+        store.db.execute('BEGIN IMMEDIATE')
+        head = store.db.execute('SELECT boot,revision FROM message_draft_heads WHERE key=?', (args.key,)).fetchone()
+        if draft_deleted(store.db, args.key, boot, revision) or (
+            head and head['boot'] == boot and head['revision'] >= revision
+        ):
+            return
+        store.db.execute('INSERT OR REPLACE INTO message_draft_heads VALUES(?,?,?,0)', (args.key,boot,revision))
+        store.db.execute('INSERT OR REPLACE INTO message_drafts VALUES(?,?,?,?,?)',
+                         (args.key,args.to,args.body,json.dumps(args.paths),time.time()))
+
+
+def clear_draft(store, key, revision):
+    boot = boot_id()
+    with store.db:
+        store.db.execute('BEGIN IMMEDIATE')
+        head = store.db.execute('SELECT boot,revision FROM message_draft_heads WHERE key=?', (key,)).fetchone()
+        if head and head['boot'] == boot and head['revision'] > revision:
+            return
+        store.db.execute('DELETE FROM message_drafts WHERE key=?', (key,))
+        # Retain a small tombstone so a delayed autosave cannot resurrect a
+        # message after successful submission.
+        store.db.execute('INSERT OR REPLACE INTO message_draft_heads VALUES(?,?,?,1)', (key,boot,revision))
+
+
+def draft_has_content(row):
+    return bool(row and (row["recipient"] or row["body"] or json.loads(row["paths"])))
+
+
+def promote_draft(store, args):
+    """Promote an editing session ("KEY~id") to its primary draft KEY in one transaction. Revalidates both the
+    source session revision/tombstone and the current primary draft/head state; on any conflict returns None with
+    both records and heads unchanged."""
+    boot = boot_id()
+    source = args.key
+    target = source.partition("~")[0]
+    paths = json.dumps(args.paths)
+    empty = not (args.to or args.body or args.paths)
+    with store.db:
+        store.db.execute("BEGIN IMMEDIATE")
+        s_row = store.db.execute("SELECT recipient,body,paths FROM message_drafts WHERE key=?", (source,)).fetchone()
+        s_head = store.db.execute("SELECT boot,revision,cleared FROM message_draft_heads WHERE key=?", (source,)).fetchone()
+        t_row = store.db.execute("SELECT recipient,body,paths FROM message_drafts WHERE key=?", (target,)).fetchone()
+        t_head = store.db.execute("SELECT boot,revision,cleared FROM message_draft_heads WHERE key=?", (target,)).fetchone()
+        if args.previous is not None:
+            if not (t_head and t_head["boot"] == boot and t_head["revision"] == args.previous and not t_head["cleared"]):
+                return None
+        elif draft_has_content(t_row):
+            return None
+        if args.stored:
+            if not s_row or (s_row["recipient"], s_row["body"], s_row["paths"]) != (args.to, args.body, paths):
+                return None
+            if s_head and s_head["cleared"]:
+                return None
+        if args.revision is None:
+            if empty or not s_row or (s_row["recipient"], s_row["body"], s_row["paths"]) != (args.to, args.body, paths):
+                return None
+            if s_head and s_head["boot"] == boot:
+                if s_head["cleared"] or not 0 < s_head["revision"] < 2**63:
+                    return None
+                revision = s_head["revision"]
+            else:
+                if t_head and t_head["boot"] == boot:
+                    return None
+                revision = time.monotonic_ns()
+        else:
+            revision = args.revision
+            if args.previous is not None and revision <= args.previous:
+                return None
+            if s_head and s_head["boot"] == boot:
+                if s_head["revision"] > revision:
+                    return None
+                if s_head["revision"] == revision and (
+                    s_head["cleared"] or not s_row or (s_row["recipient"], s_row["body"], s_row["paths"]) != (args.to, args.body, paths)
+                ):
+                    return None
+        if draft_deleted(store.db, source, boot, revision):
+            return None
+        if args.previous is None and t_head and t_head["boot"] == boot and t_head["revision"] >= revision:
+            return None
+        if empty:
+            store.db.execute("DELETE FROM message_drafts WHERE key=?", (target,))
+            store.db.execute("INSERT OR REPLACE INTO message_draft_heads VALUES(?,?,?,1)", (target, boot, revision))
+        else:
+            store.db.execute("INSERT OR REPLACE INTO message_draft_heads VALUES(?,?,?,0)", (target, boot, revision))
+            store.db.execute("INSERT OR REPLACE INTO message_drafts VALUES(?,?,?,?,?)",
+                             (target, args.to, args.body, paths, time.time()))
+        store.db.execute("DELETE FROM message_drafts WHERE key=?", (source,))
+        store.db.execute("INSERT OR REPLACE INTO message_draft_heads VALUES(?,?,?,1)", (source, boot, revision))
+    return revision
+
+
+def failed_stored(store, newest):
+    """Whether the sender that just failed left the message in the store as Failed (flip-sms and flip-mms do once
+    they took it; a refusal before that, such as audio a carrier does not allow, leaves nothing): an outgoing Failed
+    row newer than NEWEST, the store's last row before the sender ran."""
+    return store.db.execute("SELECT 1 FROM messages WHERE rowid>? AND direction='outgoing' AND status='Failed' LIMIT 1",
+                            (newest,)).fetchone() is not None
+
+
+def sent(clear):
+    """After a send the network took: clear() tidies the drafts; its failure (or an unconfirmed commit) leaves at most
+    a draft behind and never turns the send into "not sent"."""
+    try:
+        clear()
+    except (OSError, ValueError, sqlite3.Error) as error:
+        print(f"Draft not cleared: {error}", file=sys.stderr)
+    print("SENT")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    commands = parser.add_subparsers(dest="command", required=True)
+    p = commands.add_parser("threads-ui"); p.add_argument("offset", nargs="?", type=int, default=0)
+    p = commands.add_parser("thread-ui"); p.add_argument("thread", type=identifier); p.add_argument("before", nargs="?", type=identifier); p.add_argument("--parts", action="store_true")
+    p = commands.add_parser("read"); p.add_argument("thread", type=identifier)
+    commands.add_parser("read-all")
+    p = commands.add_parser("delete-thread"); p.add_argument("--revision", type=int, required=True)
+    p.add_argument("thread", type=identifier); p.add_argument("arrived", type=lambda v: v if v == "-" else identifier(v))
+    p = commands.add_parser("parts-ui"); p.add_argument("id", type=identifier)
+    p = commands.add_parser("show-ui"); p.add_argument("id", type=identifier)
+    p = commands.add_parser("download"); p.add_argument("id", type=identifier)
+    commands.add_parser("unread-count")
+    p=commands.add_parser("notifications-ui");p.add_argument("offset",nargs="?",type=int,default=0)
+    p=commands.add_parser("notifications-dismiss");p.add_argument("message",nargs="?",type=identifier)
+    p = commands.add_parser("draft-ui"); p.add_argument("key", type=draft_key)
+    for command in ('draft-save', 'send'):
+        p = commands.add_parser(command); p.add_argument('--revision', type=int)
+        p.add_argument("key", type=draft_session_key); p.add_argument("to"); p.add_argument("body"); p.add_argument("paths", nargs="*", default=[])
+    p = commands.add_parser("draft-clear"); p.add_argument('--revision', type=int); p.add_argument("key", type=draft_session_key)
+    p = commands.add_parser("draft-promote"); p.add_argument("--revision", type=int); p.add_argument("--previous", type=int)
+    p.add_argument("--stored", action="store_true"); p.add_argument("key", type=session_only_key)
+    p.add_argument("to"); p.add_argument("body"); p.add_argument("paths", nargs="*", default=[])
+    p = commands.add_parser("thread-for"); p.add_argument("address")
+    p = commands.add_parser("resend"); p.add_argument("id", type=identifier)
+    args = parser.parse_args()
+    if args.command == "thread-for":                    # a number's conversation, before any message (its draft key)
+        thread = re.fullmatch(r"\+?[0-9*#]{1,40}", args.address) and conversations.thread_for(args.address)
+        if not thread:
+            print("Invalid number", file=sys.stderr); sys.exit(1)
+        print(thread); return
+    store = MessageStore()
+    try:
+        if catch_up(store.db, store.ingest, "Message processing") is not None:   # unconfirmed: spool kept
+            try:
+                catch_up(store.db, store.notify_pending, "Message notification")
+            except OSError as error:
+                print(f"Message notification deferred: {error}",file=sys.stderr)
+        store.sweep()
+        catch_up(store.db, store.settle_stale_sending, "Settling unsent messages")   # a dead sender's rows
+        if args.command == "threads-ui":
+            if not args.offset:                         # unsent work whose conversation has no message left
+                for row in conversations.unsent(store):
+                    emit(row["thread"], "-", "Draft", "Draft", row["recipient"], row["body"].replace("\n", " ")[:90])
+            drafted = conversations.drafted(store)
+            for row in conversations.threads(store, limit=50, offset=args.offset):
+                state = "Unread" if row["unread"] else row["status"]
+                if row["thread"] in drafted:
+                    state = "Unread Draft" if row["unread"] else "Draft"
+                emit(row["thread"], row["arrived"], state,
+                     timestamp(row["created"], date_for_older=True), ", ".join(json.loads(row["participants"])),
+                     ("You: " if row["direction"] == "outgoing" else "") + preview(row)[:90])
+        elif args.command == "notifications-ui":
+            for row in conversations.notifications(store,offset=args.offset):
+                # last field: when it was received here (raw, Unix seconds), to order it against a missed call
+                emit(row['thread'],row['id'],row['unread'],timestamp(row['created'],compact=True),row['peer'],
+                     preview(row)[:90] or 'New message',int(row['received']))
+        elif args.command == "notifications-dismiss":
+            conversations.dismiss_notifications(store,args.message)
+        elif args.command == "thread-ui":
+            # The conversation shows every message whole, line breaks kept (stock Messages); only the threads list
+            # shortens its one-line preview.
+            for row in conversations.messages(store, args.thread, before=args.before):
+                try:
+                    parts = attachment_parts(store, row["id"]) if args.parts else []
+                except sqlite3.OperationalError:
+                    parts = []
+                message_row(row, full=True, compact=True, body="" if stand_in(row["body"], row["kind"], parts) else None)
+                # every attachment, in order, as the message's Attachments lists them: the bubble shows the first (the
+                # photo itself, a video's frame, a voice note to play) and says how many there are. Name and path let
+                # it show and open them; a store without those columns still reports the type.
+                for part in parts:
+                    emit(row["id"], "part", part["content_type"], part.get("name") or "", part.get("path") or "", "")
+        elif args.command == "read":
+            conversations.mark_read(store, args.thread)
+            print(unread(store))
+        elif args.command == "read-all":
+            conversations.mark_all_read(store)
+            print(unread(store))
+        elif args.command == "delete-thread":
+            if not 0 < args.revision < 2**63: raise ValueError('Invalid revision')
+            try:
+                result, draft_kept = conversations.delete_thread(store, args.thread, args.arrived, boot_id(), args.revision)
+            except Busy:
+                result, draft_kept = "BUSY", False
+            except CommitUncertain:
+                print("UNCONFIRMED")
+                return 3
+            print(result + ("\nDRAFT KEPT" if draft_kept else ""))
+        elif args.command == "unread-count":
+            conversations.sync(store)
+            print(unread(store))
+        elif args.command == "show-ui":
+            row = store.get(args.id)
+            store.mark_read(args.id)
+            message_row(store.get(args.id))
+            count = len(attachment_parts(store, args.id))
+            retrieved = False
+            if store.db.execute("SELECT 1 FROM sqlite_master WHERE name='mms'").fetchone():
+                state = store.db.execute("SELECT state FROM mms WHERE message=?", (args.id,)).fetchone()
+                retrieved = bool(state and state[0] in ("retrieved", "acknowledged"))
+            emit(args.id, "meta", row["kind"], str(count),
+                 int(row["kind"] == 'mms' and row["direction"] == 'incoming' and not retrieved), "")
+        elif args.command == "download":
+            if store.get(args.id)['kind'] != 'mms': raise ValueError('Not an MMS')
+            try:
+                result = subprocess.run(['flip-mms','download',args.id,'--deferred'], stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL, timeout=300)
+                success = result.returncode == 0
+            except subprocess.TimeoutExpired:
+                success = False
+            else:
+                if result.returncode == 3:              # stored, but not confirmed on flash: the PDU is kept
+                    print('UNCONFIRMED')
+                    return 3
+            if store.db.execute("SELECT 1 FROM sqlite_master WHERE name='mms'").fetchone():
+                row = store.db.execute('SELECT state FROM mms WHERE message=?', (args.id,)).fetchone()
+                success = success or bool(row and row[0] in ('retrieved','acknowledged'))
+            print('RECEIVED' if success else 'FAILED')
+            return 0 if success else 1
+        elif args.command == "parts-ui":
+            for row in attachment_parts(store, args.id):
+                emit(str(row["sequence"]), row["content_type"], str(row["size"]), row["name"] or "Attachment",
+                     row["path"], row["sha256"])
+        else:
+            store.db.executescript(DRAFT_SCHEMA)
+            if args.command == "draft-ui":
+                row = store.db.execute("SELECT * FROM message_drafts WHERE key=?", (args.key,)).fetchone()
+                if row:
+                    emit(row["key"], row["recipient"], row["body"], "", "", "")
+                    for path in json.loads(row["paths"]): emit("attachment", path, "", "", "", "")
+                prefix = args.key + "~"                     # its editing sessions, newest first
+                for row in store.db.execute("SELECT * FROM message_drafts WHERE substr(key,1,?)=? ORDER BY updated DESC",
+                                            (len(prefix), prefix)):
+                    emit("session", row["key"], row["recipient"], row["body"], "", "")
+                    for path in json.loads(row["paths"]): emit("session-attachment", row["key"], path, "", "", "")
+            elif args.command == "resend":
+                # Only a text message that certainly did not go (flip-sms refuses anything else); same outcome
+                # words as send, and an ambiguous outcome is never retried.
+                row = store.get(args.id)
+                sender = "flip-mms" if row["kind"] == "mms" else "flip-sms"        # each refuses what is not resendable
+                try:
+                    result = subprocess.run([sender, "resend", args.id], capture_output=True, text=True, timeout=540)
+                except subprocess.TimeoutExpired:
+                    print("UNKNOWN")
+                    return 3
+                if result.returncode:
+                    print("UNKNOWN" if result.returncode == 3 else "FAILED")
+                    return result.returncode
+                # The failed send kept its text as a draft (nothing typed is lost); now that it went, that copy would
+                # be offered again by the next reply or New message: clear it, only where it is exactly this text
+                # with no attachment. The tombstone stops a delayed autosave.
+                # a multimedia message's copy: the same text (none: the placeholder body) and the same file names
+                def clear_copies():
+                    names = sorted(r[0] or "" for r in store.db.execute(
+                        "SELECT name FROM mms_parts WHERE message=?", (args.id,))) if row["kind"] == "mms" else []
+                    single = conversations.thread_for(row["peer"]) if "," not in row["peer"] else None
+                    for key in filter(None, (single, "new")):
+                        draft = store.db.execute("SELECT recipient, body, paths FROM message_drafts WHERE key=?",
+                                                 (key,)).fetchone()
+                        if not draft or (key == "new" and draft["recipient"] != row["peer"]):
+                            continue
+                        paths = sorted(os.path.basename(p) for p in json.loads(draft["paths"] or "[]"))
+                        same_text = draft["body"] == row["body"] or (names and not draft["body"] and row["body"].startswith("["))
+                        if same_text and paths == names:
+                            clear_draft(store, key, time.monotonic_ns())
+                sent(clear_copies)
+            elif args.command == "draft-clear":
+                revision = args.revision if args.revision is not None else time.monotonic_ns()
+                if not 0 < revision < 2**63: raise ValueError('Invalid revision')
+                clear_draft(store, args.key, revision)
+            elif args.command == "draft-promote":
+                if len(args.body.encode()) > 65536 or len(args.to) > 1024 or len(args.paths) > 8:
+                    raise ValueError("Message too large")
+                if args.revision is not None and not 0 < args.revision < 2**63:
+                    raise ValueError("Invalid revision")
+                if args.previous is not None and (args.revision is None or not 0 < args.previous < 2**63):
+                    raise ValueError("Invalid revision")
+                if args.previous is None and not (args.to or args.body or args.paths):
+                    raise ValueError("Incomplete message")
+                committed = promote_draft(store, args)
+                if committed is None:
+                    print("REFUSED")
+                    return 4
+                print(f"PROMOTED\n{committed}")
+            else:
+                if len(args.body.encode()) > 65536 or len(args.to) > 1024 or len(args.paths) > 8:
+                    raise ValueError("Message too large")
+                revision = args.revision if args.revision is not None else time.monotonic_ns()
+                if not 0 < revision < 2**63: raise ValueError('Invalid revision')
+                try:
+                    save_draft(store, args, revision)
+                except CommitUncertain as error:
+                    if args.command != "send":
+                        raise
+                    print(f"Draft unconfirmed: {error}", file=sys.stderr)   # it is stored; the send still goes
+                if args.command == "send":
+                    recipients = [p.strip() for p in args.to.split(",") if p.strip()]
+                    if not recipients or not (args.body.strip() or args.paths):
+                        raise ValueError("Incomplete message")
+                    if args.paths or len(recipients) > 1 or any("@" in p for p in recipients):
+                        argv = ["flip-mms", "send", ",".join(recipients)]
+                        if args.body: argv += ["--text", args.body]
+                        for path in args.paths: argv += ["--attach", path]
+                    else:
+                        argv = ["flip-sms", "send", recipients[0], args.body]
+                    newest = store.db.execute("SELECT coalesce(max(rowid),0) FROM messages").fetchone()[0]
+                    try:
+                        result = subprocess.run(argv, capture_output=True, text=True, timeout=540)
+                    except subprocess.TimeoutExpired:
+                        print("UNKNOWN")
+                        return 3
+                    if result.returncode:
+                        if result.returncode == 3:
+                            print("UNKNOWN")
+                        else:
+                            print("FAILED")
+                            if failed_stored(store, newest):
+                                # the conversation holds it now, as Failed with Resend (stock: the composer is
+                                # cleared at Send, the failure shown in the conversation): no draft copy
+                                try:
+                                    clear_draft(store, args.key, revision)
+                                except (OSError, ValueError, sqlite3.Error) as error:
+                                    print(f"Draft not cleared: {error}", file=sys.stderr)
+                                print("STORED")
+                        return result.returncode
+                    sent(lambda: clear_draft(store, args.key, revision))
+    finally:
+        store.close()
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except CommitUncertain:
+        # stored, but not confirmed on flash: it may still roll back after a power cut (never "failed")
+        print("Message unconfirmed", file=sys.stderr)
+        sys.exit(3)
+    except (OSError, ValueError, sqlite3.Error, subprocess.TimeoutExpired) as error:
+        # Never echo private numbers, content locations or file contents in UI errors. No space to write is said as
+        # such (the camera's words): what is stored is still shown, only the change waits.
+        full = (isinstance(error, sqlite3.OperationalError) and conversations.disk_full(error)) or \
+            (isinstance(error, OSError) and error.errno == errno.ENOSPC)
+        print("Storage full" if full else "Message unavailable", file=sys.stderr)
+        sys.exit(1)

@@ -1,0 +1,43 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          flip-mobile-data
+# Required-Start:    $local_fs flip-radio
+# Required-Stop:
+# Default-Start:     2 3 5
+# Default-Stop:      0 1 6
+# Short-Description: Mobile data as the phone's internet when Wi-Fi is absent (flip-mobiled)
+### END INIT INFO
+# flip-mobiled sleeps on file events (Settings > Network > Mobile network switches, airplane mode, the radio's
+# registration, Wi-Fi's address record) and asks flip-hookd to run `flip-data connect|down default`;
+# tools/telephony/mobile-data. It runs as stock's radio user (usr/share/flip/our-identities; docs/platform/
+# privileges.md), its lines in the vendor log (android-shim). Its checked process name is stable, so a replaced
+# binary never hides a running old one.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+RADIO=1001
+RUN_FILE=${FLIP_RUN_FILE:-/usr/local/lib/flip/flip-run.sh}   # root's names in /run; without it every
+[ ! -r "$RUN_FILE" ] || . "$RUN_FILE"                          # marker reads as absent and every write fails, logged
+case "${1:-}" in
+start)
+	# what it reads, as the writers now leave it (group radio): a file an older writer left root-only, once. Only
+	# root's own regular files (run_marker), never through a link: /run and /etc/flip are sticky folders others
+	# create names in
+	for f in /etc/flip/mobile_data /etc/flip/data_roaming /etc/flip/flight_mode /etc/flip/carrier.json /run/flip-data-*.json \
+		/run/flip-wifi/network; do
+		! run_marker "$f" || { chgrp -h "$RADIO" "$f" && chmod 0640 "$f"; } || echo "flip-mobile-data: $f not readable for it" >&2
+	done
+	[ ! -d /run/flip-wifi ] || run_dir /run/flip-wifi 0750 "0:$RADIO" || echo "flip-mobile-data: /run/flip-wifi not readable for it" >&2
+	# its report: one an earlier root-run daemon left cannot be replaced by radio in the sticky /run
+	pidof flip-mobiled >/dev/null || rm -f /run/flip-mobile-data
+	start-stop-daemon --start --oknodo --name flip-mobiled --user "$RADIO" --background --make-pidfile \
+		--pidfile /run/flip-mobiled.pid --startas /usr/local/bin/android-as -- \
+		flip-mobiled /usr/local/sbin/android-shim --log-exec /usr/local/sbin/flip-mobiled
+	;;
+stop)
+	start-stop-daemon --stop --quiet --oknodo --retry TERM/5/KILL/1 --name flip-mobiled --user "$RADIO"
+	start-stop-daemon --stop --quiet --oknodo --retry TERM/5/KILL/1 --name flip-mobiled --user root   # an older one
+	rm -f /run/flip-mobiled.pid
+	;;
+restart|force-reload) "$0" stop; "$0" start ;;
+status) start-stop-daemon --status --name flip-mobiled --user "$RADIO" ;;
+*) echo "usage: $0 start|stop|restart|status" >&2; exit 2 ;;
+esac

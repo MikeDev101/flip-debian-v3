@@ -1,0 +1,59 @@
+#!/bin/sh
+# flip-cellular-ipv6 [ccmniN...]: router advertisements of the cellular links never route the phone.
+#
+# Stock: /system/bin/netd (InterfaceController::initializeAll, at netd start, on every interface and on "default")
+# writes accept_ra=2, accept_ra_rt_table=-1000 (RouteController::ROUTE_TABLE_OFFSET_FROM_INDEX) and
+# use_oif_addrs_only=1. The kernel (addrconf_rt_table) then puts every route a link learns from router advertisements
+# (default, prefix, route information) into table ifindex+1000 instead of main, and only a socket bound to that
+# network reaches it: netd's rule "oif LINK lookup LINK" (RouteController output-interface rule) for sockets bound to
+# the link. The IMS SIP stack binds its sockets to the IMS link (volte_stack: SO_BINDTODEVICE), so IMS keeps its own
+# routes; its SLAAC address is untouched (accept_ra and autoconf stay on). The internet context's route is
+# data_connection's (its own table and the main-table fallback behind Wi-Fi).
+#
+# Here only on the cellular links: Wi-Fi, USB and the hotspot keep main-table routing, so "default" is left alone.
+# The modem driver registers every ccmniN once at boot (ccmni_init, CCCI port init) and never re-registers them, also
+# across modem resets: boot (flip-android) covers them; flip-ims (on IMS ready) and data_connection (per context)
+# assert it again. Idempotent: an unchanged value is not rewritten, the rule is added only when missing.
+# Routes a link learned into main before this ran (a running phone) go once the link's own table has its default.
+# Exit 1 when a link could not be set (each one is tried).
+set -u
+CONF=${FLIP_IPV6_CONF:-/proc/sys/net/ipv6/conf}
+NET=${FLIP_NET_SYS:-/sys/class/net}
+OFFSET=1000     # stock ROUTE_TABLE_OFFSET_FROM_INDEX: table = ifindex + 1000
+PREF=21000      # rule = 21000 + ifindex: after data_connection's context rules (20000 + ifindex), before main (32766)
+
+say() { echo "flip-cellular-ipv6: $*" >&2; }
+
+set_value() {   # set_value FILE VALUE: write when different, then read back
+	[ "$(cat "$1" 2>/dev/null)" = "$2" ] && return 0
+	printf '%s\n' "$2" 2>/dev/null > "$1" || return 1
+	[ "$(cat "$1" 2>/dev/null)" = "$2" ]
+}
+
+apply() {
+	link=$1
+	index=$(cat "$NET/$link/ifindex" 2>/dev/null)
+	case $index in ''|*[!0-9]*) say "$link: no such link"; return 1 ;; esac
+	for setting in accept_ra=2 accept_ra_rt_table=-$OFFSET use_oif_addrs_only=1; do
+		set_value "$CONF/$link/${setting%%=*}" "${setting#*=}" || { say "$link: ${setting%%=*} not set"; return 1; }
+	done
+	table=$((OFFSET + index)); pref=$((PREF + index))
+	if ! ip -6 rule show pref "$pref" 2>/dev/null | grep -q " oif $link .*lookup $table *\$"; then
+		ip -6 rule add pref "$pref" oif "$link" lookup "$table" || { say "$link: rule not added"; return 1; }
+	fi
+	if [ -n "$(ip -6 route show table "$table" default dev "$link" 2>/dev/null)" ]; then
+		ip -6 route flush table main dev "$link" proto ra 2>/dev/null
+	fi
+	return 0
+}
+
+cellular() { case ${1#ccmni} in "$1"|''|*[!0-9]*) return 1 ;; esac; }
+
+if [ $# -eq 0 ]; then     # every cellular link of the kernel (ccmni-lan is not one)
+	for path in "$CONF"/ccmni*; do cellular "${path##*/}" && set -- "$@" "${path##*/}"; done
+fi
+status=0
+for link in "$@"; do
+	if cellular "$link"; then apply "$link" || status=1; else say "$link: not a cellular link"; status=1; fi
+done
+exit $status

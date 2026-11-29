@@ -1,0 +1,112 @@
+#!/usr/bin/python3 -B
+"""Fake hostapd for host tests: a real process with hostapd's control-socket protocol (ATTACH/DETACH/STATUS/PING/
+STA-FIRST/STA-NEXT, "<3>" events to attached monitors). Named hostapd so /proc/<pid>/comm matches. The test drives
+it through $FAKE_DIR/hostapd.cmd ("join MAC", "leave MAC", "disable", "terminate", "exit N"); $FAKE_DIR/hostapd.mode
+chooses how it starts: normal, fail (exit 1), never (socket but never enabled), ignore-term, late (socket after 300 ms),
+busy (enabled at once with a device already joined, before anyone attached)."""
+import os
+import selectors
+import signal
+import socket
+import sys
+import time
+
+fake = os.environ["FAKE_DIR"]
+conf = open(sys.argv[1]).read()
+values = dict(line.split("=", 1) for line in conf.splitlines() if "=" in line)
+ctrl = os.path.join(values["ctrl_interface"], values["interface"])
+try:
+    mode = open(os.path.join(fake, "hostapd.mode")).read().strip()
+except FileNotFoundError:
+    mode = "normal"
+with open(os.path.join(fake, "procs"), "a") as registry:
+    registry.write("hostapd %d\n" % os.getpid())
+with open(os.path.join(fake, "hostapd.conf.seen"), "w") as seen:
+    seen.write(conf)
+if mode == "fail":
+    sys.exit(1)
+if mode == "late":
+    time.sleep(0.3)
+signal.signal(signal.SIGTERM, signal.SIG_IGN if mode == "ignore-term" else lambda *unused: sys.exit(0))
+os.makedirs(values["ctrl_interface"], mode=0o770, exist_ok=True)      # as hostapd does
+server = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+server.bind(ctrl)
+command_path = os.path.join(fake, "hostapd.cmd")
+try:
+    os.unlink(command_path)
+except FileNotFoundError:
+    pass
+commands = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+commands.bind(command_path)
+monitors, stations, enabled = [], [], False
+if mode == "busy":
+    stations, enabled = ["02:aa:bb:cc:dd:99"], True
+
+
+def emit(text):
+    for address in list(monitors):
+        try:
+            server.sendto(text.encode(), address)
+        except OSError:
+            monitors.remove(address)
+
+
+poller = selectors.DefaultSelector()
+poller.register(server, selectors.EVENT_READ, "ctrl")
+poller.register(commands, selectors.EVENT_READ, "cmd")
+enable_at = time.monotonic() + 0.05 if mode not in ("never", "busy") else None
+try:
+    while True:
+        timeout = None if enable_at is None else max(0, enable_at - time.monotonic())
+        events = poller.select(timeout)
+        if enable_at is not None and time.monotonic() >= enable_at:
+            enable_at, enabled = None, True
+            emit("<3>AP-ENABLED ")
+        for key, _ in events:
+            sock = key.fileobj
+            data, address = sock.recvfrom(4096)
+            text = data.decode()
+            if key.data == "ctrl":
+                if text == "ATTACH":
+                    monitors.append(address)
+                    reply = "OK\n"
+                elif text == "DETACH":
+                    if address in monitors:
+                        monitors.remove(address)
+                    reply = "OK\n"
+                elif text == "PING":
+                    reply = "PONG\n"
+                elif text == "STATUS":
+                    reply = "state=%s\nphy=phy0\nfreq=2437\nchannel=6\n" % ("ENABLED" if enabled else "DISABLED")
+                elif text == "STA-FIRST":
+                    reply = (stations[0] + "\nflags=[AUTH][ASSOC][AUTHORIZED]\n") if stations else ""
+                elif text.startswith("STA-NEXT "):
+                    after = text[9:]
+                    following = [s for s in stations if s > after]
+                    reply = (following[0] + "\nflags=[AUTH]\n") if following else ""
+                else:
+                    reply = "UNKNOWN COMMAND\n"
+                sock.sendto(reply.encode(), address)
+                continue
+            word, _, argument = text.partition(" ")
+            if word == "join":
+                stations = sorted(set(stations) | {argument.lower()})
+                emit("<3>AP-STA-CONNECTED " + argument)
+            elif word == "leave":
+                stations = [s for s in stations if s != argument.lower()]
+                emit("<3>AP-STA-DISCONNECTED " + argument)
+            elif word == "raw":
+                emit(argument)
+            elif word == "disable":
+                emit("<3>AP-DISABLED ")
+            elif word == "terminate":
+                emit("<3>CTRL-EVENT-TERMINATING ")
+            elif word == "exit":
+                sys.exit(int(argument or "0"))
+finally:
+    for path in (ctrl, command_path):
+        try:
+            if os.stat(path).st_ino in (os.fstat(server.fileno()).st_ino, os.fstat(commands.fileno()).st_ino):
+                os.unlink(path)
+        except OSError:
+            pass

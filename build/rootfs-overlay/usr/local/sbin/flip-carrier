@@ -1,0 +1,563 @@
+#!/usr/bin/python3 -B
+"""Identify the inserted SIM and select its data/IMS/MMS configuration.
+
+auto: read the SIM, apply contexts, and save /etc/flip/carrier.json.
+probe: identify and print configuration without changing radio settings.
+domain: print a digest of the SIM identity and selected configuration (reads only;
+  exit 3 when no SIM can be read). flip-radio-restore compares it with the last applied one.
+select SIM.json: offline selection for regression tests (no modem required).
+"""
+import csv
+import io
+import hashlib
+import json
+import os
+import re
+import socket
+import sys
+import time
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0,'/usr/local/lib/flip')
+if len(Path(__file__).resolve().parents)>5:
+    local=Path(__file__).resolve().parents[5]/'build/rootfs-overlay/usr/local/lib/flip'
+    if local.is_dir():sys.path.insert(0,str(local))
+
+from carrier_sim import crsm, fingerprint, read_identity
+
+DATA = os.environ.get("FLIP_CARRIER_DATA", "/usr/share/flip/carriers.json")
+OVERRIDES = os.environ.get("FLIP_CARRIER_OVERRIDES", "/usr/share/flip/carrier-overrides.json")
+
+
+def runtime_settings(sim,config,database):
+    directory=Path(os.environ.get('FLIP_CARRIER_RUN_DIR','/run/flip'))
+    try:
+        import carrier_runtime
+        carrier_runtime.write(sim,config,database,directory)
+    except Exception:
+        # Optional settings must not prevent RF/data setup or retain the last
+        # SIM's bundle when a module/data file is absent or damaged.
+        for name,text in (('signal.conf','\n'),('carrier-config.json','{}\n')):
+            temporary=None;path=directory/name
+            try:
+                directory.mkdir(mode=0o700,parents=True,exist_ok=True)
+                fd,temporary=tempfile.mkstemp(prefix='.'+name+'-',dir=directory)
+                with os.fdopen(fd,'w') as output:output.write(text)
+                os.replace(temporary,path)
+            except OSError:
+                try:path.unlink(missing_ok=True)
+                except OSError:pass
+            finally:
+                if temporary:
+                    try:Path(temporary).unlink(missing_ok=True)
+                    except OSError:pass
+        # The dial policy has no safe default: what this SIM's carrier lists is
+        # unknown here, so the old file is removed and the reader says "not known".
+        try:(directory/'dial-policy').unlink(missing_ok=True)
+        except OSError:pass
+        try:(directory/'voicemail-config.json').unlink(missing_ok=True)
+        except OSError:pass
+        print('Carrier runtime settings unavailable; defaults selected',file=sys.stderr)
+
+
+MNC3_MCCS = {"302", "310", "311", "312", "313", "314", "315", "316", "334", "338", "342",
+             "344", "346", "348", "352", "354", "356", "358", "360", "365", "376"}
+
+
+def publish_line1(path=None):
+    """The SIM's own number (AT+CNUM: EF_MSISDN, as TelephonyManager.getLine1Number) for the message store, which
+    leaves this phone's address out of a conversation (conversations.own_addresses reads /var/lib/flip/line1; without
+    it a group picture keeps this phone in the conversation). Written for each SIM set up,
+    removed when the SIM gives none (never another SIM's number); a failed query leaves it as it was. Never printed."""
+    target = Path(path or os.environ.get("FLIP_LINE1_FILE", "/var/lib/flip/line1"))
+    try:
+        answer = at("AT+CNUM", timeout=15)
+    except OSError:
+        return
+    if not re.search(r"(?m)^OK\s*$", answer):
+        return
+    found = re.search(r'\+CNUM:\s*"[^"]*"\s*,\s*"(\+?[0-9]{3,20})"', answer)
+    if not found:
+        target.unlink(missing_ok=True)
+        return
+    temporary = target.with_name(f".line1.{os.getpid()}")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640)
+    try:
+        os.fchmod(fd, 0o640)        # the store's group (flip-ui) reads it; this process's umask (077) would hide it
+        with os.fdopen(fd, "w") as f:
+            f.write(found[1] + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def at(command, timeout=65):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(timeout)
+        s.connect("/run/flip-modem.sock")
+        s.sendall((command + "\n").encode())
+        s.shutdown(socket.SHUT_WR)
+        chunks = []
+        while True:
+            part = s.recv(4096)
+            if not part:
+                break
+            chunks.append(part)
+    return b"".join(chunks).decode("utf-8", "replace")
+
+
+def read_sim():
+    imsi, iccid = read_identity(at)
+    ad = crsm(at, 28589, 4)
+    spn = crsm(at, 28486, 17)
+    return dict(imsi=imsi, mnc_digits=(ad[3] & 15) if len(ad) >= 4 else 0,
+                spn=spn[1:].rstrip(b"\xff\0").decode("latin-1") if spn else "",
+                gid1=crsm(at, 28478, 10).hex().upper(), gid2=crsm(at, 28479, 10).hex().upper(), iccid=iccid)
+
+
+def prefix(pattern, value):
+    return bool(re.match("".join("." if c in "xX" else re.escape(c) for c in pattern), value, re.I))
+
+
+def rule_score(rule, sim, operator):
+    fields = {"mccmnc_tuple": (operator, 256, False), "imsi_prefix_xpattern": (sim.get("imsi", ""), 128, True),
+              "iccid_prefix": (sim.get("iccid", ""), 64, True), "gid1": (sim.get("gid1", ""), 32, True),
+              "gid2": (sim.get("gid2", ""), 16, True), "plmn": (sim.get("plmn", ""), 8, False),
+              "spn": (sim.get("spn", ""), 4, False)}
+    score = 0
+    for key, values in rule.items():
+        if key not in fields:
+            return -1  # do not silently ignore an unsupported matching constraint
+        value, weight, starts = fields[key]
+        if not value or not any(prefix(p, value) if starts else p.casefold() == value.casefold() for p in values):
+            return -1
+        score += weight
+    return score
+
+
+def select(sim, database, overrides):
+    imsi = sim.get("imsi", "")
+    if not re.fullmatch(r"\d{14,16}", imsi):
+        raise ValueError("invalid SIM identity")
+    digits = sim.get("mnc_digits")
+    if digits not in (2, 3):
+        possible = {a["mcc"] + a["mnc"] for a in database["apns"]
+                    if a.get("mcc") and a.get("mnc") and imsi.startswith(a["mcc"] + a["mnc"])}
+        # EF_AD without the MNC-length byte (old SIMs): like Android's MccTable,
+        # North American / Caribbean MCCs use 3-digit MNCs, everyone else 2.
+        want = 3 if imsi[:3] in MNC3_MCCS else 2
+        if len(possible) == 1:
+            operator = possible.pop()
+        elif any(len(o) == 3 + want for o in possible):
+            operator = imsi[:3 + want]
+        elif possible:
+            operator = sorted(possible, key=len)[0]
+        else:
+            operator = imsi[:3 + want]          # network not in the database
+    else:
+        operator = imsi[:3 + digits]
+    matched = []
+    generic = []
+    for carrier in database["carriers"]:
+        score = max((rule_score(r, sim, operator) for r in carrier["rules"]), default=-1)
+        if score >= 0:
+            matched.append((score, carrier["id"], carrier))
+        if any(set(r) == {"mccmnc_tuple"} and operator in r["mccmnc_tuple"] for r in carrier["rules"]):
+            generic.append(carrier)
+    chosen = max(matched, key=lambda x: (x[0], x[1]))[2] if matched else {"id": None, "name": operator}
+    mno = min(generic, key=lambda x: x["id"]) if generic else chosen
+    rows = []
+    for apn in database["apns"]:
+        if apn.get("carrier_enabled") == "false":
+            continue
+        if apn.get("mcc") and apn.get("mnc"):
+            if apn["mcc"] + apn["mnc"] != operator:
+                continue
+        elif apn.get("carrier_id") != str(chosen["id"]):
+            continue
+        kind = apn.get("mvno_type", "").lower()
+        if kind:
+            key = {"spn": "spn", "imsi": "imsi_prefix_xpattern", "gid": "gid1", "iccid": "iccid_prefix"}.get(kind)
+            if not key or rule_score({key: apn.get("mvno_match_data", "").split(",")}, sim, operator) < 0:
+                continue
+        if apn.get("carrier_id") and int(apn["carrier_id"]) not in (chosen["id"], mno["id"]):
+            continue
+        rows.append(apn)
+    override = overrides.get(str(chosen["id"]), {})
+    if override.get("apns"):
+        # Replace the subscriber's selected APN types, preserving auxiliary
+        # modem profiles. Verizon requires class2 (FOTA/admin) alongside class1
+        # (IMS); dropping it makes the modem reject every PDN as "ACL".
+        replacements = []
+        for replacement in override["apns"]:
+            # An override changes subscriber-facing settings, not the modem's
+            # profile identity. VZWAPP must retain stock profile_id4/CBS;
+            # dropping it turns an MMS activation into the default APN class.
+            matches = [p for p in rows if p.get("apn", "").casefold() == replacement.get("apn", "").casefold()
+                       and types_of(p) & types_of(replacement)]
+            baseline = max(matches, key=lambda p: (bool(p.get("mvno_type")),
+                           p.get("carrier_id") == str(chosen["id"])), default={})
+            merged = {**baseline, **replacement}
+            # The APN name goes to the network byte for byte (the modem keeps the synchronised spelling). Stock
+            # sends the database row's spelling (US Mobile: "VZWINTERNET", not the help page's "vzwinternet"),
+            # so an override that names a database APN keeps the database's bytes.
+            if baseline.get("apn"):
+                merged["apn"] = baseline["apn"]
+            replacements.append(merged)
+        replaced_types = set().union(*(types_of(p) for p in replacements))
+        rows = replacements + [p for p in rows if not (types_of(p) & replaced_types)]
+
+    def pick(kind):
+        options = []
+        for row in rows:
+            if not row.get("apn"):
+                continue        # some DB rows carry no APN name; unusable for CGDCONT/EAPNSET
+            types = set(row.get("type", "default").split(","))
+            if kind not in types and not (kind in ("default", "mms") and "*" in types):
+                continue
+            rank = 100 * bool(row.get("mvno_type")) + 20 * (row.get("carrier_id") == str(chosen["id"]))
+            rank += 5 * ("IPV4V6" == row.get("protocol")) + (2 if kind == "mms" and row.get("mmsc") else 0)
+            options.append((rank, row))
+        return max(options, key=lambda x: x[0])[1] if options else None
+
+    profiles = {kind: pick(kind) for kind in ("default", "ims", "mms")}
+    if not profiles["default"] and not override.get("apns"):
+        # Fallback 1: the carrier-id filter can discard the network's own APNs when
+        # the chosen carrier / lowest generic carrier id differs from the APN rows'
+        # carrier_id (e.g. 20201, 20404, 26201). Use the operator's plain rows.
+        rows = [a for a in database["apns"]
+                if a.get("carrier_enabled") != "false" and not a.get("mvno_type")
+                and a.get("mcc") and a.get("mnc") and a["mcc"] + a["mnc"] == operator]
+        profiles = {kind: pick(kind) for kind in ("default", "ims", "mms")}
+    if not profiles["default"] and not override.get("apns"):
+        # Fallback 2: unknown network, or only other MVNOs' rows (never borrow another
+        # MVNO's possibly authenticated APN). A blank APN lets the network assign its
+        # default APN (3GPP); flagged so the UI can show "network default".
+        profiles["default"] = {"apn": "", "type": "default,ia,supl", "protocol": "IPV4V6",
+                               "roaming_protocol": "IPV4V6", "network_default": "true"}
+    if not profiles["default"]:
+        raise RuntimeError("No automatic data profile for this SIM")
+    mms_settings = {"userAgent": "Android-Mms/2.0", "uaProfUrl": "http://www.google.com/oha/rdf/ua-profile-kila.xml",
+                    "uaProfTagName": "x-wap-profile", "maxMessageSize": "307200"}
+    for carrier_id in (None, mno["id"], chosen["id"]):
+        for config in database["mms_configs"]:
+            if config["carrier_id"] != carrier_id or (carrier_id is None and config["operator"] != operator):
+                continue
+            conditions = config["conditions"]
+            if any(k not in ("mcc", "mnc", "spn", "gid1", "gid2") for k in conditions):
+                continue
+            actual = {"mcc": operator[:3], "mnc": operator[3:], **sim}
+            if all(re.fullmatch(v, actual.get(k, ""), re.I) for k, v in conditions.items()):
+                mms_settings.update(config["values"])
+    mms_settings.update(override.get("mms_settings", {}))
+    return dict(carrier=chosen["name"], carrier_id=chosen["id"], operator=operator,
+                sim_fingerprint=fingerprint(imsi, sim.get("iccid", "")),
+                profiles=profiles, modem_apns=rows, mms_settings=mms_settings)
+
+
+def quoted(value):
+    value = str(value)
+    if any(c in value for c in ('"', "\r", "\n", "\0")):
+        raise ValueError("invalid character in modem setting")
+    return '"' + value + '"'
+
+
+def types_of(profile):
+    return {t.strip().lower() for t in profile.get("type", "default").split(",") if t.strip()}
+
+
+def ia_profile(config):
+    """Initial-attach APN like Android: the APN whose types include "ia"
+    (Verizon family: VZWIMS "ims,ia"), preferring ims, then default."""
+    for kind in ("ims", "default", "mms"):
+        p = config["profiles"].get(kind)
+        if p and "ia" in types_of(p):
+            return p
+    return config["profiles"]["default"]
+
+
+def bearer_mask(value):
+    value = str(value or "0")
+    if "|" in value:
+        mask = 0
+        for bit in value.split("|"):
+            number = int(bit.strip())
+            if not 0 <= number <= 64:
+                raise ValueError("Invalid bearer technology")
+            if number:
+                mask |= 1 << (number - 1)
+        return mask
+    return int(value)
+
+
+def apn_table_commands(config):
+    """Modem-side APN table, in the exact order/format of the stock MediaTek RIL
+    (libmtk-ril.so RmcDcCommonReqHandler::requestSyncApnTable): lock, clear,
+    per APN user/password (op 1) + parameters (op 2), unlock. The Gen93 modem
+    then selects the initial attach APN itself ("self IA") from the types."""
+    from data_connection import profile_fields
+    cmds = ["AT+EAPNLOCK=1", "AT+EAPNSET"]
+    seen = set()
+    # Sync all matching modem APNs, including fota/admin, emergency and xcap.
+    # The three user-facing profiles are only the contexts used by our apps.
+    selected = [config["profiles"].get(kind) for kind in ("default", "ims", "mms")]
+    for p in selected + config.get("modem_apns", []):
+        if not p or not p.get("apn") or p["apn"].lower() in seen:
+            continue
+        seen.add(p["apn"].lower())
+        types = ",".join(sorted(types_of(p)))
+        if "*" in types:
+            continue        # the stock RIL refuses "support all types" APNs
+        apn,proto,roaming,auth,user,password=profile_fields(p)
+        params = ("type=%s;protocol=%s;roaming_protocol=%s;authtype=%d;carrier_enabled=%d;"
+                  "max_conns=%d;max_conns_time=%d;wait_time=%d;bearer_bitmask=%d;inactive_timer=%d" % (
+                      types, proto, roaming, int(auth),
+                      1 if str(p.get("carrier_enabled", "true")).lower() in ("1", "true") else 0,
+                      int(p.get("max_conns", "0")), int(p.get("max_conns_time", "0")),
+                      int(p.get("wait_time", "0")), bearer_mask(p.get("bearer_bitmask", "0")) or 0x7FFDFFFF, 0))
+        cmds.append("AT+EAPNSET=%s,1,%s,%s" % (quoted(apn), quoted(user), quoted(password)))
+        cmds.append("AT+EAPNSET=%s,2,%s" % (quoted(p["apn"]), quoted(params)))
+    if not config["profiles"].get("ims") and "ims" not in seen:
+        # stock RIL: "hasImsApn = 0, no IMS apn, add default IMS apn settings"
+        cmds.append('AT+EAPNSET="ims",1,"",""')
+        cmds.append('AT+EAPNSET="ims",2,"type=ims;protocol=IPV4V6;roaming_protocol=IPV4V6;authtype=0;'
+                    'carrier_enabled=1;max_conns=0;max_conns_time=0;wait_time=0;bearer_bitmask=2147352575;inactive_timer=0"')
+    cmds.append("AT+EAPNLOCK=0")
+    return cmds
+
+
+def native_profile_table(config):
+    """Stock MtkDcTracker profiles -> request128's MTK structure field order.
+
+    Database bearer bits are unshifted RIL technologies; HIDL uses one extra
+    left shift. network_type_bitmask, when present, wins like TelephonyProvider.
+    MVNO identity has already selected rows; stock RIL.convertToHalDataProfile10
+    clears its MVNO fields. APN class is deliberately not a profile id.
+    """
+    from data_connection import profile_type_mask, profile_fields
+    # ServiceState.rilRadioTechnologyToNetworkType, indexed by RIL technology.
+    network_types = (0,1,2,3,4,4,7,5,6,8,9,10,12,14,13,15,16,17,18,19,20)
+    rows=[];seen=set()
+    for p in [config["profiles"].get(k) for k in ("default","ims","mms")]+config.get("modem_apns",[]):
+        if not p:continue
+        mask=profile_type_mask(p)
+        bearer=bearer_mask(p.get("bearer_bitmask","0"))
+        if "network_type_bitmask" in p:
+            network=bearer_mask(p["network_type_bitmask"])
+            bearer=sum(1<<(ril-1) for ril,kind in enumerate(network_types) if ril and kind and network&(1<<(kind-1)))
+        # XML bearer bits travel through network-type bits in ApnSetting: the
+        # CDMA variants collapse to the same network type, then expand again.
+        elif bearer & ((1<<3)|(1<<4)):
+            bearer |= (1<<3)|(1<<4)
+        if not 0<=bearer<=0x7fffffff:raise ValueError("Invalid carrier bearer mask")
+        profile_type=0 if not bearer else (2 if bearer&0x18f8 else 1)
+        apn,proto,roaming,auth,user,password=profile_fields(p)
+        row=[str(int(p.get("profile_id",0))),apn,proto,roaming,auth,user,password,
+             str(profile_type),str(int(p.get("max_conns_time",0))),str(int(p.get("max_conns",0))),
+             str(int(p.get("wait_time",0))),"1" if str(p.get("carrier_enabled","true")).lower() in ("1","true") else "0",
+             str(mask),str(bearer<<1),str(int(p.get("mtu",0))),"","","0"]
+        if not -1<=int(row[0])<=0x7fffffff or any(not 0<=int(row[k])<=0x7fffffff for k in (8,9,10,14)):
+            raise ValueError("Invalid carrier numeric field")
+        if any(not isinstance(v,str) or len(v.encode())>255 or any(ord(c)<32 or ord(c)==127 for c in v) for v in row):
+            raise ValueError("Invalid carrier profile field")
+        key=tuple(row)
+        if key not in seen:seen.add(key);rows.append(row)
+    if not 1<=len(rows)<=1024:raise ValueError("Invalid carrier profile count")
+    return (str(len(rows))+"\n"+"\n".join(v for row in rows for v in row)+"\n").encode()
+
+
+def sync_native_profiles(config):
+    """Negotiate both before mutating; never fall back after a typed failure."""
+    for operation in ("PROFILES","IA"):
+        capability=at(f"AT+FLIP{operation}=?")
+        if not re.search(rf"(?m)^\+FLIP{operation}: 1\s*$",capability):return False
+        if not re.search(r"(?m)^OK\s*$",capability):raise RuntimeError("Could not query native data profiles")
+    from data_connection import profile_fields
+    # Validate and serialize both before either native operation changes state.
+    profiles=native_profile_table(config)
+    initial_attach=("\n".join(profile_fields(ia_profile(config)))+"\n").encode()
+    from flip_atomic import write_bytes
+    from carrier_pack import _lock
+    # Reuse the bounded foreground lock and the data-context ownership boundary;
+    # another setup/profile publisher cannot replace the batch before it is read.
+    with _lock("/run/lock/flip-data.lock"):
+        try:
+            # read by the RIL's bridge as stock's radio user (docs/platform/privileges.md)
+            write_bytes("/run/flip-data-profiles.args",profiles,0o640,owner=(0,1001))
+            write_bytes("/run/flip-initial-attach.args",initial_attach,0o640,owner=(0,1001))
+            if not re.search(r"(?m)^OK\s*$",at("AT+FLIPPROFILES",timeout=75)):
+                raise RuntimeError("Could not synchronize native data profiles")
+            if not re.search(r"(?m)^OK\s*$",at("AT+FLIPIA",timeout=75)):
+                raise RuntimeError("Could not synchronize native initial attach")
+        finally:
+            # Native constructors own their copies before returning. Keep no
+            # credential-bearing request files after this transaction, including
+            # failures. Attempt both removals even when the first one fails.
+            try:Path("/run/flip-data-profiles.args").unlink(missing_ok=True)
+            finally:Path("/run/flip-initial-attach.args").unlink(missing_ok=True)
+    return True
+
+
+def context_definitions(reply):
+    result = {}
+    if not re.search(r"(?m)^OK\s*$", reply):
+        return result
+    for line in reply.splitlines():
+        if not line.startswith("+CGDCONT:"):
+            continue
+        try:
+            fields = next(csv.reader([line.split(":", 1)[1]], skipinitialspace=True, strict=True))
+            if len(fields) >= 3:
+                result[int(fields[0])] = (fields[1].upper(), fields[2].lower())
+        except (ValueError, csv.Error):
+            continue
+    return result
+
+
+def apply(config):
+    # Experimental paired native path; never mix raw definitions/table/IA after
+    # a typed handoff. Both interfaces are negotiated before any native update.
+    typed = os.environ.get("FLIP_CARRIER_TYPED_PROFILES", "0") == "1"
+    table = os.environ.get("FLIP_CARRIER_APN_TABLE", "1") == "1"
+    if typed and table and sync_native_profiles(config):return
+    # The stock RIL may already own a matching definition while NAS is attaching.
+    # Preserve it instead of rewriting it. A rejected write counts as success only
+    # after read-back proves the exact desired protocol/APN, never from ERROR alone.
+    existing = context_definitions(at("AT+CGDCONT?"))
+    for cid, kind in ((1, "default"), (2, "ims"), (3, "mms")):
+        p = config["profiles"].get(kind)
+        if not p:
+            continue
+        wanted = (p.get("protocol", "IP").upper(), p["apn"].lower())
+        if existing.get(cid) == wanted:
+            continue
+        command = f'AT+CGDCONT={cid},{quoted(p.get("protocol", "IP"))},{quoted(p["apn"])}'
+        for attempt in range(3):
+            if re.search(r"(?m)^OK\s*$", at(command)):
+                break
+            existing = context_definitions(at("AT+CGDCONT?"))
+            if existing.get(cid) == wanted:
+                break
+            if attempt == 2:
+                raise RuntimeError(f"Could not set {kind} context")
+            time.sleep(attempt + 1)
+    # Typed synchronization is traced/host-tested, but its live data lifecycle
+    # failed sustained IMS acceptance. Keep the accepted raw startup by default.
+    if table:
+        commands = apn_table_commands(config)
+        if not re.search(r"(?m)^OK\s*$", at(commands[0])):
+            raise RuntimeError("Could not lock the modem APN table")
+        try:
+            for command in commands[1:-1]:
+                if not re.search(r"(?m)^OK\s*$", at(command)):
+                    raise RuntimeError("Could not synchronize the modem APN table")
+        finally:
+            # Attempt unlock on socket errors/timeouts as well as modem errors.
+            # Do not include APN credentials in exceptions or UI messages.
+            if not re.search(r"(?m)^OK\s*$", at(commands[-1])):
+                raise RuntimeError("Could not unlock the modem APN table")
+    p = ia_profile(config)
+    from data_connection import profile_fields
+    apn,proto,roaming,auth,user,password=profile_fields(p)
+    command = 'AT+EIAAPN=' + ','.join((quoted(apn), "0", quoted(proto),quoted(roaming),auth,quoted(user),quoted(password)))
+    if not re.search(r"(?m)^OK\s*$", at(command)):
+        raise RuntimeError("Could not set MediaTek initial-attach profile")
+
+
+def pack_coordinator():
+    from carrier_pack import Coordinator, Paths
+    paths=Paths(data=os.environ.get('FLIP_CARRIER_PACK_DATA','/usr/local/share/flip/carrier-pack'))
+    return Coordinator(paths)
+
+
+def prepare_pack(coordinator, config, owner):
+    from carrier_pack import Pending
+    try:
+        coordinator.prepare(config,at,expected_owner=owner)
+    except Pending:
+        print('Carrier setup pending',file=sys.stderr)
+        raise SystemExit(75)
+    except Exception:
+        # Publication uncertainty, malformed stores and reset refusal are not
+        # ordinary APN retries. Keep diagnostics private and never retry blindly.
+        print('Operator pack setup failed; configuration left for review',file=sys.stderr)
+        raise SystemExit(78)
+
+
+def main():
+    mode = sys.argv[1] if len(sys.argv) > 1 else "auto"
+    coordinator=None;owner=None
+    if mode=='auto':
+        try:
+            coordinator=pack_coordinator()
+            owner=coordinator._owner()
+        except Exception:
+            print('Radio owner is unavailable for carrier setup',file=sys.stderr)
+            raise SystemExit(78)
+    with open(DATA) as source:
+        database = json.load(source)
+    overrides = {}
+    if os.path.exists(OVERRIDES):
+        with open(OVERRIDES) as source:
+            overrides = json.load(source)
+    if mode == "select":
+        sim = json.load(open(sys.argv[2]))
+    else:
+        tries = 20 if mode == "auto" else 3 if mode == "domain" else 1
+        for attempt in range(tries):
+            try:
+                sim = read_sim()
+                break
+            except RuntimeError:
+                if attempt == tries - 1:
+                    if mode == "domain":
+                        raise SystemExit(3)      # no readable SIM: nothing to compare or apply
+                    raise
+                time.sleep(1)
+    config = select(sim, database, overrides)
+    if mode == "domain":
+        # What a successful auto run applies: the SIM identity and the selected
+        # configuration (pack, profiles, overrides). Only a digest leaves the process.
+        canonical = json.dumps(dict(sim=sim, config=config), sort_keys=True, ensure_ascii=True)
+        print(hashlib.sha256(canonical.encode()).hexdigest()[:32])
+        return
+    if mode == "auto":
+        prepare_pack(coordinator,config,owner)
+        apply(config)
+        path = "/etc/flip/carrier.json"
+        os.makedirs("/etc/flip", exist_ok=True)
+        temporary = path + f".{os.getpid()}"
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        if os.geteuid() == 0:                       # flip-mobiled reads the SIM fingerprint as stock's radio user
+            os.fchown(fd, -1, 1001); os.fchmod(fd, 0o640)
+        with os.fdopen(fd, "w") as f:
+            json.dump(config, f, ensure_ascii=False, indent=2); f.write("\n")
+        os.replace(temporary, path)
+        runtime_settings(sim,config,database)
+        try:
+            publish_line1()
+        except OSError as error:                    # the store's own number is optional: setup goes on
+            print(f"Own number not saved: {error.strerror}", file=sys.stderr)
+        # MTK's single-SIM boot uses the modem's normal PS allowance (EGTYPE=1).
+        # EGTYPE=4 belongs to Android's multi-SIM data-allow path and returns
+        # EATT ERROR: ACL on this device. The coordinator defers radio power.
+        if os.environ.get("FLIP_CARRIER_CONFIG_ONLY", "0") != "1":
+            for command in ("AT+EGTYPE=1", "AT+EFUN=1"):
+                if not re.search(r"(?m)^OK\s*$", at(command)):
+                    raise RuntimeError("Profiles saved, but the radio could not be enabled")
+        print(f'{config["carrier"]}: data, IMS and MMS profiles configured')
+    elif mode in ("probe", "select"):
+        print(json.dumps(config, ensure_ascii=False, indent=2))
+    else:
+        raise ValueError("usage: flip-carrier auto|probe|domain|select SIM.json")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, RuntimeError) as error:
+        print(f"Carrier setup: {error}", file=sys.stderr)
+        sys.exit(1)

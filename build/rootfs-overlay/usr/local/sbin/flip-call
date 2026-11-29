@@ -1,0 +1,268 @@
+#!/usr/bin/python3 -B
+"""Call actions with stock speech routing and checked modem completion."""
+import fcntl
+import json
+from pathlib import Path
+import re
+import signal
+import sqlite3
+import subprocess
+import sys
+import time
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib/flip"))   # as flip-message: works from a tree too
+from call_store import AUDIO_LOCK, CALL, CallStore, INSTANCE
+import flip_run
+
+# Call audio follows the latest call list and has one owner, the hook the radio adapter runs on every change.
+OWNER = "/usr/local/sbin/flip-call-event"
+
+
+class CallEnded(RuntimeError):
+    """The call an action names is no longer listed by the adapter: nothing was sent to the radio."""
+
+
+def audio(*args):
+    result = subprocess.run(["flip-audio-native", *args], text=True,
+                            capture_output=True, timeout=70)
+    if result.returncode:
+        raise RuntimeError("Call audio unavailable")
+
+
+def modem(command):
+    result = subprocess.run(["flip-modem", "at", command], text=True,
+                            capture_output=True, timeout=90)
+    lines = result.stdout.strip().splitlines()
+    if "ERROR not allowed" in (line.strip() for line in lines):
+        raise RuntimeError("Not allowed")       # the dial guard of an unattended test run refused it
+    if "ERROR call ended" in (line.strip() for line in lines):
+        raise CallEnded("Call ended")
+    if "ERROR call action busy" in (line.strip() for line in lines):
+        raise RuntimeError("Busy")              # another hold/resume or a key tone is in progress: nothing was sent
+    if result.returncode or not lines or lines[-1].strip() != "OK":
+        raise RuntimeError("Call request failed")
+
+
+CALLS = "/run/flip-modem.sock.calls"
+USAGE = ("usage: flip-call dial NUMBER [--hold IDENTITY] | answer [--call IDENTITY [--hold IDENTITY] [--end IDENTITY]...]"
+         " | hangup [--call IDENTITY]... [--resume IDENTITY] | swap --hold IDENTITY --resume IDENTITY"
+         " | route --call IDENTITY | hold|resume --call IDENTITY | speaker|receiver")
+
+
+def listed_states():
+    """The states of the calls the adapter lists now (its snapshot); None when it cannot be read."""
+    try:
+        lines = Path(CALLS).read_text().splitlines()[1:]
+    except (OSError, UnicodeError):
+        return None
+    if lines == ["+FLIPCALL: idle"]:
+        return []
+    calls = [CALL.fullmatch(line) for line in lines]
+    return [int(call[1]) for call in calls] if all(calls) else None
+
+
+def settled(test, seconds=5.0):
+    """Waits until the listed calls pass TEST (or SECONDS go by); whether they did."""
+    deadline = time.monotonic() + seconds
+    while True:
+        states = listed_states()
+        if states is not None and test(states):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
+
+
+def hold(instance):
+    modem("AT+FLIPHOLD=" + instance)
+
+
+def resume(instance):
+    modem("AT+FLIPRESUME=" + instance)
+
+
+def emergency_admission(number):
+    """Use early admission only when the running RIL reports support."""
+    if len(number) > 16:
+        return False
+    try:
+        result = subprocess.run(["flip-modemd", "-c", "AT+FLIPECC=" + number],
+                                text=True, capture_output=True, timeout=3)
+        lines = result.stdout.strip().splitlines()
+        if result.returncode or len(lines) != 2 or lines[1] != "OK":
+            return False
+        decision = json.loads(lines[0])
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return False
+    return (isinstance(decision, dict) and type(decision.get("admission")) is int
+            and decision["admission"] == 1 and decision.get("candidate") is True)
+
+
+def call_log(action, *args):
+    """Record a decline in the call log; never let the log stop or delay a hang-up for long."""
+    try:
+        store = CallStore(wait=2)
+        try:
+            return getattr(store, action)(*args)
+        finally:
+            store.close()
+    except (OSError, sqlite3.Error) as error:
+        print(f"Call history: {error}", file=sys.stderr)
+
+
+def settle_audio():
+    """Ask the owner to apply the call list as it is now: a failed answer or dial leaves speech open, and the next
+    call may already ring. Never this action's own cleanup (it could reach that next call), and its failure never
+    changes the action's result."""
+    try:
+        subprocess.Popen([OWNER], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True, close_fds=True)
+    except OSError as error:
+        print(f"Call audio: {error}", file=sys.stderr)
+
+
+def hangup(instance, decline=True):
+    # Only the call the interface names (instance: the adapter's identity of it, "+FLIPCALLID") is ended: the adapter
+    # refuses one that has ended, so a late hang-up never reaches the next call on the same index. A ringing call
+    # ended here is Declined, not Missed, only when the radio confirms this hang-up for that same call. A call routed
+    # to voicemail (decline False, from the ring hook) is never noted as declined: stock logs it Missed.
+    declining = decline and instance and call_log("decline_begin", instance)
+    confirmed = False
+    try:
+        modem(f"AT+FLIPEND={instance}" if instance else "ATH")
+        confirmed = True
+    except CallEnded:
+        return "ENDED"
+    finally:                      # failure, timeout or SIGTERM: not declined
+        if declining:
+            call_log("decline_end", declining, confirmed)
+        settle_audio()
+    return "OK"
+
+
+def answer(instance, end=(), held=None):
+    # A waiting call (another call listed), as stock ImsPhoneCallTracker and Telecom answer it: a held call in the way
+    # is ended first (CallsManager "Disconnect held call ... before holding active call"), the active call is held
+    # and confirmed held, then the waiting call is answered; speech is open already and keeps its route.
+    for other in end:
+        hangup(other, decline=False)
+    if held:
+        hold(held)
+    # Stock routes speech before answering. Both happen under the audio owner's lock, so it never applies a call
+    # list between the two, and the adapter answers only the call named, while it rings: a call that ended while
+    # the speech route was opening is never answered, nor the next call on its index.
+    try:
+        with open(AUDIO_LOCK, "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if not end and not held and not any(state < 4 for state in listed_states() or []):
+                audio("call", "receiver")       # no call has speech yet (unreadable list: as before)
+            modem(f"AT+FLIPANSWER={instance}" if instance else "ATA")
+    except BaseException:
+        settle_audio()
+        raise
+
+
+def end_calls(instances, held=None):
+    """Ends each call named, in order. HELD: a held call taken back afterwards (stock CallsManager.markCallAsRemoved:
+    a call ended here leaves a lone held foreground call, which is unheld), once the ended calls have left the list
+    and no call rings; it staying held is said, never an error of the ending."""
+    result = "ENDED"
+    for instance in instances:
+        result = "OK" if hangup(instance) == "OK" else result
+    if held and settled(lambda states: states and all(state == 1 for state in states)):
+        try:
+            resume(held)
+        except (CallEnded, RuntimeError) as error:
+            print(f"Held call not resumed: {error}", file=sys.stderr)
+    return result
+
+
+def dial(number, held=None):
+    if held:
+        hold(held)                  # stock holds the active call before dialling another (holdActiveCallForPendingMo)
+    try:
+        if emergency_admission(number):
+            # The radio rechecks this number and the call-state hook owns
+            # speech setup. A failed or ambiguous submission is never retried.
+            modem("AT+FLIPECCDIAL=" + number)
+        else:
+            if not held and not any(state < 4 for state in listed_states() or []):
+                audio("call", "receiver")       # no call has speech yet: beside a held call it keeps its route
+            try:
+                modem("ATD" + number + ";")
+            except BaseException:
+                settle_audio()
+                raise
+    except BaseException:
+        if held:                    # the new call failed: the held one is taken back
+            try:
+                resume(held)
+            except (CallEnded, RuntimeError) as error:
+                print(f"Held call not resumed: {error}", file=sys.stderr)
+        raise
+
+
+def options(args, allowed):
+    """--NAME IDENTITY pairs; --call may repeat. Every identity in the adapter's format."""
+    found = {}
+    if len(args) % 2:
+        raise ValueError(USAGE)
+    for flag, value in zip(args[::2], args[1::2]):
+        name = flag[2:]
+        if not flag.startswith("--") or name not in allowed or not INSTANCE.fullmatch(value) or \
+                (name in found and name != "call"):
+            raise ValueError(USAGE)
+        found.setdefault(name, []).append(value)
+    return found
+
+
+def main():
+    args = sys.argv[1:]
+    if len(args) in (2, 4) and args[0] == "dial":
+        number = args[1]
+        if not re.fullmatch(r"\+?[0-9*#]{1,40}", number):
+            raise ValueError("Enter a valid phone number")
+        dial(number, options(args[2:], ("hold",)).get("hold", [None])[0])
+    elif args[:1] == ["hangup"]:
+        found = options(args[1:], ("call", "resume"))
+        if "resume" in found or len(found.get("call", [])) > 1:
+            print(end_calls(found["call"], found.get("resume", [None])[0]))
+        else:
+            print(hangup(found.get("call", [None])[0]))
+        return
+    elif args[:1] == ["answer"]:
+        found = options(args[1:], ("call", "hold", "end"))
+        if len(found.get("call", [])) > 1 or ("call" not in found and found):
+            raise ValueError(USAGE)
+        answer(found.get("call", [None])[0], found.get("end", []), found.get("hold", [None])[0])
+    elif args[:1] == ["swap"]:
+        # Stock ImsPhoneCallTracker.switchWaitingOrHoldingAndActive: the active call is held, and once it is held
+        # the held one is resumed. A failed resume leaves both held, as the radio lists them.
+        found = options(args[1:], ("hold", "resume"))
+        if set(found) != {"hold", "resume"}:
+            raise ValueError(USAGE)
+        hold(found["hold"][0])
+        resume(found["resume"][0])
+    elif len(args) == 3 and args[:2] == ["route", "--call"] and INSTANCE.fullmatch(args[2]):
+        print(hangup(args[2], decline=False))         # stock "Route to voicemail": ended unanswered, logged Missed
+        return
+    elif args[:1] in (["hold"], ["resume"]) and len(args) == 3 and args[1] == "--call" and INSTANCE.fullmatch(args[2]):
+        # Only the call named, by the IMS requests 2084/2085, confirmed by the radio's call-progress indication
+        # (rild-callctl.h). Nothing else changes here: the call list the adapter publishes says what the call is
+        # now, and the audio owner keeps speech open while a call is active or held. "Call ended": nothing sent.
+        modem(("AT+FLIPHOLD=" if args[0] == "hold" else "AT+FLIPRESUME=") + args[2])
+    elif args in (["speaker"], ["receiver"]):
+        if args[0] == "speaker" and flip_run.marker("/run/flip-quiet-test"):   # root's marker only
+            raise RuntimeError("Earpiece only")
+        audio("call", args[0])
+    else:
+        raise ValueError(USAGE)
+    print("OK")
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda number, frame: sys.exit(143))
+    try:
+        main()
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(1)

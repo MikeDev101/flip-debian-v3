@@ -1,0 +1,435 @@
+#!/bin/sh
+# WiFi on the TCL flip using the stock MediaTek connectivity stack.
+#
+#   flip-wifi connsys            only the shared connsys (WMT) core (used by flip-bt)
+#   flip-wifi up                 load connsys (WMT) + WLAN driver, bring up wlan0
+#   flip-wifi connect SSID --stdin   password: one line on stdin (blank = open network); associate, DHCP,
+#                                    and only then save it beside the networks already saved.
+#                                    Exit 0 connected and saved; 3 connected, but the saved list could not be
+#                                    confirmed on disk; 1 not connected (the saved list is unchanged)
+#   flip-wifi connect SSID PSK   older form, kept for scripts: the password is then on this command line
+#   flip-wifi scan               networks in range: dBm, hex name, open|secured, saved|new, connected|-, name
+#   flip-wifi join SSID          connect to an already-saved network (no password; same verify-then-save steps)
+#   flip-wifi saved              saved networks, most preferred first
+#   flip-wifi forget SSID        remove one saved network
+#   Wherever SSID appears, `--hex <hex name>` names the network exactly, whatever bytes it contains.
+#   flip-wifi reconnect          rejoin the best saved network in range
+#   flip-wifi down               stop wpa_supplicant/dhcpcd, power WLAN off
+#   flip-wifi pause              airplane mode on: off, and remembered to come back if it was on
+#   flip-wifi resume             airplane mode off: on again if it was on before or turned on since
+#   flip-wifi status
+# up, reconnect, connect, join and down save the choice for the next start (radio-preference); exit 3 after
+# up, reconnect, down, pause or resume: done, but that choice could not be saved.
+# Wi-Fi hotspot (flip-hotspot): station Wi-Fi and the hotspot are exclusive, as on stock. up, reconnect, connect
+# and join turn a running hotspot off first; scan is refused while it holds the radio. The hotspot's own calls
+# (FLIP_HOTSPOT_INTERNAL=1: up, down, reconnect) leave the saved choice alone (stock tf_wifi_saved_state: Wi-Fi
+# comes back as it was when the hotspot ends, or at the next boot after a power loss).
+#
+# The vendor daemons (wmt_loader, wmt_launcher) are bionic binaries; they run
+# against the Android runtime in /opt/android (reachable through the /system,
+# /vendor and /apex symlinks in /). android-shim provides logd and the
+# property service; background output uses its bounded private collector.
+set -u
+A=/opt/android
+M=$A/vendor/lib/modules
+PROPS=/run/android-props
+WPA_CONF=${FLIP_WIFI_CONF:-/etc/wpa_supplicant/wpa_supplicant-wlan0.conf}
+export FLIP_WIFI_CONF="$WPA_CONF"
+CONFIG=${FLIP_WIFI_CONFIG_TOOL:-/usr/local/sbin/flip-wifi-config}
+BB=${FLIP_BUSYBOX:-/usr/local/sbin/busybox}
+ETC=${FLIP_ETC:-/etc/flip}
+LOCKS=${FLIP_LOCK_DIR:-/run/lock}
+PREFERENCE=${FLIP_RADIO_PREFERENCE:-${0%/*}/../lib/flip/radio-preference}
+[ -r "$PREFERENCE" ] || PREFERENCE=/usr/local/lib/flip/radio-preference
+. "$PREFERENCE"
+HOTSPOT_OWNER=${0%/*}/../lib/flip/hotspot-owner
+[ -r "$HOTSPOT_OWNER" ] || HOTSPOT_OWNER=/usr/local/lib/flip/hotspot-owner
+. "$HOTSPOT_OWNER"
+RUN_FILE=${FLIP_RUN_FILE:-${0%/*}/../lib/flip/flip-run.sh}
+[ -r "$RUN_FILE" ] || RUN_FILE=/usr/local/lib/flip/flip-run.sh
+. "$RUN_FILE"
+
+log() { echo "flip-wifi: $*"; { echo "flip-wifi: $*" > /dev/kmsg; } 2>/dev/null || true; }   # never the caller's exit status
+die() { log "ERROR: $*"; exit 1; }
+wait_for() {  # wait_for SECONDS TEST...
+	t=$1; shift
+	while [ "$t" -gt 0 ]; do "$@" && return 0; sleep 1; t=$((t - 1)); done
+	return 1
+}
+loaded() { grep -q "^$1 " /proc/modules; }
+prop_is() { android-shim --wait-property "$PROPS" "$1" "$2" 0; }
+sar_state() {
+    # Existing native radio owner watches this atomic input. A new power-on
+    # publishes even if the prior value was1: the driver lost its profile.
+    # root's folder (run_dir), and the name replaced, never moved into: group system may create names there
+    run_dir /run/flip-device 2775 0:1000 || return 1
+    sar_temp=$(mktemp /run/flip-device/.wifi-XXXXXX) || return 1
+    printf '%s\n' "$1" > "$sar_temp"
+    chmod 0640 "$sar_temp"                        # the RIL's bridge reads it as radio (privileges.md)
+    mv -f -T "$sar_temp" /run/flip-device/wifi
+}
+
+# connsys (WMT) core shared by WiFi and Bluetooth: modules, loader, launcher
+connsys() {
+	mkdir -p /run/lock
+	flock -x -o /run/lock/flip-connsys-start.lock "$0" _connsys
+}
+connsys_start() {
+	/etc/init.d/flip-nvram start || die "radio calibration unavailable"
+	[ "$(cat /proc/sys/kernel/pid_max)" -le 65535 ] || echo 32768 > /proc/sys/kernel/pid_max  # 32-bit bionic limit
+	mkdir -p /dev/socket
+	if ! pgrep -x android-shim >/dev/null; then
+		/etc/init.d/flip-android start || die "vendor property service unavailable"
+	fi
+	loaded wmt_drv || insmod $M/wmt_drv.ko || die "insmod wmt_drv"
+	/usr/local/sbin/busybox mdev -s
+	wait_for 10 test -c /dev/wmtdetect || die "/dev/wmtdetect missing"
+
+	if ! prop_is vendor.connsys.driver.ready yes; then
+		log "running wmt_loader"
+		timeout 60 android-as wmt_loader android-run --logged /vendor/bin/wmt_loader          # stock's system user
+		/usr/local/sbin/busybox mdev -s
+		pgrep -f "wmt_launcher" >/dev/null || {
+			log "starting wmt_launcher"
+			android-as wmt_launcher android-run --logged /vendor/bin/wmt_launcher -p /vendor/firmware/ -o 1 >/dev/null 2>&1 &
+		}
+		android-shim --wait-property "$PROPS" vendor.connsys.driver.ready yes 60000 || die "connectivity driver did not become ready"
+	fi
+}
+
+up() {
+	mkdir -p /run/lock
+	flock -x -o /run/lock/flip-wifi-start.lock "$0" _up
+}
+up_start() {
+	connsys
+
+	loaded wmt_chrdev_wifi || insmod $M/wmt_chrdev_wifi.ko || die "insmod wmt_chrdev_wifi"
+	loaded wlan_drv_gen2 || insmod $M/wlan_drv_gen2.ko || die "insmod wlan_drv_gen2"
+	/usr/local/sbin/busybox mdev -s
+	wait_for 10 test -c /dev/wmtWifi || die "/dev/wmtWifi missing"
+	# Stock init.wlan_drv.rc starts this peer after loading both modules.
+	# It copies factory calibration/identity into the driver before power-on.
+	if ! pgrep -x wlan_assistant >/dev/null; then
+		[ -x "$A/vendor/bin/wlan_assistant" ] || die "Wi-Fi calibration helper missing"
+		start-stop-daemon --start --background --make-pidfile --pidfile /run/wlan-assistant.pid \
+			--exec /vendor/bin/wlan_assistant --startas /bin/sh -- -c \
+			'exec /usr/local/bin/android-as wlan_assistant /usr/local/bin/android-run --logged /vendor/bin/wlan_assistant'
+	fi
+	android-shim --wait-property "$PROPS" vendor.mtk.nvram.ready 1 8000 || die "Wi-Fi calibration did not become ready"
+	echo 1 > /dev/wmtWifi || die "power on via /dev/wmtWifi"
+	wait_for 20 test -d /sys/class/net/wlan0 || die "wlan0 did not appear"
+	ip link set wlan0 up
+	sar_state 1
+	log "wlan0 up"
+}
+
+# Clock from the network, then the hardware clock from it. Both failures are reported, neither is fatal.
+# It outlives this command, so it must hold none of the caller's pipes (the GUI waits for them to close) and
+# never the password input: its three standard files are detached, and what it has to say goes to the kernel log.
+klog() { { echo "flip-wifi: $*" > /dev/kmsg; } 2>/dev/null || true; }
+# Network time, the second source of "Automatic date & time" (stock NtpTrustedTime; its default server on this
+# phone's build is pool.ntp.org). flip-nitz asks by SNTP and applies the stock rules: only with automatic time on,
+# only while telephony has given no time in the last day, the system clock past the stock threshold, then the
+# hardware clock. Names are resolved here (the tool is static); at most four addresses are tried in turn.
+# (Not `busybox ntpd`: the pinned busybox has no such applet.)
+NTP_SERVER=${FLIP_NTP_SERVER:-pool.ntp.org}
+NITZ=${FLIP_NITZ_TOOL:-/usr/local/sbin/flip-nitz}
+sync_clock() {
+	(
+		set --
+		for address in $(getent ahosts "$NTP_SERVER" 2>/dev/null | awk '!seen[$1]++ { print $1 }' | head -n 4); do
+			set -- "$@" --sntp "$address"
+		done
+		[ $# -gt 0 ] || { klog "network time not obtained: the server's name did not resolve"; exit 0; }
+		status=0; "$NITZ" --apply "$@" || status=$?
+		case $status in
+		0) ;;                                   # set, already right, telephony time in use, or automatic time off
+		1) klog "ERROR: network time: a clock could not be updated" ;;
+		3) klog "network time not obtained: no server answered" ;;
+		*) klog "ERROR: network time: the time tool refused ($status)" ;;
+		esac
+	) </dev/null >/dev/null 2>&1 &
+}
+
+# Every initial lease has a deadline; the supplicant may stay available for
+# later event-driven recovery, but a foreground operation cannot wait forever.
+# ---- Address lifecycle -------------------------------------------------------------------------------------
+# One owner asks for addresses: flip-wifi-event. A connection attempt calls it directly and waits (address_now);
+# for every association that happens later (boot out of range, another saved network, a drop and rejoin) the
+# supplicant's own events call it through a watcher: `wpa_cli -a`, which sleeps on the control socket.
+# Left to itself wpa_cli also asks the supplicant "PING" every 5 s, only to exit when the supplicant is gone
+# (measured on the phone: both processes woke every 5 s around the clock). A supplicant is never
+# started without this watcher being stopped and started again (supplicant_start), so nothing waits for that
+# exit: the question is asked once a day (-G; wpa_cli has no "never").
+# Each start of the supplicant is a new generation. The watcher and everything it starts carry the generation
+# they belong to and may not act or record a result once it has changed.
+EVENT=${FLIP_WIFI_EVENT_TOOL:-/usr/local/sbin/flip-wifi-event}
+WRUN=${FLIP_WIFI_RUN:-/run/flip-wifi}
+export FLIP_WIFI_RUN="$WRUN"
+born() { awk '{sub(/^.*\) /, ""); print $20}' "/proc/$1/stat" 2>/dev/null; }      # start time: tells a reused pid apart
+generation() { cat "$WRUN/generation" 2>/dev/null || echo 0; }
+address_env() { FLIP_WIFI_GENERATION=$(generation) FLIP_WIFI_AFTER_ADDRESS="$0 _clock" "$@"; }
+address_now() { address_env "$EVENT" wlan0 ACQUIRE </dev/null; }
+# Stop only the process we started: same pid, same start time, and it is a wpa_cli.
+stop_recorded() {   # stop_recorded FILE NAME [children-first]
+	[ -r "$1" ] || return 0
+	read -r pid start < "$1" || { rm -f "$1"; return 0; }
+	case "$pid" in ''|*[!0-9]*) rm -f "$1"; return 0 ;; esac
+	if [ "$(born "$pid")" = "$start" ] && [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = "$2" ]; then
+		for signal in TERM KILL; do
+			if [ "${FLIP_WIFI_TEST_FAULT:-}" != process-survives ]; then
+				[ -z "${3:-}" ] || pkill "-$signal" -P "$pid" 2>/dev/null     # what it started first, while it is still the parent
+				kill "-$signal" "$pid" 2>/dev/null
+			fi
+			for wait in 1 2 3 4 5 6 7 8 9 10; do [ "$(born "$pid")" = "$start" ] || break; sleep 0.2 2>/dev/null || sleep 1; done
+		done
+		[ "$(born "$pid")" != "$start" ] || return 1               # still there: the record is kept
+	fi
+	rm -f "$1"
+}
+# Before the network can change: new generation (late results are refused), watcher gone, any address request
+# still in flight cancelled, every lease client of the interface stopped and its address dropped. Bounded.
+# Non-zero when any of that could not be done: the caller must then leave the network as it is.
+watcher_stop() {
+	# radio may read it (flip-mobiled watches the address record: inotify needs read); only root sets the group
+	mkdir -p "$WRUN" && { [ "$(id -u)" -ne 0 ] || chgrp 1001 "$WRUN"; } && chmod 750 "$WRUN" ||
+		{ log "ERROR: Wi-Fi state directory unusable"; return 1; }
+	next=$(( $(generation) + 1 ))
+	{ printf '%s\n' "$next" > "$WRUN/generation.new" && mv -fT "$WRUN/generation.new" "$WRUN/generation"; } 2>/dev/null ||
+		{ rm -f "$WRUN/generation.new"; log "ERROR: Wi-Fi state not writable"; return 1; }
+	stop_recorded "$WRUN/watcher.id" wpa_cli || { log "ERROR: the address watcher did not stop"; return 1; }
+	rm -f "$WRUN/watcher" "$WRUN/watcher.pid"
+	stop_recorded "$WRUN/action" flip-wifi-event children || { log "ERROR: an address request did not stop"; return 1; }
+	# Under the event lock (so nothing is in flight), by the one owner of lease clients.
+	FLIP_WIFI_LOCK_WAIT="${FLIP_WIFI_ACTION_WAIT:-5}" "$EVENT" wlan0 RELEASE </dev/null >/dev/null 2>&1 ||
+		{ log "ERROR: the previous address client could not be stopped"; return 1; }
+}
+# The network stays as it was after a refused change: look after it again.
+watch_again() { ! pkill -0 -f "wpa_supplicant.*wlan0" 2>/dev/null || watcher_start || true; }
+# After the supplicant runs. A watcher that cannot start is said, and shown by `flip-wifi status`: the current
+# connection is unaffected, but a network joined later would get no address.
+watcher_start() {
+	rm -f "$WRUN/watcher.pid"
+	if address_env timeout "${FLIP_WIFI_WATCHER_WAIT:-5}" wpa_cli -B -i wlan0 -G 86400 -P "$WRUN/watcher.pid" -a "$EVENT" </dev/null >/dev/null 2>&1 &&
+		read -r pid < "$WRUN/watcher.pid" 2>/dev/null && [ -n "$(born "$pid")" ]; then
+		printf '%s %s\n' "$pid" "$(born "$pid")" > "$WRUN/watcher.id"; echo running > "$WRUN/watcher"
+		# An association that completed before the watcher was listening produced no event: look once now.
+		( address_env "$EVENT" wlan0 CONNECTED ) </dev/null >/dev/null 2>&1 &
+		return 0
+	fi
+	echo failed > "$WRUN/watcher"
+	log "ERROR: address watcher not started: a network joined later will get no address until Wi-Fi is restarted"
+	return 1
+}
+REFUSED="Wi-Fi left as it was: its previous address handling could not be stopped"
+supplicant_start() {     # supplicant_start CONFIG: the only place a supplicant is started; only after watcher_stop
+	pkill -f "wpa_supplicant.*wlan0" ; sleep 1
+	wpa_supplicant -B -i wlan0 -D nl80211 -c "$1"
+}
+supplicant_kill() { pkill -f "wpa_supplicant.*wlan0"; rm -f "$WRUN/network"; }
+supplicant_restart() {   # 0 started; 1 not started; 2 refused, nothing changed (the old address owner is still there)
+	watcher_stop || { watch_again; return 2; }
+	supplicant_start "$1" || return 1
+}
+supplicant_stop() {      # the supplicant is stopped in any case; non-zero when something of the address side is left
+	watcher_stop; stopped=$?
+	supplicant_kill
+	return "$stopped"
+}
+
+# After a failed attempt: the saved networks are exactly as before; go back to them if there are any.
+restore_previous() {
+	"$CONFIG" discard
+	if [ ! -s "$WPA_CONF" ]; then supplicant_stop || true; return 0; fi
+	supplicant_restart "$WPA_CONF" || { log "previous networks not restored"; return 0; }
+	watcher_start || true                             # it gets its address when it associates
+}
+
+# A network is named either by its name or exactly, whatever bytes it contains, as `--hex <hex name>` (the form
+# `scan` and `saved` print). name_args: "SSID" or "--hex HEX" -> $name_a [$name_b], remaining arguments in $rest_n.
+name_args() {
+	if [ "${1:-}" = --hex ]; then [ $# -ge 2 ] || return 1; name_a=--hex; name_b=$2; name_n=2
+	else [ $# -ge 1 ] || return 1; name_a=$1; name_b=; name_n=1; fi
+}
+config_named() {   # config_named SUBCOMMAND: the config tool with the network name parsed by name_args
+	if [ -n "$name_b" ]; then "$CONFIG" "$1" "$name_a" "$name_b"; else "$CONFIG" "$1" "$name_a"; fi
+}
+
+# The password never appears in an argument, the environment, a log or an error message of this script or of
+# anything it starts: it goes from our stdin to the config tool's stdin and stops there.
+connect() {
+	name_args "$@" || die "usage: flip-wifi connect SSID|--hex HEX --stdin   (password on stdin)"
+	shift "$name_n"
+	case $# in
+	1) if [ "$1" != --stdin ]; then                  # older form `connect SSID PASSWORD`, kept for scripts
+			[ -z "$name_b" ] || die "usage: flip-wifi connect --hex HEX --stdin"
+			printf '%s\n' "$1" | locked _attempt candidate "$name_a"; return
+		fi ;;
+	*) die "usage: flip-wifi connect SSID|--hex HEX --stdin   (password on stdin)" ;;
+	esac
+	if [ -n "$name_b" ]; then locked _attempt candidate "$name_a" "$name_b"; else locked _attempt candidate "$name_a"; fi
+}
+# Join a network that is already saved: its key and settings as they are, no password read.
+join() {
+	name_args "$@" && [ $# -eq "$name_n" ] || die "usage: flip-wifi join SSID|--hex HEX"
+	if [ -n "$name_b" ]; then locked _attempt select "$name_a" "$name_b" </dev/null; else locked _attempt select "$name_a" </dev/null; fi
+}
+# Every operation that changes the Wi-Fi state (connect, join, forget, reconnect, down) runs under one lock, so
+# none can pull the supplicant or the candidate file from under another. Bounded wait; released when the
+# command ends (-o: not inherited by the supplicant, which keeps running).
+locked() {
+	mkdir -p "$LOCKS"
+	flock -w "${FLIP_WIFI_OP_WAIT:-60}" -E 75 -o "$LOCKS/flip-wifi-operation.lock" "$0" "$@"
+	status=$?
+	[ "$status" -ne 75 ] || die "Wi-Fi is busy with another operation"
+	return "$status"
+}
+# The one transaction behind connect and join: attempt candidate|select NAME...
+#   candidate: the saved file plus this network with the password from stdin;  select: an already-saved network.
+attempt() {
+	mode=$1; shift
+	name_args "$@" || die "usage"
+	[ -n "${FLIP_WIFI_NO_HW:-}" ] || up </dev/null          # nothing but the config tool may read the password
+	# 1. A candidate file with this network first (id 0). The saved file is not touched yet.
+	candidate=$(config_named "$mode") || die "$([ "$mode" = select ] && echo "network is not saved" || echo "network not accepted")"
+	# 2. Try it.
+	supplicant_restart "$candidate"
+	case $? in
+	0) ;;
+	2) "$CONFIG" discard; die "$REFUSED" ;;
+	*) restore_previous; die "wpa_supplicant" ;;
+	esac
+	# Associated, and with this network (id 0 in the candidate), not with another saved one in range.
+	wait_for "${FLIP_WIFI_ASSOC_WAIT:-30}" sh -c 'wpa_cli -i wlan0 status 2>/dev/null | grep -q "^wpa_state=COMPLETED" &&
+		wpa_cli -i wlan0 status 2>/dev/null | grep -q "^id=0$"' || { restore_previous; die "association failed"; }
+	# A failed lease must not publish the candidate or change the saved list.
+	address_now || { restore_previous; die "dhcp failed"; }
+	# 3. Only a network that worked is saved (or moved first). Exit 3 from the tool: the list WAS replaced but the
+	# final sync failed; the network is in use and saved for now, and that is said, not called failure or success.
+	# The tool leaves the path this supplicant was started on in place, identical to the saved file, so the
+	# running supplicant can still re-read its configuration.
+	saved=0
+	"$CONFIG" publish
+	case $? in
+	0) ;;
+	3) saved=3; log "WARNING: network saved, but not confirmed on disk" ;;
+	*) restore_previous; die "network could not be saved" ;;
+	esac
+	ip -4 addr show wlan0
+	pref_on wifi || log "WARNING: Wi-Fi on, but that choice could not be saved"    # rejoin at boot (flip-radio)
+	watcher_start || true                           # from here on later associations are looked after
+	return "$saved"                                 # 3 = connected, saved list not confirmed on disk
+}
+
+# Networks in range, strongest first, one line per name:
+#   <dBm> TAB <hex name> TAB open|secured TAB saved|new TAB connected|- TAB <name for display>
+# Read-only: it takes no lock and never touches the supplicant. While the driver is busy associating a fresh
+# scan is refused; the driver's last results are used instead.
+scan() {
+	! hotspot_active || die "the hotspot is using Wi-Fi"
+	results=$(iw dev wlan0 scan 2>/dev/null) || results=$(iw dev wlan0 scan dump 2>/dev/null) || die "scan unavailable"
+	printf '%s\n' "$results" | "$CONFIG" scan
+}
+
+# Forgetting the network in use must also leave it: a running supplicant still holds the old list, so it is
+# restarted on the new one (or stopped, if nothing is saved any more).
+forget() {
+	name_args "$@" || die "usage: flip-wifi forget SSID|--hex HEX"
+	forgotten=0; running=0
+	# With Wi-Fi running, the old address owner goes first: if it cannot be stopped nothing is forgotten.
+	if pkill -0 -f "wpa_supplicant.*wlan0" 2>/dev/null; then
+		running=1
+		watcher_stop || { watch_again; die "network not forgotten. $REFUSED"; }
+	fi
+	config_named forget
+	case $? in
+	0) ;;
+	3) forgotten=3; log "WARNING: network forgotten, but not confirmed on disk" ;;
+	*) [ "$running" = 0 ] || watch_again; die "network not forgotten" ;;
+	esac
+	[ "$running" = 1 ] || return "$forgotten"
+	if "$CONFIG" list | grep -q .; then
+		supplicant_start "$WPA_CONF" || die "wpa_supplicant"
+		watcher_start || true
+	else
+		supplicant_kill
+		pref_off wifi || log "WARNING: nothing left to rejoin, but that could not be saved"
+	fi
+	return "$forgotten"
+}
+
+# rejoin the saved network (wpa_supplicant config written by `connect`)
+rejoin() {
+	[ -n "${FLIP_WIFI_NO_HW:-}" ] || up
+	supplicant_restart "$WPA_CONF"
+	case $? in 0) ;; 2) die "$REFUSED" ;; *) die "wpa_supplicant" ;; esac
+	# The watcher first: if no saved network is in range now, the one that appears later still gets its address.
+	watcher_start || true
+}
+reconnect() {
+	[ -s "$WPA_CONF" ] || die "no saved network"
+	rejoin
+	pref_on wifi || saved=3
+	wait_for "${FLIP_WIFI_ASSOC_WAIT:-30}" sh -c 'wpa_cli -i wlan0 status 2>/dev/null | grep -q wpa_state=COMPLETED' ||
+		die "no saved network in range yet"
+	address_now || die "dhcp failed"
+	log "reconnected"
+}
+# Airplane mode off: the radio and its networks as before; association and the address follow by events.
+resume() {
+	pref_wanted wifi || return 0
+	pref_on wifi || saved=3
+	if [ -s "$WPA_CONF" ]; then rejoin; else [ -n "${FLIP_WIFI_NO_HW:-}" ] || up; fi
+	log "resumed"
+}
+
+down() {
+	left=0; supplicant_stop || left=1
+	[ -c /dev/wmtWifi ] && echo 0 > /dev/wmtWifi
+	sar_state 0
+	# Match the native process name so an atomic binary update cannot leave
+	# an older mapped executable running after Wi-Fi is switched off.
+	start-stop-daemon --stop --quiet --retry TERM/2/KILL/1 --name wlan_assistant || true
+	rm -f /run/wlan-assistant.pid
+	[ "$left" = 0 ] || die "wlan off, but an address client is still running"
+	log "wlan off"
+}
+
+status() {
+	for m in wmt_drv wmt_chrdev_wifi wlan_drv_gen2; do loaded $m && echo "module $m: loaded" || echo "module $m: -"; done
+	echo "props:"; sed -n '/^vendor\.connsys\./p; /^vendor\.mtk\.nvram\.ready=/p' "$PROPS" 2>/dev/null
+	ip -br addr show wlan0 2>/dev/null || echo "wlan0: absent"
+	wpa_cli -i wlan0 status 2>/dev/null | grep -E '^(ssid|wpa_state|ip_address)='
+	echo "address watcher: $(cat "$WRUN/watcher" 2>/dev/null || echo stopped)"
+}
+
+saved=0
+preference() { [ "$saved" = 0 ] || log "WARNING: done, but the choice could not be saved for the next start"; return "$saved"; }
+internal() { [ -n "${FLIP_HOTSPOT_INTERNAL:-}" ]; }     # the hotspot's own call: the saved choice stays as it is
+# Before anything takes the lock the hotspot's teardown needs (its flip-wifi calls run under it).
+case "${1:-status}" in up|reconnect|connect|join) hotspot_release || die "the hotspot could not be turned off" ;; esac
+case "${1:-status}" in
+connsys) connsys ;;
+_connsys) connsys_start ;;
+up) up && { internal || pref_on wifi || saved=3; preference; } ;;
+_up) up_start ;;
+connect) shift; connect "$@" ;;
+join) shift; join "$@" ;;
+_attempt) shift; attempt "$@" ;;
+_clock) sync_clock ;;
+scan) scan ;;
+reconnect) locked _reconnect ;;
+_reconnect) reconnect; preference ;;
+pause) locked _pause ;;
+_pause) pref_pause wifi || saved=3; down; preference ;;
+resume) locked _resume ;;
+_resume) resume; preference ;;
+saved) "$CONFIG" list ;;
+forget) shift; name_args "$@" && [ $# -eq "$name_n" ] || die "usage: flip-wifi forget SSID|--hex HEX"; locked _forget "$@" ;;
+_forget) shift; forget "$@" ;;
+down) locked _down ;;
+_down) internal || pref_off wifi || saved=3; down; preference ;;
+status) status ;;
+*) echo "usage: $0 up|scan|connect NAME --stdin|join NAME|saved|forget NAME|reconnect|down|pause|resume|status   (NAME: SSID or --hex HEX)"; exit 2 ;;
+esac

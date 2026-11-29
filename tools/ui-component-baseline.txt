@@ -1,0 +1,18 @@
+# file  direct lv_*_create  direct lv_obj_set_style_*   (allowance; only ever lowered; target 0)
+alerts.c 0 0
+apps.c 0 0
+call_tones.c 0 0
+camera.c 0 0
+clock.c 0 0
+contacts_app.c 0 0
+files.c 0 0
+gallery.c 0 0
+low_battery.c 0 0
+media.c 0 0
+message_notifications.c 0 0
+service.c 0 0
+settings.c 0 0
+state_dump.c 0 0
+wallpaper.c 0 0
+hotspot.c 0 0
+sim_lock.c 0 0

@@ -1,0 +1,3 @@
+#!/bin/sh
+# SILENT: inspect the GUI settings and wallpaper without changing them.
+exec python3 -I -B "${0%/*}/../settings_store.py"

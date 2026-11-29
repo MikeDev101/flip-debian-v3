@@ -1,0 +1,103 @@
+#!/usr/bin/python3 -B
+"""Bounded, read-only settings summaries; never exposes subscriber identifiers."""
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+
+def command(*args):
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def emit(key, value):
+    print(key + '\t' + str(value).replace('\t', ' ').replace('\n', ' ').replace('\r', ' '))
+
+
+try:
+    carrier = json.loads(Path('/etc/flip/carrier.json').read_text())
+except (OSError, ValueError):
+    carrier = {}
+emit('carrier', carrier.get('carrier', ''))
+for role in ('default', 'ims', 'mms'):
+    emit('apn_' + role, (carrier.get('profiles', {}).get(role) or {}).get('apn', ''))
+
+
+def hotspot_on():
+    """flip-hotspot's supervisor holds this lock (exclusive) for as long as the hotspot exists
+    (tools/platform/hotspot). Tested shared and without waiting: readers never exclude each other."""
+    import fcntl
+    import os
+    try:
+        with open(os.environ.get('FLIP_HOTSPOT_RUN', '/run/flip-hotspot') + '/supervisor.lock') as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return False
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+
+
+hotspot = hotspot_on()
+emit('hotspot_on', int(hotspot))
+link = command('iw', 'dev', 'wlan0', 'link')
+ssid = next((line.strip()[6:] for line in link.splitlines() if line.strip().startswith('SSID: ')), '')
+emit('wifi_ssid', ssid)
+try:
+    enabled = bool(int(Path('/sys/class/net/wlan0/flags').read_text(), 16) & 1)
+except (OSError, ValueError):
+    enabled = False
+emit('wifi_enabled', int(enabled and not hotspot))   # stock: Wi-Fi is off while the hotspot is on (the radio is in AP mode)
+bluetooth_running = False
+for process in Path('/proc').glob('[0-9]*/comm'):
+    try:
+        if process.read_text().strip() == 'bluetoothd':
+            bluetooth_running = True
+            break
+    except OSError:
+        pass
+emit('bluetooth_enabled', int(bluetooth_running and 'Powered: yes' in command('bluetoothctl', 'show')))
+space = shutil.disk_usage('/')
+emit('storage_free', f'{space.free / (1024**3):.1f} GB free')
+emit('storage_used', f'{space.used / (1024**3):.1f} GB')
+emit('storage_total', f'{space.total / (1024**3):.1f} GB')
+
+# About phone (stock tct_hardware_info.xml, tct_software_info.xml): what the phone is and runs. Device addresses as
+# stock shows them; nothing of the subscriber (IMEI, ICCID and the number are not read here). FLIP_FACTS_ROOT: a
+# directory standing in for / in tests.
+def about(root=Path(os.environ.get('FLIP_FACTS_ROOT', '/'))):
+    def text(path):
+        try:
+            return (root / path).read_text(errors='replace').strip()
+        except OSError:
+            return ''
+    props = dict(line.split('=', 1) for line in text('run/android-props').splitlines() if '=' in line)
+    emit('model', props.get('ro.product.model', ''))
+    emit('firmware', props.get('ro.build.version.incremental', ''))        # the stock build the vendor parts are from
+    debian = text('etc/debian_version')
+    emit('os_version', 'Debian ' + debian if debian else '')
+    emit('kernel', os.uname().release)
+    try:
+        seconds = int(float(text('proc/uptime').split()[0]))
+        emit('uptime', '%d:%02d:%02d' % (seconds // 3600, seconds // 60 % 60, seconds % 60))   # as stock's Up time
+    except (ValueError, IndexError):
+        emit('uptime', '')
+    address = text('sys/class/net/wlan0/address')
+    emit('wifi_mac', address if re.fullmatch('(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}', address) else '')
+    shown = re.search(r'^Controller ((?:[0-9A-F]{2}:){5}[0-9A-F]{2})', command('bluetoothctl', 'show'), re.M) if bluetooth_running else None
+    emit('bt_address', shown.group(1) if shown else '')
+
+
+about()
+try:
+    state = Path('/run/flip-modem.sock.status').read_text().split()
+    valid = Path('/proc/' + str(int(state[0])) + '/comm').read_text().strip() in ('flip-rild', 'flip-modemd')
+    sim = int(state[1]) if valid else -1
+except (OSError, ValueError, IndexError):
+    sim = -1
+emit('sim_state', {0: 'No SIM', 1: 'SIM ready', 2: 'SIM locked'}.get(sim, 'Unavailable'))

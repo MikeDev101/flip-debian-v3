@@ -1,0 +1,38 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          flip-battery
+# Required-Start:    flip-hw flip-android flip-nvram
+# Required-Stop:
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: MediaTek fuel gauge and native critical-battery protection
+### END INIT INFO
+case "${1:-}" in
+start)
+	mkdir -p /var/lib/flip
+	[ -x /vendor/bin/fuelgauged ] || exit 0
+	[ -s /vendor/lib/libfgauge_gm30.so ] || exit 1
+	# Keep pid values within bionic's supported range on the 32-bit kernel.
+	[ "$(cat /proc/sys/kernel/pid_max)" -le 65535 ] || echo 32768 > /proc/sys/kernel/pid_max
+	# after flip-nvram (Required-Start): it reads its saved data from /mnt/vendor/nvcfg/fg, which stock mounts before
+	# it starts; started before that mount it fails its first init and crashes at every boot.
+	# as stock runs it: user and group system, no capabilities (android-as, docs/platform/privileges.md), and
+	# restarted when it exits, as stock init does: a service of android-shim (android-init-services.h)
+	/usr/local/sbin/android-shim --service start fuelgauged || exit 1
+	# Check its stable, untruncated process name so atomic binary deployment
+	# cannot hide a running old executable and replace its pidfile with a loser.
+	start-stop-daemon --start --oknodo --name flip-batt-guard --user root \
+		--background --make-pidfile --pidfile /run/flip-battery-guard.pid \
+		--startas /usr/local/sbin/flip-battery-guard -- --watch
+	;;
+stop)
+	start-stop-daemon --stop --quiet --retry TERM/3/KILL/1 \
+		--name flip-batt-guard --user root || true
+	/usr/local/sbin/android-shim --service stop fuelgauged || true
+	rm -f /run/flip-battery-guard.pid
+	;;
+restart) "$0" stop; "$0" start ;;
+status) pgrep -x fuelgauged >/dev/null && \
+	start-stop-daemon --status --name flip-batt-guard --user root ;;
+*) echo "usage: $0 start|stop|restart|status" >&2; exit 2 ;;
+esac

@@ -1,0 +1,657 @@
+{
+"source": "stock libmtk-ril.so RfxIdToMsgIdUtils::msgIdToId, executed under unicorn for every RFX id named UNSOL/URC (2026-11-16). 163 resolve; 30 do not resolve inside the main library (internal-only events, or ids the operator library translates, e.g. SCBM 12004/12005 via libmtk-rilop getOpRequestIdFromMsgId).",
+"urc": {
+"1001": {
+"rfx": 52032,
+"name": "RFX_MSG_UNSOL_RESPONSE_CALL_STATE_CHANGED"
+},
+"1002": {
+"rfx": 51576,
+"name": "RFX_MSG_URC_RESPONSE_VOICE_NETWORK_STATE_CHANGED"
+},
+"1003": {
+"rfx": 57537,
+"name": "RFX_MSG_URC_RESPONSE_NEW_SMS"
+},
+"1004": {
+"rfx": 57544,
+"name": "RFX_MSG_URC_RESPONSE_NEW_SMS_STATUS_REPORT"
+},
+"1005": {
+"rfx": 57543,
+"name": "RFX_MSG_URC_RESPONSE_NEW_SMS_ON_SIM"
+},
+"1006": {
+"rfx": 54537,
+"name": "RFX_MSG_UNSOL_ON_USSD"
+},
+"1008": {
+"rfx": 51577,
+"name": "RFX_MSG_URC_NITZ_TIME_RECEIVED"
+},
+"1009": {
+"rfx": 51578,
+"name": "RFX_MSG_URC_SIGNAL_STRENGTH"
+},
+"1010": {
+"rfx": 53033,
+"name": "RFX_MSG_URC_DATA_CALL_LIST_CHANGED"
+},
+"1011": {
+"rfx": 52033,
+"name": "RFX_MSG_UNSOL_SUPP_SVC_NOTIFICATION"
+},
+"1012": {
+"rfx": 60031,
+"name": "RFX_MSG_URC_STK_SESSION_END"
+},
+"1013": {
+"rfx": 60032,
+"name": "RFX_MSG_URC_STK_PROACTIVE_COMMAND"
+},
+"1014": {
+"rfx": 60033,
+"name": "RFX_MSG_URC_STK_EVENT_NOTIFY"
+},
+"1015": {
+"rfx": 60034,
+"name": "RFX_MSG_URC_STK_CALL_SETUP"
+},
+"1016": {
+"rfx": 57541,
+"name": "RFX_MSG_URC_SIM_SMS_STORAGE_FULL"
+},
+"1017": {
+"rfx": 60035,
+"name": "RFX_MSG_URC_SIM_REFRESH"
+},
+"1018": {
+"rfx": 52035,
+"name": "RFX_MSG_UNSOL_CALL_RING"
+},
+"1019": {
+"rfx": 51057,
+"name": "RFX_MSG_URC_RESPONSE_SIM_STATUS_CHANGED"
+},
+"1020": {
+"rfx": 58029,
+"name": "RFX_MSG_URC_CDMA_NEW_SMS"
+},
+"1021": {
+"rfx": 57538,
+"name": "RFX_MSG_URC_RESPONSE_NEW_BROADCAST_SMS"
+},
+"1022": {
+"rfx": 58031,
+"name": "RFX_MSG_URC_CDMA_RUIM_SMS_STORAGE_FULL"
+},
+"1024": {
+"rfx": 52058,
+"name": "RFX_MSG_UNSOL_ENTER_EMERGENCY_CALLBACK_MODE"
+},
+"1025": {
+"rfx": 52059,
+"name": "RFX_MSG_UNSOL_CDMA_CALL_WAITING"
+},
+"1026": {
+"rfx": 51583,
+"name": "RFX_MSG_URC_CDMA_OTA_PROVISION_STATUS"
+},
+"1027": {
+"rfx": 52060,
+"name": "RFX_MSG_UNSOL_CDMA_INFO_REC"
+},
+"1028": {
+"rfx": 55522,
+"name": "RFX_MSG_UNSOL_OEM_HOOK_RAW"
+},
+"1029": {
+"rfx": 52036,
+"name": "RFX_MSG_UNSOL_RINGBACK_TONE"
+},
+"1032": {
+"rfx": 51584,
+"name": "RFX_MSG_URC_CDMA_PRL_CHANGED"
+},
+"1033": {
+"rfx": 52061,
+"name": "RFX_MSG_UNSOL_EXIT_EMERGENCY_CALLBACK_MODE"
+},
+"1035": {
+"rfx": 51585,
+"name": "RFX_MSG_URC_VOICE_RADIO_TECH_CHANGED"
+},
+"1036": {
+"rfx": 51586,
+"name": "RFX_MSG_URC_CELL_INFO_LIST"
+},
+"1037": {
+"rfx": 53573,
+"name": "RFX_MSG_UNSOL_RESPONSE_IMS_NETWORK_STATE_CHANGED"
+},
+"1038": {
+"rfx": 51062,
+"name": "RFX_MSG_URC_UICC_SUBSCRIPTION_STATUS_CHANGED"
+},
+"1039": {
+"rfx": 53566,
+"name": "RFX_MSG_UNSOL_SRVCC_STATE_NOTIFY"
+},
+"1040": {
+"rfx": 55523,
+"name": "RFX_MSG_UNSOL_HARDWARE_CONFIG_CHANGED"
+},
+"1042": {
+"rfx": 52511,
+"name": "RFX_MSG_URC_RADIO_CAPABILITY"
+},
+"1044": {
+"rfx": 60036,
+"name": "RFX_MSG_URC_STK_CC_ALPHA_NOTIFY"
+},
+"1045": {
+"rfx": 53036,
+"name": "RFX_MSG_URC_LCEDATA_RECV"
+},
+"1046": {
+"rfx": 53040,
+"name": "RFX_MSG_UNSOL_PCO_DATA"
+},
+"1047": {
+"rfx": 56526,
+"name": "RFX_MSG_UNSOL_MODEM_RESTART"
+},
+"1049": {
+"rfx": 51597,
+"name": "RFX_MSG_URC_NETWORK_SCAN_RESULT"
+},
+"1050": {
+"rfx": 51090,
+"name": "RFX_MSG_URC_ICC_SLOT_STATUS"
+},
+"1051": {
+"rfx": 53046,
+"name": "RFX_MSG_URC_KEEPALIVE_STATUS"
+},
+"1052": {
+"rfx": 52077,
+"name": "RFX_MSG_URC_EMERGENCY_NUMBER_LIST"
+},
+"1053": {
+"rfx": 51063,
+"name": "RFX_MSG_URC_UICC_APPLICATIONS_ENABLEMENT_CHANGED"
+},
+"1054": {
+"rfx": 51603,
+"name": "RFX_MSG_URC_BARRING_INFO"
+},
+"1055": {
+"rfx": 51604,
+"name": "RFX_MSG_URC_REGISTRATION_FAILED"
+},
+"3002": {
+"rfx": 51580,
+"name": "RFX_MSG_URC_RESPONSE_PS_NETWORK_STATE_CHANGED"
+},
+"3003": {
+"rfx": 51591,
+"name": "RFX_MSG_URC_GMSS_RAT_CHANGED"
+},
+"3008": {
+"rfx": 51072,
+"name": "RFX_MSG_URC_SIM_IMSI_REFRESH_DONE"
+},
+"3009": {
+"rfx": 54013,
+"name": "RFX_MSG_UNSOL_ATCI_RESPONSE"
+},
+"3010": {
+"rfx": 57539,
+"name": "RFX_MSG_URC_RESPONSE_ETWS_NOTIFICATION"
+},
+"3011": {
+"rfx": 57542,
+"name": "RFX_MSG_URC_ME_SMS_STORAGE_FULL"
+},
+"3012": {
+"rfx": 57540,
+"name": "RFX_MSG_URC_SMS_READY_NOTIFICATION"
+},
+"3013": {
+"rfx": 51581,
+"name": "RFX_MSG_URC_RESPONSE_CS_NETWORK_STATE_CHANGED"
+},
+"3015": {
+"rfx": 52044,
+"name": "RFX_MSG_UNSOL_INCOMING_CALL_INDICATION"
+},
+"3017": {
+"rfx": 51596,
+"name": "RFX_MSG_URC_PSEUDO_CELL_INFO"
+},
+"3018": {
+"rfx": 51592,
+"name": "RFX_MSG_URC_NETWORK_EVENT"
+},
+"3022": {
+"rfx": 59023,
+"name": "RFX_MSG_URC_WORLD_MODE_CHANGED"
+},
+"3023": {
+"rfx": 58030,
+"name": "RFX_MSG_URC_CDMA_CARD_INITIAL_ESN_OR_MEID"
+},
+"3024": {
+"rfx": 52046,
+"name": "RFX_MSG_UNSOL_CIPHER_INDICATION"
+},
+"3025": {
+"rfx": 52043,
+"name": "RFX_MSG_UNSOL_CRSS_NOTIFICATION"
+},
+"3027": {
+"rfx": 52047,
+"name": "RFX_MSG_UNSOL_SPEECH_CODEC_INFO"
+},
+"3028": {
+"rfx": 58540,
+"name": "RFX_MSG_URC_PHB_READY_NOTIFICATION"
+},
+"3029": {
+"rfx": 51590,
+"name": "RFX_MSG_URC_FEMTOCELL_INFO"
+},
+"3030": {
+"rfx": 51588,
+"name": "RFX_MSG_URC_NETWORK_INFO"
+},
+"3031": {
+"rfx": 52064,
+"name": "RFX_MSG_UNSOL_CALL_INFO_INDICATION"
+},
+"3032": {
+"rfx": 53563,
+"name": "RFX_MSG_UNSOL_ECONF_RESULT_INDICATION"
+},
+"3033": {
+"rfx": 53562,
+"name": "RFX_MSG_UNSOL_SIP_CALL_PROGRESS_INDICATOR"
+},
+"3034": {
+"rfx": 53564,
+"name": "RFX_MSG_UNSOL_CALLMOD_CHANGE_INDICATOR"
+},
+"3035": {
+"rfx": 53565,
+"name": "RFX_MSG_UNSOL_VIDEO_CAPABILITY_INDICATOR"
+},
+"3036": {
+"rfx": 54539,
+"name": "RFX_MSG_UNSOL_ON_USSI"
+},
+"3037": {
+"rfx": 53560,
+"name": "RFX_MSG_UNSOL_GET_PROVISION_DONE"
+},
+"3038": {
+"rfx": 53578,
+"name": "RFX_MSG_UNSOL_IMS_RTP_INFO"
+},
+"3039": {
+"rfx": 54540,
+"name": "RFX_MSG_UNSOL_ON_XUI"
+},
+"3040": {
+"rfx": 53575,
+"name": "RFX_MSG_URC_IMS_EVENT_PACKAGE_INDICATION"
+},
+"3041": {
+"rfx": 53572,
+"name": "RFX_MSG_UNSOL_IMS_REGISTRATION_INFO"
+},
+"3042": {
+"rfx": 53571,
+"name": "RFX_MSG_UNSOL_IMS_ENABLE_DONE"
+},
+"3043": {
+"rfx": 53570,
+"name": "RFX_MSG_UNSOL_IMS_DISABLE_DONE"
+},
+"3044": {
+"rfx": 53569,
+"name": "RFX_MSG_UNSOL_IMS_ENABLE_START"
+},
+"3045": {
+"rfx": 53568,
+"name": "RFX_MSG_UNSOL_IMS_DISABLE_START"
+},
+"3046": {
+"rfx": 53567,
+"name": "RFX_MSG_UNSOL_ECT_INDICATION"
+},
+"3049": {
+"rfx": 53037,
+"name": "RFX_MSG_URC_IMS_BEARER_STATE_NOTIFY"
+},
+"3051": {
+"rfx": 53038,
+"name": "RFX_MSG_URC_IMS_BEARER_INIT"
+},
+"3052": {
+"rfx": 53574,
+"name": "RFX_MSG_UNSOL_IMS_DEREG_DONE"
+},
+"3053": {
+"rfx": 53041,
+"name": "RFX_MSG_UNSOL_PCO_DATA_AFTER_ATTACHED"
+},
+"3054": {
+"rfx": 56028,
+"name": "RFX_MSG_URC_RTC_EMBMS_SESSION_STATUS"
+},
+"3055": {
+"rfx": 56037,
+"name": "RFX_MSG_URC_EMBMS_AT_INFO"
+},
+"3059": {
+"rfx": 53035,
+"name": "RFX_MSG_URC_MD_DATA_RETRY_COUNT_RESET"
+},
+"3063": {
+"rfx": 51061,
+"name": "RFX_MSG_URC_SIM_PLUG_IN"
+},
+"3064": {
+"rfx": 51060,
+"name": "RFX_MSG_URC_SIM_PLUG_OUT"
+},
+"3067": {
+"rfx": 51059,
+"name": "RFX_MSG_URC_TRAY_PLUG_IN"
+},
+"3068": {
+"rfx": 51058,
+"name": "RFX_MSG_URC_SIM_COMMON_SLOT_NO_CHANGED"
+},
+"3069": {
+"rfx": 52062,
+"name": "RFX_MSG_UNSOL_CDMA_CALL_ACCEPTED"
+},
+"3070": {
+"rfx": 54538,
+"name": "RFX_MSG_UNSOL_CALL_FORWARDING"
+},
+"3072": {
+"rfx": 53561,
+"name": "RFX_MSG_UNSOL_ECONF_SRVCC_INDICATION"
+},
+"3081": {
+"rfx": 53577,
+"name": "RFX_MSG_UNSOL_IMS_SUPPORT_ECC"
+},
+"3082": {
+"rfx": 53579,
+"name": "RFX_MSG_UNSOL_IMS_MULTIIMS_COUNT"
+},
+"3083": {
+"rfx": 60534,
+"name": "RFX_MSG_UNSOL_MOBILE_WIFI_ROVEOUT"
+},
+"3084": {
+"rfx": 60535,
+"name": "RFX_MSG_UNSOL_MOBILE_WIFI_HANDOVER"
+},
+"3085": {
+"rfx": 60536,
+"name": "RFX_MSG_UNSOL_ACTIVE_WIFI_PDN_COUNT"
+},
+"3086": {
+"rfx": 60537,
+"name": "RFX_MSG_UNSOL_WIFI_RSSI_MONITORING_CONFIG"
+},
+"3087": {
+"rfx": 60538,
+"name": "RFX_MSG_UNSOL_WIFI_PDN_ERROR"
+},
+"3088": {
+"rfx": 60539,
+"name": "RFX_MSG_UNSOL_REQUEST_GEO_LOCATION"
+},
+"3089": {
+"rfx": 60540,
+"name": "RFX_MSG_URC_WFC_PDN_STATE"
+},
+"3090": {
+"rfx": 60541,
+"name": "RFX_MSG_UNSOL_NATT_KEEP_ALIVE_CHANGED"
+},
+"3091": {
+"rfx": 60542,
+"name": "RFX_MSG_UNSOL_WIFI_PING_REQUEST"
+},
+"3092": {
+"rfx": 60543,
+"name": "RFX_MSG_UNSOL_WIFI_PDN_OOS"
+},
+"3093": {
+"rfx": 55544,
+"name": "RFX_MSG_UNSOL_TX_POWER"
+},
+"3094": {
+"rfx": 51598,
+"name": "RFX_MSG_URC_LTE_NETWORK_INFO"
+},
+"3095": {
+"rfx": 51599,
+"name": "RFX_MSG_URC_PHYSICAL_CHANNEL_CONFIGS_MTK"
+},
+"3096": {
+"rfx": 53042,
+"name": "RFX_MSG_URC_LINK_CAPACITY_ESTIMATE"
+},
+"3097": {
+"rfx": 53581,
+"name": "RFX_MSG_UNSOL_IMS_CONFERENCE_INFO_INDICATION"
+},
+"3098": {
+"rfx": 53582,
+"name": "RFX_MSG_UNSOL_LTE_MESSAGE_WAITING_INDICATION"
+},
+"3099": {
+"rfx": 53602,
+"name": "RFX_MSG_URC_IMS_DIALOG_INDICATION"
+},
+"3100": {
+"rfx": 53587,
+"name": "RFX_MSG_UNSOL_IMS_CONFIG_DYNAMIC_IMS_SWITCH_COMPLETE"
+},
+"3101": {
+"rfx": 53588,
+"name": "RFX_MSG_UNSOL_IMS_CONFIG_FEATURE_CHANGED"
+},
+"3102": {
+"rfx": 53589,
+"name": "RFX_MSG_UNSOL_IMS_CONFIG_CONFIG_CHANGED"
+},
+"3103": {
+"rfx": 53590,
+"name": "RFX_MSG_UNSOL_IMS_CONFIG_CONFIG_LOADED"
+},
+"3104": {
+"rfx": 52070,
+"name": "RFX_MSG_UNSOL_ECC_NUM"
+},
+"3105": {
+"rfx": 51600,
+"name": "RFX_MSG_URC_MCCMNC_CHANGED"
+},
+"3106": {
+"rfx": 51579,
+"name": "RFX_MSG_URC_SIGNAL_STRENGTH_WITH_WCDMA_ECIO"
+},
+"3107": {
+"rfx": 55545,
+"name": "RFX_MSG_UNSOL_TX_POWER_STATUS"
+},
+"3108": {
+"rfx": 53591,
+"name": "RFX_MSG_URC_EMERGENCY_BEARER_SUPPORT_NOTIFY"
+},
+"3109": {
+"rfx": 53043,
+"name": "RFX_MSG_URC_NETWORK_REJECT_CAUSE"
+},
+"3110": {
+"rfx": 54541,
+"name": "RFX_MSG_UNSOL_ON_VOLTE_SUBSCRIPTION"
+},
+"3111": {
+"rfx": 53039,
+"name": "RFX_MSG_URC_IMS_DATA_INFO_NOTIFY"
+},
+"3112": {
+"rfx": 57558,
+"name": "RFX_MSG_URC_RESPONSE_NEW_SMS_STATUS_REPORT_EX"
+},
+"3114": {
+"rfx": 56527,
+"name": "RFX_MSG_UNSOL_DSBP_CHANGED_INDICATION"
+},
+"3115": {
+"rfx": 51084,
+"name": "RFX_MSG_URC_SIM_SLOT_LOCK_POLICY_NOTIFY"
+},
+"3116": {
+"rfx": 58033,
+"name": "RFX_MSG_URC_CDMA_NEW_SMS_EX"
+},
+"3117": {
+"rfx": 52065,
+"name": "RFX_MSG_UNSOL_NO_EMERGENCY_CALLBACK_MODE"
+},
+"3118": {
+"rfx": 53592,
+"name": "RFX_MSG_URC_REDIAL_EMERGENCY_INDICATION"
+},
+"3119": {
+"rfx": 51086,
+"name": "RFX_MSG_URC_SIM_POWER_CHANGED"
+},
+"3120": {
+"rfx": 51087,
+"name": "RFX_MSG_URC_CARD_DETECTED_IND"
+},
+"3123": {
+"rfx": 52045,
+"name": "RFX_MSG_UNSOL_CALL_ADDITIONAL_INFO"
+},
+"3124": {
+"rfx": 52034,
+"name": "RFX_MSG_UNSOL_SUPP_SVC_NOTIFICATION_EX"
+},
+"3125": {
+"rfx": 53597,
+"name": "RFX_MSG_UNSOL_IMS_RESPONSE_CALL_STATE_CHANGED"
+},
+"3126": {
+"rfx": 53606,
+"name": "RFX_MSG_UNSOL_RTT_MODIFY_RESPONSE"
+},
+"3127": {
+"rfx": 53607,
+"name": "RFX_MSG_UNSOL_RTT_TEXT_RECEIVE"
+},
+"3128": {
+"rfx": 53605,
+"name": "RFX_MSG_UNSOL_RTT_CAPABILITY_INDICATION"
+},
+"3129": {
+"rfx": 53608,
+"name": "RFX_MSG_UNSOL_RTT_MODIFY_REQUEST_RECEIVE"
+},
+"3130": {
+"rfx": 53609,
+"name": "RFX_MSG_UNSOL_AUDIO_INDICATION"
+},
+"3131": {
+"rfx": 53583,
+"name": "RFX_MSG_UNSOL_VOPS_INDICATION"
+},
+"3132": {
+"rfx": 60544,
+"name": "RFX_MSG_UNSOL_WIFI_LOCK"
+},
+"3133": {
+"rfx": 53584,
+"name": "RFX_MSG_UNSOL_SIP_REG_INFO"
+},
+"3135": {
+"rfx": 55550,
+"name": "RFX_MSG_UNSOL_ON_DSDA_CHANGED"
+},
+"3136": {
+"rfx": 53585,
+"name": "RFX_MSG_UNSOL_IMS_REGISTRATION_STATE_IND"
+},
+"3137": {
+"rfx": 53598,
+"name": "RFX_MSG_URC_SIP_HEADER"
+},
+"3138": {
+"rfx": 53044,
+"name": "RFX_MSG_URC_QUALIFIED_NETWORK_TYPES_CHANGED"
+},
+"3140": {
+"rfx": 53586,
+"name": "RFX_MSG_UNSOL_EIREG_INFO_IND"
+},
+"3141": {
+"rfx": 51601,
+"name": "RFX_MSG_URC_CELLULAR_QUALITY_CHANGED_IND"
+},
+"3142": {
+"rfx": 60545,
+"name": "RFX_MSG_UNSOL_SSAC_STATUS"
+},
+"3143": {
+"rfx": 53599,
+"name": "RFX_MSG_URC_CALL_RAT_INDICATION"
+},
+"3144": {
+"rfx": 53045,
+"name": "RFX_MSG_URC_MOBILE_DATA_USAGE"
+},
+"3145": {
+"rfx": 53047,
+"name": "RFX_MSG_URC_NW_LIMIT"
+},
+"3146": {
+"rfx": 51602,
+"name": "RFX_MSG_URC_SMART_RAT_SWITCH_INFO"
+},
+"3147": {
+"rfx": 51096,
+"name": "RFX_MSG_URC_ICCID_CHANGED"
+},
+"3148": {
+"rfx": 53048,
+"name": "RFX_MSG_URC_PLMN_DATA"
+},
+"3149": {
+"rfx": 51074,
+"name": "RFX_MSG_UNSOL_SML_RSU_EVENT"
+},
+"3150": {
+"rfx": 57545,
+"name": "RFX_MSG_URC_SMS_EINFO_EXTENSIONS"
+},
+"3151": {
+"rfx": 53603,
+"name": "RFX_MSG_UNSOL_VIDEO_RINGTONE_EVENT_IND"
+},
+"7006": {
+"rfx": 61526,
+"name": "RFX_MSG_URC_VIA_GPS_EVENT"
+}
+}
+}

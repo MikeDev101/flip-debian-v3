@@ -1,0 +1,169 @@
+#!/bin/sh
+# Are the services this phone needs running, did the boot get committed, and did the GUI exit abnormally since
+# boot? SILENT: reads /proc, /run, /etc/flip, /vendor, /dev/socket and the kernel log; starts, stops and sends nothing.
+# Process names are the ones the init scripts themselves test (pgrep -x NAME / start-stop-daemon --name NAME).
+#   FLIP_ROOT   fixture tree for the host tests (empty on the phone)     FLIP_DMESG  kernel log command (dmesg)
+set -u
+. "${0%/*}/../checklib.sh"
+need_tools sed grep tr tail cut awk stat readlink
+need_proc
+DMESG=${FLIP_DMESG:-dmesg}                       # used on the phone by tools/verify-phone.sh
+
+service() { # item comm pidfile
+	if running "$2"; then say PASS "$1" "$2 running"
+	elif [ -n "$3" ] && [ -e "$R$3" ]; then say FAIL "$1" "$2 not running; its pidfile $3 is still there: it was started and has stopped"
+	else say FAIL "$1" "$2 not running"; fi
+}
+
+controlled_recovery() {
+	boot="" pid="" start="" extra="" current=""
+	read -r boot pid start extra 2>/dev/null < "$R/run/flip-controlled-radio-recovery" || return 1
+	[ -z "$extra" ] && is_number "$pid" && is_number "$start" || return 1
+	[ "$boot" = "$(cat "$R/proc/sys/kernel/random/boot_id" 2>/dev/null)" ] && [ -n "$boot" ] || return 1
+	read -r current extra 2>/dev/null < "$R/run/flip-modem.sock.status" || return 1
+	[ "$current" = "$pid" ] && [ "$(cat "$R/proc/$pid/comm" 2>/dev/null)" = flip-rild ] || return 1
+	[ "$start" = "$(sed 's/^.*) //' "$R/proc/$pid/stat" 2>/dev/null | cut -d ' ' -f20)" ]
+}
+
+# The RIL's OEM socket (stock mtkrild.rc "socket rild-oem stream 660 radio system"): bound by native init
+# (build/tools/android-init-services.h, flip.socket.rild-oem says how it went) and inherited by the RIL, which listens on
+# it; the stock modem thermal bridge connects there (docs/platform/thermal-charging.md, "Modem RF temperature").
+# /proc/net/unix: Num RefCount Protocol Flags Type St Inode Path; Flags 00010000 is a listening socket. A RIL without it
+# listens on its own abstract fallback "@rild-oem@@@..." instead, which no client looks for.
+oem_socket() {
+	radio=1001 system=1000
+	if [ -n "$R" ]; then radio=${FLIP_FIXTURE_RADIO_UID:-1001} system=${FLIP_FIXTURE_SYSTEM_GID:-1000}; fi   # fixture trees only
+	given=$(prop flip.socket.rild-oem)
+	case "$given" in refused-* | adopted) say FAIL rild-oem "native init did not give the RIL its OEM socket ($given)"; return ;; esac
+	node=$R/dev/socket/rild-oem
+	[ -S "$node" ] || { say FAIL rild-oem "/dev/socket/rild-oem is missing or not a socket"; return; }
+	owner=$(stat -c '%u:%g %a' "$node" 2>/dev/null)
+	[ "$owner" = "$radio:$system 660" ] || { say FAIL rild-oem "/dev/socket/rild-oem is $owner, not radio:system 660 as stock"; return; }
+	[ -r "$R/proc/net/unix" ] || { say FAIL rild-oem "/proc/net/unix cannot be read"; return; }
+	if grep -q ' @rild-oem@*$' "$R/proc/net/unix"; then say FAIL rild-oem "the RIL listens on its own abstract @rild-oem: it did not get the socket"; return; fi
+	inode=$(awk '$4 == "00010000" && $8 == "/dev/socket/rild-oem" { print $7; exit }' "$R/proc/net/unix")
+	[ -n "$inode" ] || { say FAIL rild-oem "nobody listens on /dev/socket/rild-oem"; return; }
+	if rild=$(pid_of flip-rild); then
+		for fd in "$R/proc/$rild/fd/"*; do
+			[ "$(readlink "$fd" 2>/dev/null)" = "socket:[$inode]" ] && { say PASS rild-oem "the RIL listens on its stock OEM socket, radio:system 660"; return; }
+		done
+	fi
+	say FAIL rild-oem "the listener on /dev/socket/rild-oem is not the RIL's"
+}
+
+terminal_from_menu() {
+	for terminal in "$R"/proc/[0-9]*; do
+		[ "$(cat "$terminal/comm" 2>/dev/null)" = flipterm ] || continue
+		parent=$(sed 's/^.*) //' "$terminal/stat" 2>/dev/null | cut -d ' ' -f2)
+		is_number "$parent" || continue
+		[ "$(cat "$R/proc/$parent/comm" 2>/dev/null)" = flip-session ] || continue
+		grep -zFxq 'FLIPTERM_ONESHOT=1' "$terminal/environ" 2>/dev/null &&
+			grep -zFxq 'FLIP_MENU_RAN=1' "$terminal/environ" 2>/dev/null && return 0
+	done
+	return 1
+}
+
+# The GUI: inittab FT respawns /usr/local/bin/flip-session (build/configure-rootfs.sh), which runs flip-ui unless
+# /etc/flip/no-gui exists or flip-ui failed 3 times within 30 s each (build/rootfs-overlay/usr/local/bin/flip-session).
+if running flip-ui; then say PASS gui "flip-ui running"
+elif [ -e "$R/etc/flip/no-gui" ]; then say FAIL gui "flip-ui not running: /etc/flip/no-gui is set"
+elif running flipterm; then
+	if terminal_from_menu; then say PASS gui "Terminal app running after a requested GUI handoff"
+	else say FAIL gui "flip-ui not running; flipterm is in front without a verified GUI handoff"; fi
+else say FAIL gui "flip-ui not running"; fi
+
+service property-service android-shim /run/android-shim.pid          # etc/init.d/flip-android (status: pgrep -x android-shim)
+# Calibration: the vendor nvram_daemon is a oneshot (its vendor init rc); it loads the calibration data, publishes
+# vendor.service.nvram_init=Ready and may then exit. etc/init.d/flip-nvram waits for exactly that property, so the
+# property is the fact to check, not whether the process is still there (first handset run, 2026-11-17: Ready, data
+# present, daemon gone, and that is healthy). The partitions it needs are judged by 30-storage calibration-mounts.
+calibration=$(prop vendor.service.nvram_init)
+if [ ! -r "$R/run/android-props" ]; then say FAIL calibration "the property file /run/android-props cannot be read"
+elif [ "$calibration" = Ready ]; then
+	if running nvram_daemon; then say PASS calibration "calibration data loaded (nvram_init Ready, daemon still running)"
+	else say PASS calibration "calibration data loaded (nvram_init Ready, daemon finished)"; fi
+elif [ -z "$calibration" ]; then say FAIL calibration "nvram_init was never published: calibration data not loaded"
+else say FAIL calibration "nvram_init is not Ready"; fi
+# etc/init.d/flip-battery starts fuelgauged only if /vendor/bin/fuelgauged exists; on this phone it must.
+if [ -x "$R/vendor/bin/fuelgauged" ]; then service fuel-gauge fuelgauged ""     # android-shim restarts it
+else say FAIL fuel-gauge "/vendor/bin/fuelgauged is not installed: the battery service starts no fuel gauge"; fi
+service battery-guard flip-batt-guard /run/flip-battery-guard.pid     # flip-battery-guard.c prctl(PR_SET_NAME) + flip-battery --name
+# etc/init.d/flip-thermal: the kernel truncates thermalloadalgod to "thermalloadalgo" (comment there; same name in
+# tools/radio-reboot-check.py); the policy is marked loaded by /run/flip-thermal-policy.ready after its own checks.
+service thermal thermalloadalgo /run/thermalloadalgod.pid
+[ -e "$R/run/flip-thermal-policy.ready" ] && say PASS thermal-policy "stock thermal policy loaded and its trip points confirmed" \
+	|| say FAIL thermal-policy "/run/flip-thermal-policy.ready missing: thermal policy not confirmed"
+
+# flip-bootok runs flip-commit at the end of boot (outside development mode the phone itself, in it the host);
+# flip-commit touches /run/flip-committed (build/rootfs-overlay/usr/local/sbin/flip-commit).
+if [ -e "$R/run/flip-committed" ]; then say PASS boot-committed "this boot was marked good"
+elif [ -e "$R/state/devmode" ]; then say FAIL boot-committed "not committed (development mode: the host commits; the dead-man reboots after its timeout)"
+else say FAIL boot-committed "not committed: flip-bootok did not finish"; fi
+
+# Radio services: started at boot only when /etc/flip/autostart-modem exists (etc/init.d/flip-radio).
+RADIO_ITEMS="radio-backend ims-supervisor ims-daemons modem-daemons radio-recovery rild-oem modem-thermal"
+if [ -e "$R/etc/flip/autostart-modem" ]; then
+	service radio-backend flip-rild ""                                 # flip-rild.c prctl
+	oem_socket
+	# The stock modem RF temperature bridge, started with the radio (usr/local/sbin/flip-stock-radio) and restarted by
+	# android-shim; its identity is 42-access's (stock-identities). That its readings arrive is the acceptance's
+	# (docs/platform/thermal-charging.md): no silent fact shows a fresh one.
+	if [ -x "$R/vendor/bin/thermal" ]; then service modem-thermal thermal ""
+	else say FAIL modem-thermal "/vendor/bin/thermal is not installed: the modem's RF temperature never reaches the kernel"; fi
+	service ims-supervisor flip-ims-watch ""                           # flip-ims _supervise execs flip-ims-watch (prctl name)
+	# usr/local/sbin/flip-ims: started on vendor.volte_md_status=ready, stock init.volte_*.rc order.
+	missing=""
+	for name in volte_md_status volte_imsm_93 volte_stack volte_ua volte_imcb; do running "$name" || missing="$missing $name"; done
+	[ -z "$missing" ] && say PASS ims-daemons "the five VoLTE daemons are running" || say FAIL ims-daemons "not running:$missing"
+	# usr/local/sbin/flip-modem up (MUX, the default) starts these; tools/radio-recovery-check.py counts them.
+	missing=""
+	for name in ccci_fsd gsm0710muxd; do running "$name" || missing="$missing $name"; done
+	[ -z "$missing" ] && say PASS modem-daemons "ccci_fsd and gsm0710muxd running" || say FAIL modem-daemons "not running:$missing"
+	# The backend's own crash recovery (docs/telephony/radio-recovery.md).
+	recovery=$(prop flip.radio.recovery)
+	case "$recovery" in
+	'') say PASS radio-recovery "no backend recovery was needed this boot" ;;
+	ready)
+		if controlled_recovery; then say PASS radio-recovery "the controlled reset recovered the current backend"
+		else say INFO radio-recovery "the backend failed and was recovered this boot (completed)"
+		fi ;;
+	reset | waiting | backoff) say INFO radio-recovery "a backend recovery is in progress: $recovery" ;;
+	*) say FAIL radio-recovery "the last backend recovery ended as '$recovery'" ;;
+	esac
+else
+	for item in $RADIO_ITEMS; do say TODO "$item" "not checked: the radio is not set to start at boot (/etc/flip/autostart-modem absent)"; done
+fi
+
+# flip-session writes "flip-session: flip-ui exited N" to the kernel log for every exit other than 0 (restart
+# requested), "GUI failing" when it gives up on the GUI, and "GUI disabled (/etc/flip/no-gui)" when the GUI was
+# switched off on purpose (a test of the recovery console): only that one is not a failure. "GUI disabled or failing"
+# is the older wording, which could not say which, and still fails.
+if ! log=$($DMESG 2>/dev/null) || [ -z "$log" ]; then
+	say TODO gui-exits "not checked: the kernel log could not be read"
+else
+	codes=$(printf '%s\n' "$log" | sed -n 's/.*flip-session: flip-ui exited \([0-9]*\).*/\1/p' | tr '\n' ' ')
+	if printf '%s\n' "$log" | grep -q -E 'flip-session: GUI (disabled or failing|failing)'; then say FAIL gui-exits "flip-session gave up on the GUI (exit statuses: ${codes:-none})"
+	elif [ -n "$codes" ]; then say FAIL gui-exits "flip-ui exited abnormally since boot, status: $codes"
+	else say PASS gui-exits "no abnormal flip-ui exit in the kernel log (only the part the kernel still holds)"; fi
+fi
+# Runlevel 4 is power-off charging (build/initramfs/init starts it for boot modes 8 and 9): init runs flip-charger and
+# not the GUI, and the runlevel starts none of the radio, Bluetooth, hotspot, TEE or mobile data.
+extra=$(ls "$R/etc/rc4.d" 2>/dev/null | sed -n 's/^S[0-9]*\(flip-radio\|bluetooth\|flip-hotspot\|flip-tee\|flip-mobile-data\)$/\1/p' | tr '\n' ' ')
+if [ -n "$extra" ]; then say FAIL charging-runlevel "runlevel 4 (power-off charging) starts $extra"
+elif ! grep -q '^CH:4:respawn:/usr/local/sbin/flip-charger$' "$R/etc/inittab" 2>/dev/null; then say FAIL charging-runlevel "init runs no flip-charger in runlevel 4"
+elif grep -q '^FT:[0-9]*4[0-9]*:' "$R/etc/inittab"; then say FAIL charging-runlevel "init runs the GUI in runlevel 4 (power-off charging)"
+else say PASS charging-runlevel "runlevel 4 runs flip-charger and only the charging services"; fi
+# Vendor services that exited unasked this boot: android-shim counts each (flip.svc_crashes.NAME in /run/android-props,
+# the last value per name) and the IMS supervisor lists each daemon that left the IMS stack (/run/flip-ims/exits).
+# None: PASS. One or two: INFO (the radio's recovery from a modem reset restarts its backend once). Three or more of
+# one service: FAIL (it keeps dying).
+crashes=$( { sed -n 's/^flip\.svc_crashes\.\([^=]*\)=\([0-9]*\)$/\1 \2/p' "$R/run/android-props" 2>/dev/null \
+		| awk '{n[$1]=$2} END {for (k in n) print k, n[k]}'
+	sort "$R/run/flip-ims/exits" 2>/dev/null | uniq -c | awk '{print $2, $1}'; } | sort)
+if [ -z "$crashes" ]; then say PASS service-restarts "no vendor service exited unasked this boot"
+else
+	list=$(printf '%s\n' "$crashes" | awk '{printf "%s%s x%s", (NR>1 ? ", " : ""), $1, $2}')
+	if printf '%s\n' "$crashes" | awk '$2 >= 3 {f=1} END {exit !f}'; then say FAIL service-restarts "a vendor service keeps dying: $list"
+	else say INFO service-restarts "vendor services exited unasked this boot: $list"; fi
+fi
+finish

@@ -1,0 +1,25 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          flip-hotspot
+# Required-Start:    $local_fs
+# Required-Stop:
+# X-Start-Before:    flip-radio
+# Default-Start:     2 3 5
+# Default-Stop:
+# Short-Description: Undo whatever an interrupted Wi-Fi hotspot left, before Wi-Fi starts
+### END INIT INFO
+# The hotspot keeps all of its state in /run/flip-hotspot (tmpfs) and the kernel (firewall chains, ip_forward,
+# ap0), which a boot starts empty; its persistent files are only its settings and the saved Wi-Fi choice, which it
+# never changes (tools/platform/hotspot/DESIGN.md). So a run directory present at start means the
+# hotspot ran since /run was mounted (this script run again by hand, or after an init restart): recover then.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+case "${1:-}" in
+start)
+	[ -d "${FLIP_HOTSPOT_RUN:-/run/flip-hotspot}" ] || exit 0
+	. /usr/local/lib/flip/bounded-log.sh && bounded_log /var/log/flip-hotspot.log 65536 || true
+	flip-hotspot recover >> /var/log/flip-hotspot.log 2>&1 || echo "flip-hotspot: recover failed" >&2
+	;;
+stop|restart|force-reload|status) ;;
+*) echo "usage: $0 start" >&2; exit 2 ;;
+esac
+exit 0

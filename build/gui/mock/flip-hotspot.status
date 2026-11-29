@@ -1,0 +1,8 @@
+state	off
+reason	-
+ssid	TCL FLIP 2_a9Kx
+security	wpa2
+password	Fw7kQ2pz
+max_devices	10
+auto_off	5
+devices	0

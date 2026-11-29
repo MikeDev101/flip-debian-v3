@@ -1,0 +1,112 @@
+AcdApiDaemon	/vendor/bin/AcdApiDaemon	NO	disabled, never started by rc	hw-init.mt6739.rc
+aee.log-1-0	/vendor/bin/hw/vendor.mediatek.hardware.aee@1.0-service	NO	disabled, never started by rc	vendor.mediatek.hardware.aee@1.0-service.rc
+aee_aedv	/vendor/bin/aee_aedv	NO	trigger: post-fs	aee_aedv.rc
+agpsd	/vendor/bin/mtk_agpsd	NO	class main	mtk_agpsd_p.rc
+akmd09911	/vendor/bin/akmd09911	NO	disabled, never started by rc	hw-init.mt6739.rc
+akmd09912	/vendor/bin/akmd09912	NO	disabled, never started by rc	hw-init.mt6739.rc
+akmd09918	/vendor/bin/akmd09918	NO	disabled, never started by rc	hw-init.mt6739.rc
+akmd8963	/vendor/bin/akmd8963	NO	disabled, never started by rc	hw-init.mt6739.rc
+akmd8975	/vendor/bin/akmd8975	NO	disabled, never started by rc	hw-init.mt6739.rc
+ami304d	/vendor/bin/ami304d	NO	disabled, never started by rc	hw-init.mt6739.rc
+atcid-daemon-u	/vendor/bin/atcid	NO	trigger: property:persist.vendor.service.atci.atm_mode=1 | property:persist.vendor.service.atci.autostart=1	atcid.rc
+audio-daemon	/vendor/bin/audiocmdservice_atci	NO	disabled, never started by rc	audiocmdservice_atci.rc
+barometer_cali	/vendor/bin/barometer_cali	NO	class core	barometer_cali.rc
+bluetooth-1-0	/vendor/bin/hw/android.hardware.bluetooth@1.0-service-mediatek	NO	trigger: property:vts.native_server.on=0 && property:ro.build.type=en | property:vts.native_server.on=0 && property:ro.build.type=us	android.hardware.bluetooth@1.0-service-mediatek-lazy.rc
+bmm050d	/vendor/bin/bmm050d	NO	disabled, never started by rc	hw-init.mt6739.rc
+bmm056d	/vendor/bin/bmm056d	NO	disabled, never started by rc	hw-init.mt6739.rc
+boringssl_self_test32_vendor	/vendor/bin/boringssl_self_test32	NO	class 	boringssl_self_test.rc
+boringssl_self_test64_vendor	/vendor/bin/boringssl_self_test64	NO	class 	boringssl_self_test.rc
+bt_dump	/vendor/bin/bt_dump	NO	trigger: property:persist.vendor.connsys.coredump.mode=1 | property:persist.vendor.connsys.coredump.mode=2	init_connectivity.rc
+bugreport	/system/bin/dumpstate	NO	disabled, never started by rc	hw-init.mt6739.rc
+camerahalserver	/vendor/bin/hw/camerahalserver	NO	class main	camerahalserver.rc
+ccci3_mdinit	/vendor/bin/ccci_mdinit	yes	class core	init.cccimdinit.rc
+ccci_mdinit	/vendor/bin/ccci_mdinit	yes	class core	init.cccimdinit.rc
+cmmb	/system/bin/cmmbsp	NO	class main	hw-init.mt6739.rc
+dplanner-2-0	/vendor/bin/hw/vendor.mediatek.hardware.dplanner@2.0-service	NO	trigger: property:init.svc.zygote=restarting && property:init.svc.dpl | property:init.svc.zygote=stopping && property:init.svc.dplan	vendor.mediatek.hardware.dplanner@2.0-service.rc
+emhidl_user	/vendor/bin/em_hidl	NO	disabled, never started by rc	em_hidl_user.rc
+fuelgauged	/vendor/bin/fuelgauged	yes	trigger: charger	hw-init.mt6739.rc
+fuelgauged_nvram	/vendor/bin/fuelgauged_nvram	NO	trigger: charger	fuelgauged_nvram_init.rc
+fuse_usbotg	/system/bin/sdcard	NO	disabled, never started by rc	hw-init.project.rc
+geomagneticd	/vendor/bin/geomagneticd	NO	disabled, never started by rc	hw-init.mt6739.rc
+hal_simlock_default	/vendor/bin/hw/vendor.tct.hardware.radio.simlock@1.0-service	NO	disabled, never started by rc	vendor.tct.hardware.radio.simlock@1.0-service.rc
+health-hal-2-1	/vendor/bin/hw/android.hardware.health@2.1-service	NO	class hal	android.hardware.health@2.1-service.rc
+hostapd	/vendor/bin/hw/hostapd	NO	disabled, never started by rc	hostapd.android.rc
+ipsec_mon	/vendor/bin/ipsec_mon	NO	class main	ipsec_mon.rc
+keymaster_attestation-1-1	/vendor/bin/hw/vendor.mediatek.hardware.keymaster_attestation@1.1-service	NO	disabled, never started by rc	vendor.mediatek.hardware.keymaster_attestation@1.1-service.rc
+lbs_dbg	/system/bin/lbs_dbg	NO	class main	hw-init.connectivity.rc
+loghidlvendorservice	/vendor/bin/loghidlvendorservice	NO	trigger: property:sys.boot_completed=1 && property:ro.boot.atm=enable	loghidlvendorservice.rc
+mc6420d	/vendor/bin/mc6420d	NO	disabled, never started by rc	hw-init.mt6739.rc
+mc64xxd	/vendor/bin/mc64xxd	NO	disabled, never started by rc	hw-init.mt6739.rc
+md_minilog_util	/vendor/bin/md_minilog_util	NO	disabled, never started by rc	hw-init.modem.rc
+md_monitor	/vendor/bin/md_monitor	NO	trigger: property:persist.vendor.mdmmonitor=1	md_monitor.rc
+mediacodec	/vendor/bin/hw/android.hardware.media.omx@1.0-service	NO	class main	android.hardware.media.omx@1.0-service.rc
+memsicd	/vendor/bin/memsicd	NO	disabled, never started by rc	hw-init.mt6739.rc
+memsicd3416x	/vendor/bin/memsicd3416x	NO	disabled, never started by rc	hw-init.mt6739.rc
+merged_hal_service	/vendor/bin/hw/merged_hal_service	NO	class hal	merged_hal_service.rc
+meta_tst	/vendor/bin/meta_tst	NO	trigger: property:sys.boot_completed=1 && property:ro.boot.atm=enable	hw-init.mt6739.rc
+mms-1-5	/vendor/bin/hw/vendor.mediatek.hardware.mms@1.5-service	NO	disabled, never started by rc	vendor.mediatek.hardware.mms@1.5-service.rc
+mnld	/vendor/bin/mnld	NO	class main	hw-init.connectivity.rc
+mobicore	/vendor/bin/mcDriverDaemon	NO	class core	trustonic.rc
+mpud6050	/vendor/bin/mpud6050	NO	class 	hw-init.mt6739.rc
+msensord	/vendor/bin/msensord	NO	trigger: property:vold.decrypt=trigger_restart_framework | property:vold.decrypt=trigger_restart_min_framework	hw-init.mt6739.rc
+netdagent	/vendor/bin/netdagent	NO	class late_start	netdagent.rc
+nvram-hidl-1-1	/vendor/bin/hw/vendor.mediatek.hardware.nvram@1.1-service-lazy	NO	disabled, never started by rc	vendor.mediatek.hardware.nvram@1.1-sevice-lazy.rc
+nvram_daemon	/vendor/bin/nvram_daemon	yes	class core	nvram_daemon.rc
+orientationd	/vendor/bin/orientationd	NO	disabled, never started by rc	hw-init.mt6739.rc
+osi	/system/bin/osi	NO	disabled, never started by rc	hw-init.mt6739.rc
+poad	/vendor/bin/poad	NO	class main	hw-init.mt6739.rc
+power-hal-1-0	/vendor/bin/hw/vendor.mediatek.hardware.mtkpower@1.0-service	NO	class hal	vendor.mediatek.hardware.mtkpower@1.0-service.rc
+pppd	/system/bin/pppd	NO	disabled, never started by rc	hw-init.modem.rc
+pppd_gprs	/system/bin/pppd_dt	NO	disabled, never started by rc	hw-init.mt6739.rc
+pre_meta	/vendor/bin/pre_meta	NO	disabled, never started by rc	hw-init.mt6739.rc
+qmc5983d	/vendor/bin/qmc5983d	NO	disabled, never started by rc	hw-init.mt6739.rc
+s62xd	/vendor/bin/s62xd	NO	disabled, never started by rc	hw-init.mt6739.rc
+setbarometer	/vendor/bin/setbarometer	NO	trigger: property:persist.sys.sensors.barometer.setdata=true && prope	setbarometer.rc
+spm_script	/vendor/bin/spm_loader	NO	class core	hw-init.project.rc
+start_modem	/vendor/bin/md_ctrl	NO	trigger: property:vold.decrypt=trigger_restart_framework | property:vold.decrypt=trigger_restart_min_framework	hw-init.mt6739.rc
+stop_modem	/vendor/bin/md_ctrl	NO	trigger: property:vold.decrypt=trigger_reset_main | property:vold.decrypt=trigger_shutdown_framework	hw-init.mt6739.rc
+stp_dump	/vendor/bin/stp_dump3	NO	trigger: property:persist.vendor.connsys.coredump.mode=1 | property:persist.vendor.connsys.coredump.mode=2	init_connectivity.rc
+tee-1-1	/vendor/bin/hw/vendor.trustonic.tee@1.1-service	NO	class hal	vendor.trustonic.tee@1.1-service.rc
+thermal	/vendor/bin/thermal	yes	class main	init.thermal.rc
+thermal_manager	/vendor/bin/thermal_manager	NO	class main	init.thermal_manager.rc
+thermalloadalgod	/vendor/bin/thermalloadalgod	NO	class main	init.thermalloadalgod.rc
+vendor.audio-hal	/vendor/bin/hw/android.hardware.audio.service.mediatek	NO	class hal	android.hardware.audio.service.mediatek.rc
+vendor.bip	/vendor/bin/bip	NO	trigger: property:vendor.volte_md_status=ready	init.bip.rc
+vendor.cas-hal-1-2	/vendor/bin/hw/android.hardware.cas@1.2-service-lazy	NO	disabled, never started by rc	android.hardware.cas@1.2-service-lazy.rc
+vendor.ccci3_fsd	/vendor/bin/ccci_fsd	yes	class core	init.cccifsd.rc
+vendor.ccci_fsd	/vendor/bin/ccci_fsd	yes	class core	init.cccifsd.rc
+vendor.ccci_rpcd	/vendor/bin/ccci_rpcd	yes	class core	init.cccirpcd.rc
+vendor.drm-clearkey-hal-1-3	/vendor/bin/hw/android.hardware.drm@1.3-service-lazy.clearkey	NO	disabled, never started by rc	android.hardware.drm@1.3-service-lazy.clearkey.rc
+vendor.drm-widevine-hal-1-3	/vendor/bin/hw/android.hardware.drm@1.3-service-lazy.widevine	NO	disabled, never started by rc	android.hardware.drm@1.3-service-lazy.widevine.rc
+vendor.epdg_wod	/vendor/bin/epdg_wod	NO	trigger: property:vendor.volte_md_status=ready && property:persist.ve	init.wod.rc
+vendor.gatekeeper-1-0	/vendor/bin/hw/android.hardware.gatekeeper@1.0-service	NO	class hal	android.hardware.gatekeeper@1.0-service.rc
+vendor.gralloc-4-0	/vendor/bin/hw/android.hardware.graphics.allocator@4.0-service-mediatek	NO	class hal	android.hardware.graphics.allocator@4.0-service-mediatek.rc
+vendor.gsm0710muxd	/vendor/bin/gsm0710muxd	yes	disabled, never started by rc	gsm0710muxd.rc
+vendor.hwcomposer-2-1	/vendor/bin/hw/android.hardware.graphics.composer@2.1-service	NO	class hal	android.hardware.graphics.composer@2.1-service.rc
+vendor.keymaster-4-0-trustonic	/vendor/bin/hw/android.hardware.keymaster@4.0-service.trustonic	NO	class early_hal	android.hardware.keymaster@4.0-service.trustonic.rc
+vendor.light-default	/vendor/bin/hw/android.hardware.lights-service.mediatek	NO	trigger: charger	lights-mtk-default.rc
+vendor.move_data_sh	/system/bin/move_widevine_data.sh	NO	trigger: property:init.svc.mediadrm=running	android.hardware.drm@1.3-service-lazy.widevine.rc
+vendor.muxreport-daemon	/vendor/bin/muxreport	NO	trigger: property:vendor.ril.muxreport=1	muxreport.rc
+vendor.ril-daemon-mtk	/vendor/bin/hw/mtkfusionrild	yes	trigger: property:vendor.ril.mtk=1 | property:vold.decrypt=trigger_restart_framework	mtkrild.rc
+vendor.sensors-hal-2-0	/vendor/bin/hw/android.hardware.sensors@2.0-service-mediatek	NO	class main	android.hardware.sensors@2.0-service-mediatek.rc
+vendor.usb-hal-1-1	/vendor/bin/hw/android.hardware.usb@1.1-service-mediatek	NO	class hal	android.hardware.usb@1.1-service-mediatek.rc
+vendor.vibrator-default	/vendor/bin/hw/android.hardware.vibrator-service.mediatek	NO	class hal	vibrator-mtk-default.rc
+vendor.volte_imcb	/vendor/bin/volte_imcb	yes	trigger: property:vendor.volte_md_status=ready	init.volte_imcb.rc
+vendor.volte_stack	/vendor/bin/volte_stack	yes	trigger: property:vendor.volte_md_status=ready	init.volte_stack.rc
+vendor.volte_ua	/vendor/bin/volte_ua	yes	trigger: property:vendor.volte_md_status=ready	init.volte_ua.rc
+vendor.wifi_hal_legacy	/vendor/bin/hw/android.hardware.wifi@1.0-service-lazy	NO	disabled, never started by rc	android.hardware.wifi@1.0-service-lazy.rc
+vendor_flash_recovery	/vendor/bin/install-recovery.sh	NO	class main	vendor_flash_recovery.rc
+viarild	/vendor/bin/viarild	NO	disabled, never started by rc	hw-init.modem.rc
+vndservicemanager	/vendor/bin/vndservicemanager	yes	class core	vndservicemanager.rc
+volte_imsm_93	/vendor/bin/volte_imsm_93	yes	trigger: property:vendor.volte_md_status=ready	init.volte_imsm_93.rc
+volte_md_status	/system/vendor/bin/volte_md_status	yes	trigger: init	init.volte_md_status.rc
+vtservice_hidl	/vendor/bin/hw/vtservice_hidl	NO	class hal	init.vtservice_hidl.rc
+wfca	/vendor/bin/wfca	NO	class core	init.wfca.rc
+wifi_default_power	/vendor/bin/iwpriv_system	NO	trigger: property:sys.rf.sar.status=1 && property:vendor.headset.wifi | property:sys.rf.sar.status=3 && property:vendor.headset.wifi	sar_wifi.rc
+wifi_dump	/vendor/bin/wifi_dump	NO	trigger: property:persist.vendor.connsys.coredump.mode=1 | property:persist.vendor.connsys.coredump.mode=2	init_connectivity.rc
+wifi_sar0	/vendor/bin/iwpriv_system	NO	trigger: property:sys.rf.sar.status=1 && property:vendor.headset.wifi | property:sys.rf.sar.status=3 && property:vendor.headset.wifi	sar_wifi.rc
+wifi_sar1	/vendor/bin/iwpriv_system	NO	trigger: property:sys.rf.sar.status=1 && property:vendor.headset.wifi | property:sys.rf.sar.status=3 && property:vendor.headset.wifi	sar_wifi.rc
+wlan_assistant	/vendor/bin/wlan_assistant	NO	trigger: property:vendor.connsys.driver.ready=yes	wlan_assistant.rc
+wmt_launcher	/vendor/bin/wmt_launcher	yes	class early_hal	init_connectivity.rc
+wmt_loader	/vendor/bin/wmt_loader	yes	class early_hal	init_connectivity.rc
+wpa_supplicant	/vendor/bin/hw/wpa_supplicant	yes	disabled, never started by rc	android.hardware.wifi.supplicant-service.rc

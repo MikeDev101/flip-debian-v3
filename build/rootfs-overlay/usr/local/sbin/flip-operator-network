@@ -1,0 +1,32 @@
+#!/bin/sh
+# Apply the stock netdagent.rc IPv6 policy for the effective operator pack.
+set -eu
+target=${FLIP_OPERATOR_NET_SYSCTL:-/proc/sys/net/optr}
+[ -e "$target" ] || exit 0  # Only the MediaTek kernel exposes this option.
+[ -f "$target" ] || exit 1
+
+case $# in
+0)
+    properties=${FLIP_OPERATOR_NET_PROPS:-/run/android-props}
+    operator=
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            persist.vendor.operator.optr=*) operator=${line#*=} ;;
+        esac
+    done < "$properties"
+    ;;
+1) operator=$1 ;;
+*) exit 2 ;;
+esac
+
+case "$operator" in
+    OP12|OP17) desired=12 ;;
+    *) desired=0 ;;  # Drop the previous pack's policy on a SIM change.
+esac
+# proc_dointvec serves the value on the first read. Shell read can fetch it
+# byte by byte and reach EOF before the newline.
+current=$(cat "$target")
+[ "$current" != "$desired" ] || exit 0
+printf '%s\n' "$desired" > "$target"
+applied=$(cat "$target")
+[ "$applied" = "$desired" ]

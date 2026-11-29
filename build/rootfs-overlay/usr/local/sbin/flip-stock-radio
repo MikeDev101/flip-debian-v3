@@ -1,0 +1,90 @@
+#!/bin/sh
+# Run the stock RIL under the native init/property owner's crash supervision.
+set -u
+LIB=/usr/local/lib/flip/libflip-rild.so
+SOCKET=/run/flip-modem.sock
+RUN_FILE=${FLIP_RUN_FILE:-${0%/*}/../lib/flip/flip-run.sh}
+[ -r "$RUN_FILE" ] || RUN_FILE=/usr/local/lib/flip/flip-run.sh
+. "$RUN_FILE"
+ready() {
+    [ -S "$SOCKET" ] && [ -r "$SOCKET.status" ] || return 1
+    read -r pid rest <"$SOCKET.status"
+    case "$pid" in ''|*[!0-9]*) return 1;; esac
+    [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = flip-rild ]
+}
+# The modem's RF temperature bridge (stock thermal, init.thermal.rc; native init restarts it): it asks this RIL over the
+# OEM socket native init gives it (_run). A failure is reported; the radio runs either way.
+modem_thermal() { android-shim --service start thermal || echo 'modem thermal bridge not started' >&2; }
+case "${1:-start}" in
+start)
+    ! run_marker /run/flip-radio-shutdown || { echo 'radio shutdown pending' >&2; exit 1; }   # root's marker only
+    ready && { modem_thermal; exit 0; }
+    [ -r "$LIB" ] || { echo 'stock radio adapter missing' >&2; exit 1; }
+    flip-binder || exit 1
+    pgrep -f '^/system/bin/hwservicemanager$' >/dev/null ||
+        nohup android-as hwservicemanager env LD_PRELOAD=libpropshim.so:/usr/local/lib/flip/libflip-hwservice.so \
+            LD_LIBRARY_PATH=/system/lib:/vendor/lib android-shim --log-exec \
+            /system/bin/hwservicemanager >/dev/null 2>&1 &
+    pgrep -f '^/vendor/bin/vndservicemanager$' >/dev/null ||
+        nohup android-as vndservicemanager android-run --logged /vendor/bin/vndservicemanager >/dev/null 2>&1 &   # stock's system
+    # Both readers must never coexist. Keep CMUX and IMS daemons running.
+    pkill -x flip-modemd 2>/dev/null || true
+    count=0
+    while pgrep -x flip-modemd >/dev/null; do
+        count=$((count + 1)); [ "$count" -lt 30 ] || exit 1
+        sleep .1
+    done
+    rm -f "$SOCKET" "$SOCKET.status"
+    # the bridge's persistent state, as stock's radio user (docs/platform/privileges.md, "The RIL and our bridge"): the SMS spool
+    # and alert inbox radio's, with the PDUs and pages an earlier root-run bridge made; the voicemail count in radio/,
+    # the old path a link to it. The store directory's own mode is flip-person-data's (root:flip-ui 3771, passable
+    # by radio); it is not set here, which would undo that.
+    # The modes are given in full (00700, not 0700): GNU chmod keeps a directory's setgid bit under a shorter numeric
+    # mode, and a folder made in the setgid store directory inherits it (a new install's first boot would leave messages/
+    # and radio/ 2700/2750). chown -h: an entry of that name that is a link is never followed.
+    S=/var/lib/flip
+    mkdir -p "$S/messages" "$S/alerts" "$S/radio" &&
+        chown -h 1001:1001 "$S/messages" "$S/alerts" "$S/radio" && chmod 00700 "$S/messages" && chmod 02770 "$S/alerts" &&
+        chmod 00750 "$S/radio" || exit 1
+    # the GUI is a member of group radio (privileges.md, The GUI): it reads the voicemail count (radio/, 0640) and
+    # reads, acknowledges and deletes in the alert history (alerts/, shared: setgid radio, files 0660 group radio,
+    # whoever made them: the receiver, root's hook, the GUI)
+    find "$S/radio" -maxdepth 1 -type f ! -perm 0640 -exec chmod 0640 {} +
+    find "$S/alerts" -maxdepth 1 -type f \( ! -group 1001 -o ! -perm 0660 \) -exec chgrp 1001 {} + -exec chmod 0660 {} +
+    find "$S/messages" "$S/alerts" -maxdepth 1 -type f -user 0 \( -name '*.pdu' -o -name '.incoming-*' -o -name '*.cb' \
+        -o -name '.page-*' \) -exec chown 1001:1001 {} +
+    if [ -f "$S/voicemail" ] && [ ! -L "$S/voicemail" ]; then mv -f "$S/voicemail" "$S/radio/voicemail"; fi
+    [ -L "$S/voicemail" ] || ln -sfn radio/voicemail "$S/voicemail"
+    [ ! -f "$S/radio/voicemail" ] || chown 1001:1001 "$S/radio/voicemail"
+    # the bridge in the RIL writes these as stock's radio user: an earlier run's files are handed to it (content kept)
+    # only root's own regular files, never through a link (run_marker; chown -h)
+    for leftover in "$SOCKET".* /run/flip-radio-first-ready; do ! run_marker "$leftover" || chown -h 1001:1001 "$leftover"; done
+    # A text or alert page the bridge spooled (and the network was told it has) before a power cut or crash, but not
+    # yet stored: stored now, not only when the next one arrives. A failure here
+    # leaves the spool for the next event, as before; the radio starts either way.
+    # Every start, not only with texts spooled: it also resumes the automatic picture-message retrievals a restart cut
+    # short (they wait for the network themselves). Nothing to do costs one short run.
+    /usr/local/sbin/flip-sms-event || echo 'texts left from before the restart: not stored yet' >&2
+    if ls "$S/alerts"/*.cb >/dev/null 2>&1; then
+        /usr/local/sbin/flip-alert-event >/dev/null || echo 'alert pages left from before the restart: not stored yet' >&2
+    fi
+    android-shim --service start flip.hookd || exit 1       # the bridge's hooks run there, not in the RIL
+    android-shim --service start vendor.ril-daemon-mtk || exit 1
+    count=0
+    until ready; do
+        count=$((count + 1)); [ "$count" -lt 90 ] || { echo 'stock radio startup timed out' >&2; exit 1; }
+        sleep 1
+    done
+    modem_thermal
+    ;;
+_run)
+    # stock's identity (radio, its 11 groups, BLOCK_SUSPEND NET_ADMIN NET_RAW WAKE_ALARM): usr/share/flip/stock-identities
+    exec android-as vendor.ril-daemon-mtk env LD_PRELOAD="libpropshim.so:/apex/com.android.vndk.current/lib/libutils.so:$LIB" \
+        LD_LIBRARY_PATH=/vendor/lib:/apex/com.android.vndk.current/lib:/system/lib \
+        /vendor/bin/hw/mtkfusionrild -l /vendor/lib/libmtk-ril.so
+    ;;
+stop)
+    android-shim --service stop vendor.ril-daemon-mtk
+    ;;
+*) echo 'usage: flip-stock-radio start|stop' >&2; exit 2;;
+esac

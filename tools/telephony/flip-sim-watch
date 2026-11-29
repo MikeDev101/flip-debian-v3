@@ -1,0 +1,344 @@
+#!/usr/bin/python3 -B
+"""flip-sim-watch: make any inserted SIM work with no user action.
+
+  flip-sim-watch once       one pass, then exit. DEFAULT: run by /etc/flip/modem-event on SIM/registration
+                            URCs and once at boot. No resident process (lean rule).
+  flip-sim-watch daemon     optional resident supervisor (not installed by default)
+  flip-sim-watch kick       wake the daemon now (from /etc/flip/modem-event)
+  flip-sim-watch status     print /run/flip-sim.json
+
+For each NEW SIM (fingerprint = IMSI + ICCID), in order:
+  1. flip-carrier-pack check   operator pack / modem SBP; at most one bounded
+                               modem restart per SIM, never a phone reboot
+  2. wait for the frontend and CPIN READY again (the modem may have restarted)
+  3. flip-carrier auto         data/IMS/MMS APNs, modem APN table, attach APN,
+                               CFUN=1, /etc/flip/carrier.json
+  4. AT+COPS=0                 automatic network selection, if not already
+Failures retry with backoff (30 s doubling to 10 min) and never stop. PIN or
+PUK locked SIMs are reported and NEVER retried with a guessed PIN. Removing the
+SIM clears the applied state so re-inserting it applies again.
+
+Status for the GUI: /run/flip-sim.json
+  {"state": no-modem|no-sim|pin|puk|sim-error|configuring|ready|retrying, ...}
+"""
+import fcntl
+import json
+import os
+import re
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+SOCK = os.environ.get("FLIP_MODEM_SOCK", "/run/flip-modem.sock")
+STATUS = os.environ.get("FLIP_SIM_STATUS", "/run/flip-sim.json")
+PIDFILE = os.environ.get("FLIP_SIM_PID", "/run/flip-sim-watch.pid")
+LOCK = os.environ.get("FLIP_SIM_LOCK", "/run/lock/flip-sim-watch.lock")
+MODEM_LOCK = os.environ.get("FLIP_MODEM_LOCK", "/run/lock/flip-modem.lock")
+LOG = os.environ.get("FLIP_SIM_LOG", "/var/log/flip-sim-watch.log")
+CARRIER = os.environ.get("FLIP_CARRIER_CMD", "flip-carrier auto")
+PACK = os.environ.get("FLIP_CARRIER_PACK_CMD", "flip-carrier-pack check")
+POLL = float(os.environ.get("FLIP_SIM_POLL", "600"))   # backstop only; URCs kick us (event-driven)
+BACKOFF0 = float(os.environ.get("FLIP_SIM_BACKOFF", "30"))
+BACKOFF_MAX = float(os.environ.get("FLIP_SIM_BACKOFF_MAX", "600"))
+READY_WAIT = float(os.environ.get("FLIP_SIM_READY_WAIT", "120"))
+
+kicked = False
+
+
+def log(msg):
+    line = time.strftime("%F %T ") + msg
+    try:
+        with open(LOG, "a") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+    print(line, file=sys.stderr, flush=True)
+
+
+def at(cmd, timeout=30):
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(timeout)
+            s.connect(SOCK)
+            s.sendall((cmd + "\n").encode())
+            s.shutdown(socket.SHUT_WR)
+            out = b""
+            while True:
+                part = s.recv(4096)
+                if not part:
+                    break
+                out += part
+        return out.decode("utf-8", "replace")
+    except OSError:
+        return None
+
+
+def write_status(**kw):
+    kw["updated"] = int(time.time())          # calendar time, for readers
+    tmp = STATUS + ".%d" % os.getpid()
+    try:
+        with open(tmp, "w") as f:
+            json.dump(kw, f, ensure_ascii=False)
+            f.write("\n")
+        os.replace(tmp, STATUS)
+    except OSError:
+        pass
+
+
+def sim_state():
+    """-> (state, detail). state: no-modem|no-sim|pin|puk|busy|ready|sim-error"""
+    r = at("AT+CPIN?")
+    if r is None:
+        return "no-modem", ""
+    if re.search(r"\+CPIN:\s*READY", r):
+        return "ready", ""
+    if re.search(r"SIM PUK", r):
+        return "puk", r.strip()
+    if re.search(r"SIM PIN|PH-", r):
+        return "pin", r.strip()
+    m = re.search(r"\+CME ERROR:\s*(\S.*)", r)
+    code = m.group(1).strip().lower() if m else ""
+    if code in ("10", "sim not inserted") or "NOT INSERTED" in r.upper():
+        return "no-sim", ""
+    if code in ("14", "sim busy", "515") or r.strip() == "TIMEOUT":
+        return "busy", r.strip()
+    return "sim-error", r.strip()
+
+
+def fingerprint():
+    r = at("AT+CIMI") or ""
+    m = re.search(r"(?m)^(\d{14,16})\s*$", r)
+    if not m:
+        return None, None
+    imsi = m.group(1)
+    iccid = ""
+    c = at("AT+CRSM=176,12258,0,0,10") or ""
+    mm = re.search(r'\+CRSM:\s*(\d+),\s*\d+,\s*"([0-9A-Fa-f]*)"', c)
+    if mm and int(mm.group(1)) in (144, 145):
+        b = bytes.fromhex(mm.group(2))
+        iccid = "".join("%X%X" % (v & 15, v >> 4) for v in b).rstrip("F")
+    return imsi + "/" + iccid, imsi
+
+
+def modem_up_running():
+    """True while `flip-modem up` holds its lock (it runs flip-carrier itself)."""
+    try:
+        fd = os.open(MODEM_LOCK, os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    except OSError:
+        return True
+    finally:
+        os.close(fd)
+
+
+class ModemLock:
+    """Hold flip-modem's own lock across flip-carrier + COPS so a concurrent
+    `flip-modem up` (GUI) cannot interleave AT sequences with ours. Not held
+    during the pack step: its restart hook runs `flip-modem up` itself."""
+    def __init__(self, wait):
+        self.wait, self.fd = wait, None
+
+    def __enter__(self):
+        os.makedirs(os.path.dirname(MODEM_LOCK) or ".", exist_ok=True)
+        self.fd = os.open(MODEM_LOCK, os.O_RDWR | os.O_CREAT, 0o644)
+        end = time.monotonic() + self.wait
+        while True:
+            try:
+                fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return True
+            except OSError:
+                if time.monotonic() >= end:
+                    os.close(self.fd)
+                    self.fd = None
+                    return False
+                time.sleep(1)
+
+    def __exit__(self, *_):
+        if self.fd is not None:
+            fcntl.flock(self.fd, fcntl.LOCK_UN)
+            os.close(self.fd)
+
+
+def run(cmd, timeout=600):
+    try:
+        p = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout)
+        out = (p.stdout + p.stderr).strip()
+        return p.returncode, out
+    except subprocess.TimeoutExpired:
+        return 124, "timeout"
+
+
+# Every wait and retry below is measured on the monotonic clock: the system clock is set by the network while
+# this runs (2010 -> now on a phone without a saved clock), and a deadline on it would fire at once or never.
+def wait_ready(limit):
+    end = time.monotonic() + limit
+    while time.monotonic() < end:
+        if sim_state()[0] == "ready":
+            return True
+        time.sleep(2)
+    return False
+
+
+def summary():
+    try:
+        cfg = json.load(open(os.environ.get("FLIP_CARRIER_JSON", "/etc/flip/carrier.json")))
+    except (OSError, ValueError):
+        return {}
+    p = cfg.get("profiles", {})
+    name = lambda k: (p.get(k) or {}).get("apn")
+    ia = next((x for x in (p.get("ims"), p.get("default"), p.get("mms"))
+               if x and "ia" in x.get("type", "").split(",")), p.get("default") or {})
+    return dict(carrier=cfg.get("carrier"), carrier_id=cfg.get("carrier_id"),
+                apn=name("default"), ims_apn=name("ims"), mms_apn=name("mms"), attach_apn=ia.get("apn"))
+
+
+def configure(fp, imsi):
+    """Full pipeline for one SIM. Returns (ok, error)."""
+    write_status(state="configuring", mccmnc=imsi[:6], step="operator pack")
+    rc, out = run(PACK)
+    log("carrier-pack check rc=%d %s" % (rc, out.replace("\n", " | ")[-300:]))
+    # rc 3: SIM not readable yet; 4/5/6: SBP switch failed (bounded, reported).
+    # APNs are still configured: the pack only tunes the modem profile.
+    pack_note = {0: None, 3: "SIM not readable for pack check", 4: "SBP switch budget used",
+                 5: "modem reset request failed", 6: "modem kept old SBP"}.get(rc, "pack rc %d" % rc)
+    if not wait_ready(READY_WAIT):
+        return False, "SIM not ready after operator pack step"
+    write_status(state="configuring", mccmnc=imsi[:6], step="APNs")
+    lock = ModemLock(float(os.environ.get("FLIP_SIM_LOCK_WAIT", "120")))
+    if not lock.__enter__():
+        return False, "flip-modem busy (lock held)"
+    try:
+        rc, out = run(CARRIER)
+        log("flip-carrier rc=%d %s" % (rc, out.replace("\n", " | ")[-300:]))
+        if rc != 0:
+            return False, out.splitlines()[-1] if out else "flip-carrier rc %d" % rc
+        cops = at("AT+COPS?") or ""
+        m = re.search(r"\+COPS:\s*(\d)", cops)
+        if m and m.group(1) != "0":
+            at("AT+COPS=0", timeout=180)
+    finally:
+        lock.__exit__()
+    return True, pack_note
+
+
+def step(st):
+    """One supervision pass; st carries applied fingerprint and retry timing."""
+    global kicked
+    if modem_up_running():
+        write_status(state="no-modem", detail="modem starting")
+        return
+    state, detail = sim_state()
+    if state == "busy":
+        return
+    if state != "ready":
+        if state in ("no-sim", "no-modem"):
+            st["applied"] = None           # re-apply on (re)insert / modem restart
+            st["fail"] = 0
+        if st.get("last_state") != state:
+            log("SIM state %s %s" % (state, detail))
+        st["last_state"] = state
+        write_status(state=state, detail=detail)
+        return
+    fp, imsi = fingerprint()
+    if not fp:
+        write_status(state="sim-error", detail="IMSI unreadable")
+        return
+    if fp == st.get("applied"):
+        if st.get("last_state") != "ready":
+            write_status(state="ready", mccmnc=imsi[:6], note=st.get("note"), **summary())
+        st["last_state"] = "ready"
+        return
+    if fp != st.get("fp"):
+        st.update(fp=fp, fail=0, next=0)
+        log("new SIM %s***" % imsi[:6])
+    if time.monotonic() < st.get("next", 0) and not kicked:
+        return
+    kicked = False
+    ok, err = configure(fp, imsi)
+    if ok:
+        st.update(applied=fp, fail=0, note=err, last_state="ready")
+        write_status(state="ready", mccmnc=imsi[:6], note=err, **summary())
+        log("SIM %s*** configured%s" % (imsi[:6], " (%s)" % err if err else ""))
+    else:
+        st["fail"] = st.get("fail", 0) + 1
+        delay = min(BACKOFF_MAX, BACKOFF0 * 2 ** (st["fail"] - 1))
+        st["next"] = time.monotonic() + delay
+        st["last_state"] = "retrying"
+        write_status(state="retrying", mccmnc=imsi[:6], error=err, attempt=st["fail"], retry_in=int(delay))
+        log("configure failed (%s); retry %d in %ds" % (err, st["fail"], delay))
+
+
+def daemon():
+    global kicked
+    os.makedirs(os.path.dirname(LOCK), exist_ok=True)
+    lk = open(LOCK, "w")
+    try:
+        fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("already running", file=sys.stderr)
+        return 0
+    with open(PIDFILE, "w") as f:
+        f.write("%d\n" % os.getpid())
+
+    def on_kick(*_):
+        global kicked
+        kicked = True
+    signal.signal(signal.SIGUSR1, on_kick)
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    st = {}
+    log("started")
+    while True:
+        try:
+            step(st)
+        except Exception as e:             # never die: this is the SIM supervisor
+            log("error: %r" % e)
+        end = time.monotonic() + POLL
+        while time.monotonic() < end and not kicked:
+            time.sleep(0.5)
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "daemon"
+    if cmd == "daemon":
+        return daemon()
+    if cmd == "once":
+        state_file = os.environ.get("FLIP_SIM_STATE", "/run/flip-sim-state.json")
+        try:
+            st = json.load(open(state_file))
+        except (OSError, ValueError):
+            st = {}
+        step(st)
+        tmp = state_file + ".tmp"
+        try:
+            with open(tmp, "w") as f:
+                json.dump({k: v for k, v in st.items() if k in ("applied", "fp", "fail", "next", "last_state", "note")}, f)
+            os.replace(tmp, state_file)
+        except OSError:
+            pass
+        print(open(STATUS).read().strip())
+        return 0 if st.get("applied") or st.get("last_state") in ("no-sim",) else 1
+    if cmd == "kick":
+        try:
+            os.kill(int(open(PIDFILE).read()), signal.SIGUSR1)
+        except (OSError, ValueError):
+            return 1
+        return 0
+    if cmd == "status":
+        try:
+            print(open(STATUS).read().strip())
+        except OSError:
+            print('{"state": "unknown"}')
+        return 0
+    print(__doc__.split("\n\n")[0], file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

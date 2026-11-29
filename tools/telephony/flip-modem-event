@@ -1,0 +1,10 @@
+#!/bin/sh
+# /etc/flip/modem-event - called by flip-modemd for every URC (argv[1] = line).
+# SIM/registration URCs run ONE short flip-sim-watch pass (no resident daemon, no polling).
+# flock -n: if a pass is already running, this event is covered by it.
+case "$1" in
++ESIMS:*|+EUSIM:*|+CPIN:*|+ECPIN:*|+ESIMIND:*|+ICCID:*|+CEREG:*)
+	mkdir -p /run/lock
+	exec flock -n /run/lock/flip-sim-once.lock /usr/local/sbin/flip-sim-watch once >/dev/null 2>&1 ;;
+esac
+exit 0

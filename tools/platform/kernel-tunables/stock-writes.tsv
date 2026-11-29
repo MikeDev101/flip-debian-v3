@@ -1,0 +1,66 @@
+# Every kernel setting the stock 4058G (UPEJ) init writes, its final stock value and what Debian does with it.
+# Columns (tab-separated): setting (sysctl key or /sys path), stock value, source (rc file:line), decision, reason.
+# Decisions: apply = written by build/rootfs-overlay/etc/sysctl.d/6[01]-android-*.conf or flip-hw; operator =
+# flip-operator-network writes it per operator; omit = not applied, the reason says why. Checked by
+# test_stock_writes.py. Kernel facts were read on the phone (2026-11-19), not from a source tree.
+kernel.sysrq	0	init.rc:17	apply	
+kernel.modprobe	(empty)	init.rc:22	omit	Android init loads every module itself; Debian loads modules on demand (kmod/udev), which an empty path disables
+/sys/module/dm_verity/parameters/prefetch_cluster	0	init.rc:56	omit	no dm-verity device under Debian
+/dev/stune/*, /dev/cpuset/*, /dev/blkio/*	various	init.rc:151-167; init.mt6739.rc:56-62,940-942	omit	Android process-placement cgroups; not mounted under Debian (no framework assigns processes to them)
+kernel.panic_on_oops	1	init.rc:227	apply	
+kernel.hung_task_timeout_secs	0	init.rc:228	omit	absent: the stock kernel has no hung-task detector
+kernel.sched_tunable_scaling	0	init.rc:235	apply	
+kernel.sched_latency_ns	10000000	init.rc:236	apply	
+kernel.sched_wakeup_granularity_ns	2000000	init.rc:237	apply	
+kernel.sched_child_runs_first	0	init.rc:238	apply	
+kernel.randomize_va_space	2	init.rc:240	apply	
+vm.mmap_min_addr	32768	init.rc:241	apply	
+net.ipv4.ping_group_range	0 2147483647	init.rc:242	apply	
+net.unix.max_dgram_qlen	600	init.rc:243	apply	
+kernel.sched_rt_runtime_us	950000	init.rc:244	apply	
+kernel.sched_rt_period_us	1000000	init.rc:245	apply	
+net.core.rmem_max	8388608	init.rc:250; init.mt6739.rc:53	apply	
+net.core.wmem_max	8388608	init.rc:251; init.mt6739.rc:52	apply	
+net.ipv4.fwmark_reflect	1	init.rc:254	apply	
+net.ipv6.fwmark_reflect	1	init.rc:255	apply	
+net.ipv4.tcp_fwmark_accept	1	init.rc:258	apply	
+net.ipv4.conf.all.accept_redirects	0	init.rc:261	apply	
+net.ipv6.conf.all.accept_redirects	0	init.rc:262	apply	
+abi.swp	1	init.rc:369	omit	absent: SWP emulation exists only on 64-bit kernels
+/sys/class/leds/vibrator/trigger	transient	init.rc:379	omit	the stock kernel offers no transient trigger for this LED
+vm.min_free_kbytes	2460	init.rc:397	apply	
+net.core.xfrm_acq_expires	3600	init.rc:860	apply	
+vm.overcommit_memory	1	init.rc:865	apply	
+vm.min_free_order_shift	4	init.rc:866	omit	absent: not in the stock kernel
+vm.dirty_expire_centisecs	200	init.rc:875	apply	
+vm.dirty_background_ratio	5	init.rc:876	apply	
+vm.extra_free_kbytes	0	init.rc:1009	apply	
+net.ipv4.tcp_default_init_rwnd	(not written)	init.rc:1013	omit	stock never writes it: ConnectivityService sets the property only when net.tcp.default_init_rwnd is set, and no stock prop file sets it
+kernel.perf_event_paranoid	3	init.rc:1028	apply	
+kernel.perf_event_max_sample_rate	100000	init.rc:1038	apply	
+kernel.perf_cpu_time_max_percent	25	init.rc:1039	apply	
+kernel.perf_event_mlock_kb	516	init.rc:1040	apply	
+net.ipv4.tcp_mtu_probing	1	init.mt6739.rc:64	apply	
+/sys/kernel/rcu_expedited	1	init.mt6739.rc:69	apply	
+/sys/kernel/mm/swap/vma_ra_enabled	false	init.mt6739.rc:126	apply	
+/sys/block/mmcblk0/queue/iostats	1	init.mt6739.rc:177,924	apply	
+/sys/block/mmcblk0/queue/read_ahead_kb	128	init.mt6739.rc:178,925	apply	
+/sys/block/mmcblk0/queue/nr_requests	128	init.mt6739.rc:179,926	apply	
+/sys/block/dm-*/queue/read_ahead_kb	128	init.mt6739.rc:180-185,927-932	omit	no device-mapper devices under Debian
+vm.dirty_writeback_centisecs	300	init.mt6739.rc:621	apply	
+/sys/devices/system/cpu/eas/enable	2	init.mt6739.rc:937	omit	already the kernel's mode (reads "hybrid")
+/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor	schedutil	init.mt6739.rc:943	omit	already schedutil (kernel default)
+/sys/devices/system/cpu/cpu0/cpufreq/sched/down_throttle_nsec	20000000	init.mt6739.rc:944	omit	absent in the stock kernel
+kernel.printk	8	init.mt6739.rc:1141	omit	only with persist.vendor.mediatek.fg.log.enable=1 (a debug switch)
+/sys/class/net/ccmni0/queues/rx-0/rps_cpus	ff	init.modem.rc:8	omit	the stock kernel refuses ff (CPUs 0-3 only; the write fails with EIO, measured on the phone 2026-11-19), so on stock the value stays 0: not writing it is the same result
+/sys/class/net/ccmni1/queues/rx-0/rps_cpus	ff	init.modem.rc:9	omit	the stock kernel refuses ff (CPUs 0-3 only; the write fails with EIO, measured on the phone 2026-11-19), so on stock the value stays 0: not writing it is the same result
+/sys/class/net/ccmni2/queues/rx-0/rps_cpus	ff	init.modem.rc:10	omit	the stock kernel refuses ff (CPUs 0-3 only; the write fails with EIO, measured on the phone 2026-11-19), so on stock the value stays 0: not writing it is the same result
+/sys/class/net/ccmni0/queues/rx-0/rps_flow_cnt	1000	init.modem.rc:11	apply	the kernel rounds it to 1024 (read back on the phone); written by flip-android once the modem driver has registered the link
+/sys/class/net/ccmni1/queues/rx-0/rps_flow_cnt	1000	init.modem.rc:12	apply	the kernel rounds it to 1024 (read back on the phone); written by flip-android once the modem driver has registered the link
+/sys/class/net/ccmni2/queues/rx-0/rps_flow_cnt	1000	init.modem.rc:13	apply	the kernel rounds it to 1024 (read back on the phone); written by flip-android once the modem driver has registered the link
+net.ipv4.tcp_congestion_control	bic	networksetting.rc:3	apply	
+net.netfilter.nf_conntrack_helper	1	networksetting.rc:8	apply	
+net.optr	12	netdagent.rc:9,15	operator	only for operator packs OP12/OP17: flip-operator-network
+/sys/block/zram0/comp_algorithm	lz4	init.ago.rc:4	apply	flip-hw's zram setup writes lz4 before sizing the device (lzo only on a kernel without lz4)
+vm.page-cluster	0	init.ago.rc:13	apply	
+vm.swappiness	150	init.ago.rc:18	apply	

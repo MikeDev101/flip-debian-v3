@@ -1,0 +1,107 @@
+flipian: Debian on the TCL Flip 2
+Copyright (c) 2026 the flipian authors. The project's own work is under the MIT licence (LICENSE).
+
+Material from others keeps its own licence. This file lists it: first what is in this repository, then what
+the build downloads (checked by SHA-256 or a pinned revision), then what was derived from the phone's stock
+firmware. On the phone, Settings > About phone > Legal info shows this file, followed by the licence files it names
+(/usr/share/doc/flipian/copyright, made by tools/open-source/phone-notice.py), then each Debian package's own.
+
+
+1. Third-party material in this repository
+------------------------------------------
+
+build/gui/vterm/
+    libvterm 0.3.3, Copyright (c) 2008 Paul Evans. MIT licence: build/gui/vterm/LICENSE.
+
+build/gui/font_roboto_14.c, font_calc_22.c, font_calc_28.c, font_symbols_22.c
+    Glyphs of the Roboto Regular font, rendered by lv_font_conv (tools/fonts/make-*.sh) from the font file of the
+    stock system image. Roboto: Copyright Google; Apache License 2.0: build/gui/fonts/Roboto-LICENSE.txt.
+
+build/gui/font_terminus.h
+    Glyphs of the Terminus Font (Copyright Dimitar Toshkov Zhekov), from Debian's console-setup fonts, converted by
+    tools/fonts/mkfont.py. SIL Open Font License 1.1.
+
+build/tools/boot-art.h (made by tools/build-boot-art.py)
+    The Debian swirl from Debian's debconf package; licence and Debian's Open Use Logo note:
+    build/tools/boot-art-LICENSE.txt.
+
+build/rootfs-overlay/usr/share/flip/t9-en.tsv
+    English keypad dictionary derived from wordfreq 3.1.1 by Robyn Speer, under Creative Commons
+    Attribution-ShareAlike 4.0, with the upstream notices: build/rootfs-overlay/usr/share/flip/t9-NOTICE.txt.
+
+build/rootfs-overlay/usr/share/flip/carriers.json, apns.json
+    Carrier and APN data derived from the Android Open Source Project, Apache License 2.0:
+    build/rootfs-overlay/usr/share/flip/carrier-data-NOTICE.txt.
+
+build/rootfs-overlay/usr/share/flip/phone-regions.json
+    Numbering metadata from Google libphonenumber (via python-phonenumbers), Apache License 2.0:
+    build/rootfs-overlay/usr/share/flip/phone-number-NOTICE.txt.
+
+tools/ux/nanp/nanp.bin
+    The caller-place table, made by tools/ux/nanp/gen-nanp.py from libphonenumber v8.13.50
+    resources/geocoding/en/1.txt. Copyright Google; Apache License 2.0 (text in phone-number-NOTICE.txt above).
+
+build/rootfs-overlay/usr/share/flip/wallpapers/, ringtones/
+    Photographs in the U.S. public domain (NASA; National Park Service) and recordings under CC0 1.0, with their
+    credits and changes: build/rootfs-overlay/usr/share/flip/stock-media-NOTICE.md.
+
+tools/ux/calendar-oracle/tzif/
+    Snapshots of IANA time-zone database files (public domain).
+
+build/rootfs-overlay/usr/share/doc/flip-media/
+    The licences of FFmpeg (GNU LGPL 2.1 or later) and zlib, for the media helper that tools/build-media.sh builds.
+
+kernel-patches/, modules/, stock/config-stock, stock/live.dts
+    Linux kernel material (a patch to, a module for, and the configuration and device tree of the phone's 4.14
+    kernel): GNU General Public License version 2.
+
+
+2. Downloaded by the build (not in this repository)
+---------------------------------------------------
+
+LVGL v9.2.2 (build/gui/fetch-lvgl.sh)
+    MIT licence; the release's LICENCE.txt is installed as /usr/share/doc/lvgl/copyright. LVGL's built-in fonts are Montserrat (SIL Open Font License 1.1) with Font Awesome symbols
+    (Font Awesome Free fonts, SIL Open Font License 1.1).
+BusyBox 1.37.0, Debian package busybox-static 1:1.37.0-6+b9 (build/fetch-busybox.sh)
+    GNU GPL version 2. The binary goes into the boot ramdisk and the root file system unchanged; its source is
+    Debian's busybox 1:1.37.0-6 source package (snapshot.debian.org).
+TCL's kernel source release OT_T408DL_20250716 (build/build-bt-modules.sh)
+    Linux kernel, GNU GPL version 2; used to build Bluetooth modules for the stock kernel.
+AOSP bionic headers, android-11.0.0_r48 (tools/fetch-bionic-headers.sh)
+    BSD and Apache 2.0 licences, as marked in each header.
+FFmpeg 7.1.5 and zlib 1.3.1 (tools/build-media.sh)
+    FFmpeg is configured without --enable-gpl: GNU LGPL 2.1 or later. zlib licence.
+Debian 13 (trixie) packages (debootstrap, build/configure-rootfs.sh)
+    Each under its own licence, installed with its /usr/share/doc/*/copyright file.
+lv_font_conv 1.5.3 (npx, tools/fonts/)
+    MIT licence; a developer tool that regenerates the font files above, not part of the phone image.
+
+
+3. Derived from the stock firmware
+----------------------------------
+
+No stock code, binary or image is included in this repository. The build extracts what the phone needs (the
+vendor daemons, libraries and data that drive its hardware) from the user's own dumps of their own phone's
+firmware (build/extract-android-rt.sh and the scripts it names); nothing from those dumps is redistributed here.
+Among them, at build time and never in this repository: the stock tones, the power-off charging pictures and
+the E-Label's two pictograms (tools/extract-regulatory.py: the hearing warning and the crossed-out bin of
+TctSettings, shown under *#07#).
+
+What this repository does derive from the stock firmware:
+- Icons: the status-bar and volume-panel icons in build/gui/stock_softkeys.c are re-rendered by
+  tools/ui-stock-icon.py from the stock vector path data or from a stock bitmap's alpha channel; the pixels are
+  our rendering, the shapes are stock's.
+- Fonts: the Roboto glyphs listed in section 1 were rendered from the stock image's copy of Roboto (Apache 2.0).
+- Documentation: docs/ (notably docs/audit/ and docs/telephony/) describes the behaviour of the stock binaries:
+  names of classes, methods and services, constants, property names and the observed order of operations, read
+  from the stock images. No stock code is copied.
+- Configuration data: tools/telephony/carrierconfig/stock/ holds carrier configuration files from the stock
+  firmware's CarrierConfig (AOSP-format data); build/rootfs-overlay/usr/share/flip/models/*.props hold
+  non-identifying property values of each model's stock build, and models/regulatory.tsv each model's public
+  regulatory identifiers (FCC ID, Canada IC, Bluetooth Declaration ID) as its stock E-Label shows them; stock-identities and stock-owners list the stock
+  services' users, groups and file owners; the MCC table in phone-regions.json was read from stock's MccTable
+  (AOSP); stock/ holds the stock kernel's configuration and the device tree read from the phone. These are data
+  the stock system uses, kept so that the phone behaves as stock does.
+
+TCL, Flip and Android are trademarks of their owners. This project is not affiliated with or endorsed by TCL,
+Google or Debian.

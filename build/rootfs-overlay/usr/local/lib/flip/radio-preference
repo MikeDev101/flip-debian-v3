@@ -1,0 +1,29 @@
+# Saved on/off choice of a radio that airplane mode switches off (Wi-Fi, Bluetooth). Sourced by flip-wifi and
+# flip-bt, which call these under their own operation lock. The same three states as stock Settings.Global
+# wifi_on / bluetooth_on (WifiSettingsStore, BluetoothManagerService; tools/platform/flight-mode/README.md):
+#   $PREF_ETC/autostart-NAME           on: started at boot, also in airplane mode once turned on there
+#   $PREF_ETC/airplane-resume-NAME     was on, switched off by airplane mode: back on when airplane mode ends
+#   neither                            off
+# Both exist only after a pause was cut short; that counts as paused (pref_pause finishes it).
+# Every change is made durable (directory sync) before the next one; non-zero: not saved, nothing else assumed.
+PREF_ETC=${FLIP_ETC:-${ROOT:-}/etc/flip}
+
+pref_sync() { sync "$PREF_ETC"; }
+pref_set() {     # pref_set FILE 0|1
+	if [ "$2" = 1 ]; then
+		[ -e "$PREF_ETC/$1" ] && return 0
+		mkdir -p "$PREF_ETC" && touch "$PREF_ETC/$1" && pref_sync      # not ": >": a failed redirection would end the caller
+	else
+		[ -e "$PREF_ETC/$1" ] || return 0
+		rm -f "$PREF_ETC/$1" && pref_sync
+	fi
+}
+pref_on() { pref_set "autostart-$1" 1 && pref_set "airplane-resume-$1" 0; }
+pref_off() { pref_set "autostart-$1" 0 && pref_set "airplane-resume-$1" 0; }
+# Airplane mode on: an "on" radio remembers to come back (marker first, so a cut never loses it).
+pref_pause() {
+	[ -e "$PREF_ETC/autostart-$1" ] || return 0
+	pref_set "airplane-resume-$1" 1 && pref_set "autostart-$1" 0
+}
+# Airplane mode off: on again if it was on before, or was turned on while airplane mode was on.
+pref_wanted() { [ -e "$PREF_ETC/autostart-$1" ] || [ -e "$PREF_ETC/airplane-resume-$1" ]; }

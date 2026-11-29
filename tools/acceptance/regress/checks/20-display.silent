@@ -1,0 +1,41 @@
+#!/bin/sh
+# Inner and outer display: framebuffers present, backlight readable, and the backlight agrees with the screen state
+# the GUI published. SILENT: reads sysfs, /run and /etc/flip only; never writes the backlight.
+# Source of every path and rule: build/gui/platform.c (plat_backlight, plat_outer, fb_open) and
+# build/tools/flip-device-state.h (the published "display" flag).
+#   FLIP_ROOT   fixture tree for the host tests (empty on the phone)    FLIP_FB0, FLIP_FB1  framebuffer nodes
+set -u
+. "${0%/*}/../checklib.sh"
+need_tools sed
+LCD=$R/sys/class/leds/lcd-backlight/brightness           # also written by etc/init.d/flip-hw at boot (120)
+OUTER=$R/sys/class/leds/subbacklight/brightness
+FLAG=$R/run/flip-device/display
+
+# The host tests cannot make device nodes: FLIP_FB0/FLIP_FB1 point at a character device there.
+missing=""
+[ -c "${FLIP_FB0:-$R/dev/fb0}" ] || missing="$missing /dev/fb0"
+[ -c "${FLIP_FB1:-$R/dev/fb1}" ] || missing="$missing /dev/fb1"
+[ -z "$missing" ] && say PASS framebuffers "/dev/fb0 (inner) and /dev/fb1 (outer) present" || say FAIL framebuffers "missing:$missing"
+
+flag() { v=""; read -r v 2>/dev/null < "$FLAG"; case "$v" in 0 | 1) echo "$v" ;; esac; }
+level() { v=""; read -r v 2>/dev/null < "$1"; is_number "$v" && echo "$v"; }
+
+before=$(flag); lcd=$(level "$LCD"); after=$(flag)
+[ -n "$lcd" ] && say PASS backlight "inner backlight readable ($lcd)" || say FAIL backlight "$LCD not readable as a number"
+[ -n "$before" ] && say PASS display-state "screen state published ($([ "$before" = 1 ] && echo on || echo off))" \
+	|| say FAIL display-state "$FLAG missing or not 0/1: the GUI did not publish the screen state"
+
+# plat_backlight(on) writes the brightness setting (/etc/flip/brightness, 120 when unreadable) when on, 0 when off.
+setting=$(sed -n '1s/^ *\([0-9][0-9]*\).*/\1/p' "$R/etc/flip/brightness" 2>/dev/null)
+[ -n "$setting" ] || setting=120
+if [ -z "$before" ] || [ -z "$lcd" ]; then say TODO backlight-matches "not checked: state or backlight unreadable (see above)"
+elif [ "$before" != "$after" ]; then say TODO backlight-matches "not checked: the screen turned on or off during the check"
+elif [ "$before" = 1 ] && [ "$lcd" = "$setting" ]; then say PASS backlight-matches "screen on at the brightness setting ($setting)"
+elif [ "$before" = 0 ] && [ "$lcd" = 0 ]; then say PASS backlight-matches "screen off, backlight 0"
+elif [ "$before" = 1 ]; then say FAIL backlight-matches "screen on but backlight $lcd, setting $setting"
+else say FAIL backlight-matches "screen off but backlight $lcd"; fi
+
+outer=$(level "$OUTER")
+[ -n "$outer" ] && say PASS outer-backlight "outer backlight readable ($outer)" || say FAIL outer-backlight "$OUTER not readable as a number"
+say TODO outer-draws "that the outer display shows the right picture is not read back by a machine"
+finish

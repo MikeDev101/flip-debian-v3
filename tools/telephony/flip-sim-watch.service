@@ -1,0 +1,11 @@
+[Unit]
+Description=Configure any inserted SIM automatically (operator pack, APNs, attach)
+After=flip-android.service
+
+[Service]
+ExecStart=/usr/local/sbin/flip-sim-watch daemon
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

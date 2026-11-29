@@ -1,0 +1,75 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          flip-android
+# Required-Start:    flip-hw
+# Required-Stop:     $local_fs
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: Minimal property and logging services for vendor helpers
+### END INIT INFO
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+RUN_FILE=${FLIP_RUN_FILE:-/usr/local/lib/flip/flip-run.sh}   # root's names in /run; without it every
+[ ! -r "$RUN_FILE" ] || . "$RUN_FILE"                          # marker reads as absent and every write fails, logged
+case "${1:-}" in
+start)
+	(umask 077; touch /var/log/android-shim-start.log; chmod 0600 /var/log/android-shim-start.log)
+	mkdir -p /dev/socket
+	chmod 0755 /dev/socket
+	# the radio bridge (in the RIL, stock's radio user) writes and reads here; new files take the directory's group
+	# (setgid): radio for /run/flip; system for the device state, which the audio HAL's user writes too (both have
+	# group system among stock's groups; docs/platform/privileges.md). Root's folders only (run_dir: a link or
+	# another user's entry there is refused, never followed)
+	run_dir /run/flip 2775 0:1001 || echo '/run/flip not prepared' >&2
+	run_dir /run/flip-device 2775 0:1000 || echo '/run/flip-device not prepared' >&2
+	# stock init's owners and modes of kernel files (/sys, /proc), before any vendor daemon starts
+	run_marker /run/flip/stock-owners || flip-stock-owners || echo 'Some stock kernel file owners not applied' >&2
+	# root's file (run_mark: another user's link or file there is replaced, never written through); what follows
+	# appends to it, which nobody else can then swap (sticky /run)
+	run_mark /run/android-props && chmod 0644 /run/android-props || echo '/run/android-props not prepared' >&2
+	grep -q '^ro.hardware=' /run/android-props || \
+		printf 'ro.hardware=mt6739\nro.boot.hardware=mt6739\n' >> /run/android-props
+	# Which Flip 2 this is (lk family + SKU prefix) and that family's stock properties, before the persisted
+	# and operator-pack values that may override them and before any vendor daemon reads ro.product.model.
+	flip-model || echo 'Model detection failed; no model properties loaded' >&2
+	# Runtime persist.* values saved by the property service (Android: /data/property).
+	# Loaded once per boot, before the operator pack (which keeps priority) and before
+	# any vendor service starts.
+	# Its own private directory (the file holds the SIM's ICCID among others), root:root 0700 exactly: one made in the
+	# setgid store directory took its group and setgid bit (a new install's first boot); run_dir refuses a
+	# link or anything not root's (then nothing is loaded). /var/lib/flip itself is left as it is.
+	if run_dir /var/lib/flip/persist 00700 0:0 && [ -s /var/lib/flip/persist/props ] &&
+			! grep -q '^flip.persist.loaded=1$' /run/android-props; then
+		grep -E '^persist\.[A-Za-z0-9_.-]{1,96}=.{0,128}$' /var/lib/flip/persist/props | head -n 64 >> /run/android-props
+		echo 'flip.persist.loaded=1' >> /run/android-props
+	fi
+	# MediaTek Carrier Express operator pack (persist.* survives reboots on Android;
+	# here it lives in /etc/flip/carrier-pack.props, written by carrier-pack.sh).
+	# Pack properties take priority over the older persisted values once per boot.
+	# Load them before modem/RIL startup; the legacy SBP flow also consumes
+	# CXP_SBP, which the carrier-pack switcher owns.
+	if [ -s /etc/flip/carrier-pack.props ] && ! grep -q '^flip.carrier.pack.loaded=1$' /run/android-props; then
+		grep -v '^#' /etc/flip/carrier-pack.props >> /run/android-props
+		echo 'flip.carrier.pack.loaded=1' >> /run/android-props
+	fi
+	flip-operator-network || echo 'Carrier IPv6 policy unavailable' >&2
+	# Stock netd's IPv6 interface policy, before any vendor service: the cellular links' router advertisements
+	# route only sockets bound to them (IMS), never the phone.
+	flip-cellular-ipv6 || echo 'Cellular IPv6 policy incomplete' >&2
+	# Stock init.modem.rc:11-13: the first three cellular links' flow table, written once the modem driver has
+	# registered them (flip-hw runs before they exist). Its rps_cpus ff (lines 8-10) is not written: this kernel
+	# refuses it (CPUs 0-3), so on stock it stays 0 too (measured on the phone).
+	for n in 0 1 2; do
+		r=/sys/class/net/ccmni$n/queues/rx-0
+		echo 1000 > $r/rps_flow_cnt 2>/dev/null || echo "ccmni$n flow table not set" >&2
+	done
+	pgrep -x android-shim >/dev/null && exit 0
+	start-stop-daemon --start --background --make-pidfile --pidfile /run/android-shim.pid \
+		--startas /bin/sh -- -c 'exec /usr/local/sbin/android-shim --init-services --log-file /var/log/android-shim.log /dev/socket /run/android-props > /var/log/android-shim-start.log 2>&1'
+	i=0; while { [ ! -S /dev/socket/property_service ] || [ ! -S /dev/socket/vendor_stdio ]; } && [ "$i" -lt 20 ]; do sleep .1; i=$((i+1)); done
+	[ -S /dev/socket/property_service ] && [ -S /dev/socket/vendor_stdio ]
+	;;
+stop) start-stop-daemon --stop --quiet --retry TERM/5/KILL/1 --name android-shim --user root || true ;;
+restart) "$0" stop; "$0" start ;;
+status) pgrep -x android-shim >/dev/null ;;
+*) exit 2 ;;
+esac

@@ -1,0 +1,24 @@
+#!/usr/bin/python3 -B
+"""Create the Android Binder devices supported by the stock binderfs kernel."""
+import fcntl
+import os
+import struct
+import subprocess
+
+os.makedirs("/dev/binderfs", exist_ok=True)
+if subprocess.run(["mountpoint", "-q", "/dev/binderfs"]).returncode:
+    subprocess.run(["mount", "-t", "binder", "binder", "/dev/binderfs"], check=True)
+fd = os.open("/dev/binderfs/binder-control", os.O_RDONLY | os.O_CLOEXEC)
+try:
+    for name in ("binder", "hwbinder", "vndbinder"):
+        if not os.path.exists("/dev/binderfs/" + name):
+            # BINDER_CTL_ADD: struct binderfs_device { char name[256]; u32 major, minor; }
+            device = bytearray(struct.pack("256sII", name.encode(), 0, 0))
+            fcntl.ioctl(fd, 0xC1086201, device, True)
+        path = "/dev/" + name
+        if not os.path.lexists(path):
+            os.symlink("binderfs/" + name, path)
+finally:
+    os.close(fd)
+# stock init's modes for them (init.rc: chmod 0755 /dev/binderfs, 0666 each node): binderfs nodes come from no uevent
+subprocess.run(["/usr/local/sbin/flip-stock-owners", "/dev/binderfs"], check=False)

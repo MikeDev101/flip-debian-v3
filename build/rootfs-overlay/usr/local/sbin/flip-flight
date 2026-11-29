@@ -1,0 +1,149 @@
+#!/bin/sh
+# Airplane mode: one saved choice, and the radios brought to it (tools/platform/flight-mode/README.md).
+#
+#   flip-flight on [--leave-callback-mode]     save airplane mode on, then apply it
+#   flip-flight off                            save it off, then apply it
+#   flip-flight apply [--leave-callback-mode]  bring the radios to the saved choice (Settings, boot, emergency exit)
+#   flip-flight emergency-off                  save it off, durably, without applying (the radio adapter, through
+#                                              flip-hookd, before it powers RF for an emergency call)
+#   flip-flight saved                          print the saved choice: 1 or 0
+#   flip-flight status                         airplane=0|1 cellular=on|off|unavailable wifi=on|off bluetooth=on|off
+#
+# The saved choice is /etc/flip/flight_mode, written first (as stock Settings.Global airplane_mode_on): every
+# writer starts an apply afterwards, and an apply reads the choice when it starts, so the last one always wins.
+# On: the Wi-Fi hotspot off (stock ActiveModeWarden "Airplane mode toggled, shutdown all modes"; not restored
+# afterwards, and flip-hotspot refuses to start while the choice is on), data released, cellular RF off with SIM
+# and modem kept (the radio adapter refuses ordinary calls, texts and data from the moment it is asked), then
+# Wi-Fi and Bluetooth paused. Off: cellular first, then Wi-Fi and
+# Bluetooth back if they were on before or were turned on during airplane mode. A step that fails does not stop
+# the others. Emergency calls never go through here: the radio adapter leaves airplane mode for them itself.
+#
+# Exit: 0 every radio is where the saved choice puts it (cellular may be "unavailable": the adapter applies the
+#       choice before RF when it starts); 1 a radio is not (status says which); 2 usage;
+#       3 refused, an emergency call is active; 4 refused, a callback mode is active and was not to be left;
+#       75 another airplane mode change did not finish in time.
+set -u
+umask 077
+case ":${PATH:-}:" in *:/usr/local/sbin:*) ;; *) PATH=${PATH:+$PATH:}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin ;; esac
+ETC=${FLIP_ETC:-/etc/flip}
+LOCKS=${FLIP_LOCK_DIR:-/run/lock}
+SYS=${FLIP_FLIGHT_SYS:-/sys}
+DATA_RUN=${FLIP_FLIGHT_DATA_RUN:-/run}
+STATUS=${FLIP_FLIGHT_MODEM_STATUS:-/run/flip-modem.sock.status}
+PROC=${FLIP_FLIGHT_PROC:-/proc}
+LOG=${FLIP_FLIGHT_LOG:-/var/log/flip-flight.log}
+BOUNDED_LOG=${FLIP_BOUNDED_LOG:-${0%/*}/../lib/flip/bounded-log.sh}
+[ -r "$BOUNDED_LOG" ] || BOUNDED_LOG=/usr/local/lib/flip/bounded-log.sh
+. "$BOUNDED_LOG"
+log() { echo "flip-flight: $*"; }
+HOTSPOT_OWNER=${0%/*}/../lib/flip/hotspot-owner
+[ -r "$HOTSPOT_OWNER" ] || HOTSPOT_OWNER=/usr/local/lib/flip/hotspot-owner
+. "$HOTSPOT_OWNER"
+
+saved() { [ "$(tr -d '[:space:]' < "$ETC/flight_mode" 2>/dev/null)" = 1 ] && echo 1 || echo 0; }
+
+# Durable, all or nothing: staging file synced, renamed over the choice, directory synced.
+save() {
+	mkdir -p "$ETC" || return 1
+	staging="$ETC/.flight_mode.$$"
+	# 0640 group radio: flip-mobiled reads it as stock's radio user (docs/platform/privileges.md). The choice is the
+	# person's setting, the GUI's to change again: as root it is given to flip-ui (step 3), or only to the group
+	# where that user does not exist.
+	{ printf '%s\n' "$1" > "$staging" &&
+		{ [ "$(id -u)" -ne 0 ] || chown flip-ui:1001 "$staging" 2>/dev/null || chgrp 1001 "$staging"; } && chmod 640 "$staging" &&
+		sync "$staging" && mv -f "$staging" "$ETC/flight_mode" && sync "$ETC"; } ||
+		{ rm -f "$staging"; return 1; }
+}
+
+# One request to the radio adapter; its reply on stdout. 0 only for a final OK.
+radio() { out=$(flip-modem at "$1" 2>&1); printf '%s\n' "$out"; printf '%s\n' "$out" | tail -n 1 | grep -qx OK; }
+
+# The legacy AT frontend (bootstrap order, or a failed stock radio start) has no adapter state: stock EFUN.
+legacy() { read -r pid rest < "$STATUS" 2>/dev/null && [ "$(cat "$PROC/$pid/comm" 2>/dev/null)" = flip-modemd ]; }
+
+# cellular: off, on, unavailable (no adapter, or no radio to switch yet), refused-emergency, refused-callback, failed
+cellular() {   # cellular 0|1 [--leave-callback-mode]
+	request="AT+FLIPRADIO=$1"
+	[ "$1" = 1 ] || [ "${2:-}" != --leave-callback-mode ] || request="AT+FLIPRADIO=0,1"
+	! legacy || request="AT+EFUN=$1"
+	if reply=$(radio "$request"); then [ "$1" = 1 ] && echo on || echo off; return; fi
+	case $reply in
+	*"ERROR emergency call active"*) echo refused-emergency ;;
+	*"ERROR callback mode active"*) echo refused-callback ;;
+	*"ERROR radio unavailable"*|*"radio backend unavailable"*|*"radio is shutting down"*) echo unavailable ;;
+	*) log "cellular: $reply" >&2; echo failed ;;
+	esac
+}
+
+# Before the radio goes off (stock tears data down first): release the bearers this phone brought up.
+release_data() {
+	for role in dun mms default; do
+		[ ! -e "$DATA_RUN/flip-data-$role.json" ] || flip-data down "$role" >/dev/null 2>&1 || log "data $role not released"
+	done
+}
+
+apply() {
+	leave=${1:-}
+	want=$(saved)
+	failed=0 cell=
+	if [ "$want" = 1 ]; then
+		# Nothing is released when the adapter refuses at once (emergency call, callback mode).
+		state=$(radio "AT+FLIPRADIO?" | sed -n 's/^+FLIPRADIO: [0-9],[0-9],\([0-9]\)$/\1/p')
+		case $state in 1) cell=refused-emergency ;; 2) [ "$leave" = --leave-callback-mode ] || cell=refused-callback ;; esac
+		if [ -z "$cell" ]; then
+			hotspot_release || { failed=1; log "hotspot not turned off"; }
+			release_data; cell=$(cellular 0 "$leave")
+		fi
+		case $cell in
+		refused-emergency) log "refused: emergency call"; return 3 ;;
+		refused-callback) log "refused: callback mode"; return 4 ;;
+		failed) failed=1 ;;
+		esac
+		flip-wifi pause >/dev/null 2>&1 || { [ $? = 3 ] || failed=1; log "wifi pause failed or not saved"; }
+		flip-bt pause >/dev/null 2>&1 || { [ $? = 3 ] || failed=1; log "bluetooth pause failed or not saved"; }
+	else
+		cell=$(cellular 1)
+		[ "$cell" != failed ] || failed=1
+		flip-wifi resume >/dev/null 2>&1 || { [ $? = 3 ] || failed=1; log "wifi resume failed or not saved"; }
+		flip-bt resume >/dev/null 2>&1 || { [ $? = 3 ] || failed=1; log "bluetooth resume failed or not saved"; }
+	fi
+	log "airplane=$want cellular=$cell result=$failed"
+	return "$failed"
+}
+
+status() {
+	cell=unavailable
+	case $(radio "AT+FLIPRADIO?" 2>/dev/null | sed -n 's/^+FLIPRADIO: \([0-9]\),.*/\1/p') in 1) cell=on ;; 0) cell=off ;; esac
+	wifi=off; [ $(( $(cat "$SYS/class/net/wlan0/flags" 2>/dev/null || echo 0) & 1 )) = 0 ] || wifi=on
+	bt=off; [ ! -d "$SYS/class/bluetooth/hci0" ] || bt=on
+	echo "airplane=$(saved) cellular=$cell wifi=$wifi bluetooth=$bt"
+}
+
+locked() {
+	mkdir -p "$LOCKS" || exit 1
+	flock -w "${FLIP_FLIGHT_WAIT:-300}" -E 75 -o "$LOCKS/flip-flight.lock" "$0" "$@"
+	result=$?
+	[ "$result" != 75 ] || log "busy: another airplane mode change did not finish"
+	return "$result"
+}
+
+leave_ok() { [ $# = 0 ] || { [ $# = 1 ] && [ "$1" = --leave-callback-mode ]; }; }
+case "${1:-}" in
+on|off)
+	choice=$([ "$1" = on ] && echo 1 || echo 0); shift
+	{ [ "$choice" = 0 ] && [ $# = 0 ]; } || { [ "$choice" = 1 ] && leave_ok "$@"; } || exec "$0" usage
+	save "$choice" || { log "the choice could not be saved"; exit 1; }
+	locked _apply "$@"; result=$?
+	# Refused: the choice goes back, as stock PhoneGlobals puts airplane_mode_on back.
+	if [ "$result" = 3 ] || [ "$result" = 4 ]; then save 0 || log "the refused choice could not be undone"; fi
+	exit "$result" ;;
+apply) shift; leave_ok "$@" || exec "$0" usage; locked _apply "$@"; exit $? ;;
+_apply)
+	shift
+	bounded_log "$LOG" 65536 || true
+	apply "$@" >> "$LOG" 2>&1 ;;
+emergency-off) save 0 || { log "the choice could not be saved"; exit 1; }; exit 0 ;;
+saved) saved ;;
+status) status ;;
+*) echo "usage: flip-flight on [--leave-callback-mode]|off|apply [--leave-callback-mode]|emergency-off|saved|status" >&2; exit 2 ;;
+esac

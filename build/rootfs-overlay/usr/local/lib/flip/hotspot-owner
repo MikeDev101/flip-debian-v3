@@ -1,0 +1,21 @@
+# Whether the Wi-Fi hotspot holds the radio, for the radio tools that must not take it from under it (flip-wifi,
+# flip-flight). Sourced; reads only. Stock: station Wi-Fi and the hotspot are exclusive, turning Wi-Fi on turns the
+# hotspot off, and airplane mode turns it off (tools/platform/hotspot/DESIGN.md).
+HOTSPOT_RUN=${FLIP_HOTSPOT_RUN:-/run/flip-hotspot}
+
+# True while a hotspot exists (its supervisor flip-hotspotd is alive) or while a start, stop or recover runs (they
+# hold start.lock). Never probes supervisor.lock: the supervisor takes that one without waiting.
+hotspot_active() {
+	{ read -r hotspot_pid < "$HOTSPOT_RUN/supervisor.pid"; } 2>/dev/null &&
+		[ "$(cat "/proc/$hotspot_pid/comm" 2>/dev/null)" = flip-hotspotd ] && return 0
+	[ -e "$HOTSPOT_RUN/start.lock" ] && ! flock -n "$HOTSPOT_RUN/start.lock" true 2>/dev/null
+}
+
+# Turn the hotspot off first when it is on (its teardown gives station Wi-Fi back as it was). 0 when it is off.
+# Not for the hotspot's own calls (FLIP_HOTSPOT_INTERNAL=1), which run while it holds the radio. A stop that is off
+# but could not give back something else yet (its data context: kept for its next recover) still frees the radio.
+hotspot_release() {
+	[ -z "${FLIP_HOTSPOT_INTERNAL:-}" ] || return 0
+	hotspot_active || return 0
+	flip-hotspot stop </dev/null >/dev/null 2>&1 || ! hotspot_active    # never the caller's input (a password)
+}

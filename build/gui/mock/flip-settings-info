@@ -1,0 +1,14 @@
+wifi_ssid	HomeNet
+wifi_enabled	1
+bluetooth_enabled	0
+carrier	Example Mobile
+storage_free	3.6 GB free
+sim_state	SIM ready
+hotspot_on	0
+model	4058G
+firmware	UPEJ
+os_version	Debian 13.7
+kernel	4.14.186
+uptime	101:02:03
+wifi_mac	02:00:00:aa:bb:cc
+bt_address	

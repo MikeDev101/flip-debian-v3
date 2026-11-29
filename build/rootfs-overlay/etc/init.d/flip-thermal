@@ -1,0 +1,67 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          flip-thermal
+# Required-Start:    flip-hw flip-android
+# Required-Stop:     flip-android
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: Stock TCL thermal policy and adaptive kernel peer
+### END INIT INFO
+set -eu
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+PID=/run/thermalloadalgod.pid
+READY=/run/flip-thermal-policy.ready
+RUN_FILE=${FLIP_RUN_FILE:-/usr/local/lib/flip/flip-run.sh}   # root's names in /run; without it every
+[ ! -r "$RUN_FILE" ] || . "$RUN_FILE"                          # marker reads as absent and every write fails, logged
+
+running() {
+	# Linux truncates this executable's comm to "thermalloadalgo".
+	# Check the actual executable, not pgrep's 15-character name limit.
+	start-stop-daemon --status --exec /vendor/bin/thermalloadalgod >/dev/null 2>&1
+}
+
+case "${1:-}" in
+start)
+	# the lock is root's file (run_mark: another user's entry there is replaced, never opened through); should that
+	# fail, the policy still loads, unserialised: the kernel's trip points matter more than the lock
+	if run_mark /run/flip-thermal.lock; then exec flock -x -o /run/flip-thermal.lock "$0" start-locked; fi
+	echo "flip-thermal: lock unavailable, starting unserialised" >&2; exec "$0" start-locked ;;
+start-locked)
+	for f in /vendor/bin/thermal_manager /vendor/bin/thermalloadalgod \
+		/vendor/lib/libmtcloader.so /vendor/lib/libthermalalgo.so \
+		/vendor/etc/.tp/thermal.conf; do
+		[ -s "$f" ] || { echo "Missing stock thermal component: $f" >&2; exit 1; }
+	done
+	if ! run_marker "$READY"; then
+		install -d -m 0775 -o 1000 -g 1000 /data/vendor/.tp
+		# The original obfuscated policy is interpreted by its original loader.
+		# It is a oneshot; no shell/interpreter remains after setup.
+		timeout 10 android-run /vendor/bin/thermal_manager
+		# loadmtc returns success even for individual failed proc writes. Confirm
+		# this SKU's critical bindings before claiming policy readiness.
+		grep -q '^trip_0=117000 0 mtktscpu-sysrst$' /proc/driver/thermal/tzcpu
+		grep -q '^trip_2=50000 0 cpu_adaptive_0$' /proc/driver/thermal/tzcpu
+		grep -q 'trip_0_temp=60000,trip_1_temp=57000,' /proc/driver/thermal/tzbattery
+		grep -q 'cooldev0=mtktsbattery-sysrst,cooldev1=mtk-cl-cam01,' /proc/driver/thermal/tzbattery
+		grep -q 'mtk-cl-bcct00 850 mA' /proc/driver/thermal/clbcct
+		grep -q 'mtk-cl-bcct01 650 mA' /proc/driver/thermal/clbcct
+		grep -q 'mtk-cl-bcct02 550 mA' /proc/driver/thermal/clbcct
+		run_mark "$READY" || echo "flip-thermal: policy loaded, ready marker not made" >&2
+	fi
+	running && exit 0
+	# Stock init uses uid/gid 1000. setpriv accepts numeric IDs without adding
+	# an Android account to Debian's passwd database, then execs the daemon.
+	start-stop-daemon --start --background --make-pidfile --pidfile "$PID" \
+		--startas /usr/bin/setpriv -- --reuid=1000 --regid=1000 --clear-groups \
+		/usr/local/bin/android-run /vendor/bin/thermalloadalgod
+	;;
+stop)
+	start-stop-daemon --stop --quiet --retry TERM/3/KILL/1 \
+		--exec /vendor/bin/thermalloadalgod || true
+	rm -f "$PID"
+	# Kernel trip bindings remain active throughout shutdown and restarts.
+	;;
+restart) "$0" stop; "$0" start ;;
+status) run_marker "$READY" && running ;;
+*) echo "usage: $0 start|stop|restart|status" >&2; exit 2 ;;
+esac

@@ -1,0 +1,8 @@
+#!/bin/sh
+# The radio stack embeds old libutils symbols in libmtkutils. Load the frozen
+# VNDK libutils first so binder's String16 references use its matching ABI.
+# Keep this environment specific to radio diagnostics until native RIL startup
+# and service registration have been verified end to end.
+export LD_PRELOAD=libpropshim.so:/apex/com.android.vndk.current/lib/libutils.so
+export LD_LIBRARY_PATH=/vendor/lib:/apex/com.android.vndk.current/lib:/system/lib
+exec "$@"

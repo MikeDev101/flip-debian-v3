@@ -1,0 +1,206 @@
+#!/usr/bin/python3
+"""Read and change BlueZ peer state for the keypad UI."""
+
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import unicodedata
+from dataclasses import dataclass
+
+ADAPTER = "/org/bluez/hci0"
+DEVICE = "org.bluez.Device1"
+ADAPTER_INTERFACE = "org.bluez.Adapter1"
+ADDRESS = re.compile(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}", re.ASCII)
+BUS = ("busctl", "--system", "--json=short")
+PEER_LIMIT = 32
+NAME_BYTES = 96
+
+
+class Unavailable(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Peer:
+    address: str
+    path: str
+    name: str
+    paired: bool
+    bonded: bool
+    connected: bool
+    trusted: bool
+
+    @property
+    def state(self):
+        if self.connected:
+            return "connected" if self.bonded else "connected-unpaired"
+        return "paired" if self.bonded else "available"
+
+
+def command(args, timeout):
+    return subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, timeout=timeout, check=False)
+
+
+def value(fields, name, signature, kind):
+    field = fields.get(name)
+    if isinstance(field, dict) and field.get("type") == signature:
+        result = field.get("data")
+        if type(result) is kind:
+            return result
+    return None
+
+
+def display_name(name, address):
+    # Keep the record on one line and prevent aliases from overriding text direction.
+    name = "".join(" " if unicodedata.category(char) in ("Cc", "Cs", "Zl", "Zp")
+                   else "" if unicodedata.bidirectional(char) in
+                   ("LRE", "RLE", "LRO", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI")
+                   else char for char in name)
+    return name.encode()[:NAME_BYTES].decode(errors="ignore").strip() or address
+
+
+def read_state():
+    result = command((*BUS, "--timeout=3", "call", "org.bluez", "/",
+                      "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"), 4)
+    if result.returncode:
+        raise Unavailable
+    try:
+        reply = json.loads(result.stdout)
+        data = reply["data"]
+        if not isinstance(data, list) or len(data) != 1 or not isinstance(data[0], dict):
+            raise Unavailable
+        objects = data[0]
+        adapter = objects[ADAPTER][ADAPTER_INTERFACE]
+        if reply["type"] != "a{oa{sa{sv}}}" or value(adapter, "Powered", "b", bool) is not True:
+            raise Unavailable
+    except (ValueError, AttributeError, TypeError, KeyError) as exc:
+        raise Unavailable from exc
+
+    found = {}
+    for path, interfaces in objects.items():
+        if not re.fullmatch(ADAPTER + r"/dev_(?:[0-9A-F]{2}_){5}[0-9A-F]{2}", path):
+            continue
+        if not isinstance(interfaces, dict) or DEVICE not in interfaces:
+            raise Unavailable
+        fields = interfaces[DEVICE]
+        if not isinstance(fields, dict) or value(fields, "Adapter", "o", str) != ADAPTER:
+            raise Unavailable
+        address = value(fields, "Address", "s", str)
+        if not address or not ADDRESS.fullmatch(address) or path != ADAPTER + "/dev_" + address.replace(":", "_"):
+            raise Unavailable
+        paired = value(fields, "Paired", "b", bool)
+        bonded = value(fields, "Bonded", "b", bool)
+        connected = value(fields, "Connected", "b", bool)
+        trusted = value(fields, "Trusted", "b", bool)
+        if None in (paired, bonded, connected, trusted):
+            raise Unavailable
+        name = value(fields, "Alias", "s", str) or value(fields, "Name", "s", str) or address
+        found[address] = Peer(address, path, display_name(name, address), paired, bonded, connected, trusted)
+    return adapter, found
+
+
+def parse_pair_props(raw):
+    props = {}
+    for line in raw.decode("utf-8", errors="strict").splitlines():
+        if "=" not in line or ":" not in line.split("=", 1)[0]:
+            raise Unavailable
+        key_sig, val = line.split("=", 1)
+        key, sig = key_sig.split(":", 1)
+        if sig == "b":
+            if val not in ("true", "false"):
+                raise Unavailable
+            props[key] = val == "true"
+        elif sig == "t":
+            if not val.isdigit():
+                raise Unavailable
+            props[key] = int(val)
+        elif sig == "s":
+            props[key] = val
+        else:
+            raise Unavailable
+    if props.get("available") is not True:
+        raise Unavailable
+    for bkey in ("paired", "bonded", "connected", "trusted"):
+        if type(props.get(bkey)) is not bool:
+            raise Unavailable
+    return props
+
+
+def run_pair_helper(address):
+    helper = os.environ.get("FLIP_BT_PAIR_BIN", "flip-bt-pair")
+    cmd = [helper, "--op-id", "1", "--address", address, "--print-props"]
+    ui_sock = os.environ.get("FLIP_BT_UI_SOCK")
+    if ui_sock:
+        cmd.extend(["--ui-sock", ui_sock])
+    # flip-bt-pair bounds a search for the peer (12 s) plus Pair() (65 s); setup and teardown fit in the rest.
+    result = command(cmd, 80)
+    props = parse_pair_props(result.stdout)
+    if props["bonded"]:
+        if not props["trusted"]:
+            return "paired-untrusted"
+        return "connected" if props["connected"] else "paired"
+    if props["paired"] or props["connected"]:
+        return "not-saved"
+    return None
+
+
+def change(action, peer):
+    if action in ("connect", "forget") and not peer.bonded:
+        return None
+    if action == "connect" and peer.connected:
+        return "connected"
+    if action == "disconnect" and not peer.connected:
+        return "disconnected"
+    if action == "forget":
+        args = (ADAPTER, ADAPTER_INTERFACE, "RemoveDevice", "o", peer.path)
+    else:
+        args = (peer.path, DEVICE, "Connect" if action == "connect" else "Disconnect")
+    command((*BUS, "--timeout=20", "call", "org.bluez", *args), 22)
+    current = read_state()[1].get(peer.address)
+    if action == "forget" and (not current or not (current.bonded or current.paired or current.trusted)):
+        return "forgotten"
+    if action == "disconnect" and (not current or not current.connected):
+        return "disconnected"
+    if action == "connect" and current and current.connected:
+        return "connected"
+    return None
+
+
+def main(args):
+    try:
+        if args == ["list"]:
+            ordered = sorted(read_state()[1].values(), key=lambda p: (not p.connected, not p.bonded, p.name.casefold(), p.address))
+            for peer in ordered[:PEER_LIMIT]:
+                print(f"{peer.address}\t{peer.state}\t{peer.name}")
+            return 0
+        if len(args) != 2 or args[0] not in ("pair", "connect", "disconnect", "forget") or not ADDRESS.fullmatch(args[1]):
+            return 2
+        if args[0] == "pair":
+            outcome = run_pair_helper(args[1])
+        else:
+            peer = read_state()[1].get(args[1])
+            outcome = change(args[0], peer) if peer else None
+        if outcome:
+            print(outcome)
+            return 0
+        return 1
+    except (OSError, ValueError, Unavailable, subprocess.TimeoutExpired):
+        # State could not be read. The caller must not infer that a change failed.
+        return 3
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if len(args) != 2 or args[0] not in ("pair", "connect", "disconnect", "forget"):
+        sys.exit(main(args))
+    lock_path = os.environ.get("FLIP_BT_LOCK_PATH", "/run/lock/flip-bt-operation.lock")
+    try:
+        with os.fdopen(os.open(lock_path, os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)) as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            sys.exit(main(args))
+    except OSError:
+        sys.exit(3)

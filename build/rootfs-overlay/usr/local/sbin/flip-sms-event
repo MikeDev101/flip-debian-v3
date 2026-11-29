@@ -1,0 +1,104 @@
+#!/usr/bin/python3 -B
+"""Decode persisted incoming PDUs and notify once per complete message."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib/flip"))
+from message_store import MessageStore, SpoolSyncUncertain
+import flip_journal
+import flip_run
+
+
+def setting_on(name):
+    """A switch of Messages > Options > Settings: on unless its file says 0 (stock's default, on)."""
+    try:
+        return (Path(os.environ.get("FLIP_SETTINGS_DIR", "/etc/flip")) / name).read_text().strip() != "0"
+    except OSError:
+        return True
+
+
+def roaming():
+    """Registered roaming (the radio adapter's status: pid, SIM, registration; 5 = roaming)."""
+    try:
+        values = Path(os.environ.get("FLIP_MODEM_STATUS", "/run/flip-modem.sock.status")).read_text().split()
+        return len(values) >= 3 and values[2] == "5"
+    except OSError:
+        return False
+
+
+def automatic():
+    """Stock DownloadManager.getAutoDownloadState: Auto-retrieve on, and while roaming Roaming auto-retrieve on too
+    (both on by default; stock's Canadian builds default roaming off, AT&T builds ignore the switch: neither is one
+    of this phone's builds)."""
+    return setting_on("mms_auto_retrieve") and not (roaming() and not setting_on("mms_roaming_retrieve"))
+
+
+def retrieve(messages, events, resumed=()):
+    """Each new incoming multimedia message is retrieved at once, as stock does by default (DownloadManager,
+    pref_key_mms_auto_retrieval), and announced when that ends (flip-mms --announce: "+FLIPSMS: received", retrieved
+    or not; the store left it out of this batch's hint). flip-mms runs in its own session, so this hook ends without
+    waiting and hookd's group kill does not reach it; it serialises with every other MMS operation and never fetches
+    a retrieved message twice. A failed retrieval leaves Download in its conversation (no automatic retry, as stock).
+    One that cannot start is announced here at once. Each is pending in the store until flip-mms ends it; one a
+    restart cut short (or a crash before this start) is RESUMED by the next boot's first run, which waits for the
+    network first."""
+    for message in [*messages, *resumed]:
+        argv = ["/usr/local/sbin/flip-mms", "download", message, "--announce"]
+        if message in resumed:
+            argv.append("--wait-service")
+        try:
+            subprocess.Popen(argv, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+        except OSError as error:
+            print(f"MMS retrieval not started: {error.strerror}", file=sys.stderr)
+            if events:
+                try:
+                    flip_journal.append(events, "+FLIPSMS: received", separate=True)
+                except OSError:
+                    pass
+
+
+settled = True
+auto = automatic()
+arrived, events = ([] if auto else None), None     # None: every new message announced now, MMS with Download
+resumed, given_up = [], []
+try:
+    store = MessageStore()
+    events = store.events_path()
+    try:
+        try:
+            store.ingest()
+        except SpoolSyncUncertain as error:
+            # What was stored is confirmed; only the spool is not settled (a removal unconfirmed, an entry kept). Its
+            # notice still goes out, or one kept entry would silence every later text's; retried by the next ingest.
+            print(f"SMS processing deferred: {error}", file=sys.stderr)
+            settled = False
+        store.notify_pending(arrived_mms=arrived)
+        resumed, given_up = store.resume_pending(auto)
+        if given_up and events:                     # left to Download now: announced, as at a plain arrival
+            flip_journal.append(events, "+FLIPSMS: received", separate=True)
+        store.settle_stale_sending()
+    finally:
+        store.close()
+        # Hint the existing native storage-recovery policy after spool cleanup.
+        # This is tmpfs only; a failed hint still has the fault-only retry.
+        try:
+            directory=Path(flip_run.directory('/run/flip-device',0o700))   # root's folder only
+            fd,name=tempfile.mkstemp(prefix='.storage-',dir=directory)
+            try:
+                os.fchmod(fd,0o640)   # the RIL's bridge reads it as radio (privileges.md)
+                with os.fdopen(fd,'w') as output:output.write('1\n')
+                os.replace(name,directory/'storage')
+            finally:Path(name).unlink(missing_ok=True)
+        except OSError:
+            pass
+except Exception as error:
+    # The native spool was committed before modem ACK; a later ingest retries.
+    print(f"SMS processing deferred: {error}", file=sys.stderr)
+    retrieve(arrived or [], events, resumed)
+    sys.exit(1)
+retrieve(arrived or [], events, resumed)
+sys.exit(0 if settled else 1)
