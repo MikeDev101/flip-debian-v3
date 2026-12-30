@@ -43,9 +43,10 @@ def modem(command):
 
 
 CALLS = "/run/flip-modem.sock.calls"
+EMERGENCY = "/var/lib/flip/emergency-call"        # touched when an emergency number is dialled
 USAGE = ("usage: flip-call dial NUMBER [--hold IDENTITY] | answer [--call IDENTITY [--hold IDENTITY] [--end IDENTITY]...]"
          " | hangup [--call IDENTITY]... [--resume IDENTITY] | swap --hold IDENTITY --resume IDENTITY"
-         " | route --call IDENTITY | hold|resume --call IDENTITY | speaker|receiver")
+         " | route|block --call IDENTITY | hold|resume --call IDENTITY | speaker|receiver")
 
 
 def listed_states():
@@ -93,6 +94,11 @@ def emergency_admission(number):
         decision = json.loads(lines[0])
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return False
+    if isinstance(decision, dict) and decision.get("candidate") is True:
+        try:                        # its operator may call back: no caller is blocked for a while (fc_screen)
+            Path(EMERGENCY).touch()
+        except OSError as error:
+            print(f"Emergency call not noted: {error}", file=sys.stderr)
     return (isinstance(decision, dict) and type(decision.get("admission")) is int
             and decision["admission"] == 1 and decision.get("candidate") is True)
 
@@ -242,7 +248,9 @@ def main():
             raise ValueError(USAGE)
         hold(found["hold"][0])
         resume(found["resume"][0])
-    elif len(args) == 3 and args[:2] == ["route", "--call"] and INSTANCE.fullmatch(args[2]):
+    elif len(args) == 3 and args[0] in ("route", "block") and args[1] == "--call" and INSTANCE.fullmatch(args[2]):
+        if args[0] == "block":                        # a caller the person blocks: logged Blocked, nothing said of it
+            call_log("block", args[2])
         print(hangup(args[2], decline=False))         # stock "Route to voicemail": ended unanswered, logged Missed
         return
     elif args[:1] in (["hold"], ["resume"]) and len(args) == 3 and args[1] == "--call" and INSTANCE.fullmatch(args[2]):

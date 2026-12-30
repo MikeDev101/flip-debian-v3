@@ -37,6 +37,11 @@ static const struct ringback_tone waiting_tones[] = {
     {"in",    {{200, {400}}, {100, {0}}, {200, {400}}, {7500, {0}}}, 0},
     {"",      {{200, {425}}, {600, {0}}, {200, {425}}, {3000, {0}}}, 0},   /* descriptor 22 */
 };
+/* The call is over (`call-idle ended`, `call-idle dropped`), heard where the call was: Telecom's InCallTonePlayer plays
+ * TONE_PROP_PROMPT (400 and 1200 Hz) for a call that ended and the CDMA call drop tone (1400, then 1200 Hz) for one that was
+ * lost. The silence behind it is longer than an output's buffer, which closing drops. */
+static const struct ringback_tone ended_tone = {"", {{200, {400, 1200}}, {140, {0}}, {0}}, 0},
+    dropped_tone = {"", {{100, {1400}}, {100, {0}}, {100, {1200}}, {140, {0}}, {0}}, 0};
 #define RINGBACK_RATE 48000u            /* call_stream is opened 48 kHz stereo 16-bit (call_enter) */
 /* AOSP values, not traced in this firmware: TONEGEN_GAIN 0.9 shared by the waves, volume 80 -> linearToLog
  * -10 dB. Not scaled by `volume`: the call's analog gain already applies to the background sound. */
@@ -71,7 +76,19 @@ static int ringback_live;               /* atomic: the worker is writing; 0 once
 static int ringback_cancelled;          /* atomic */
 static const struct ringback_tone *ringback_selected;
 static unsigned long long ringback_frame;   /* cadence position; the worker owns it while it exists */
+static unsigned long long ringback_limit;   /* the frame it ends by itself at; 0: never (set with ringback_selected) */
 struct ringback_start { void *stream; int fd; };
+
+/* Up to three waves together (0 Hz: none), POSITION frames after their start at phase 0. */
+static short tone_sample(const unsigned short hz[3], unsigned position)
+{
+    int waves = !!hz[0] + !!hz[1] + !!hz[2], value = 0;
+    for (int w = 0; w < waves; w++) {
+        unsigned phase = (unsigned)((unsigned long long)position * hz[w] * 4294967296ULL / RINGBACK_RATE);
+        value += ringback_sine[phase >> 22];
+    }
+    return waves ? (short)(value * (RINGBACK_AMPLITUDE / waves) / 32767) : 0;
+}
 
 /* Frames from `frame` on, stereo. Each segment starts its waves at phase 0, as ToneGenerator's WAVEGEN_START. */
 static void ringback_fill(short *samples, unsigned frames, unsigned long long frame)
@@ -85,14 +102,7 @@ static void ringback_fill(short *samples, unsigned frames, unsigned long long fr
         while (position >= ringback_selected->segment[s].ms * (RINGBACK_RATE / 1000)) {
             position -= ringback_selected->segment[s].ms * (RINGBACK_RATE / 1000); s++;
         }
-        const unsigned short *hz = ringback_selected->segment[s].hz;
-        int waves = !!hz[0] + !!hz[1] + !!hz[2], value = 0;
-        for (int w = 0; w < waves; w++) {
-            unsigned phase = (unsigned)((unsigned long long)position * hz[w] * 4294967296ULL / RINGBACK_RATE);
-            value += ringback_sine[phase >> 22];
-        }
-        short sample = waves ? (short)(value * (RINGBACK_AMPLITUDE / waves) / 32767) : 0;
-        samples[2 * i] = samples[2 * i + 1] = sample;
+        samples[2 * i] = samples[2 * i + 1] = tone_sample(ringback_selected->segment[s].hz, position);
     }
 }
 
@@ -104,6 +114,7 @@ static void *ringback_worker(void *argument)
     short samples[960];                 /* 10 ms */
     audio_awake(1);
     while (!__atomic_load_n(&ringback_cancelled, __ATOMIC_ACQUIRE)) {
+        if (ringback_limit && ringback_frame >= ringback_limit) break;
         ringback_fill(samples, 480, ringback_frame);
         if (output_write(stream, samples, sizeof samples) != (int)sizeof samples) break;
         ringback_frame += 480;
@@ -161,6 +172,38 @@ static int ringback_plays(const struct ringback_tone *tones, size_t count)
 }
 #define TONES(table) table, sizeof table / sizeof table[0]
 
+/* TONE on the call stream from its start, for LIMIT_S seconds (0: until stopped); FD is answered once its first
+ * buffer is written. */
+static void call_tone_start(const struct ringback_tone *tone, unsigned limit_s, int fd)
+{
+    ringback_join();                                            /* one that ended by itself, or the other tone */
+    ringback_table();
+    ringback_selected = tone;
+    ringback_limit = limit_s * (unsigned long long)RINGBACK_RATE;
+    ringback_frame = 0;
+    int owned = fcntl(fd, F_DUPFD_CLOEXEC, 3);
+    if (owned < 0 || ringback_spawn(owned)) {
+        if (owned >= 0) close(owned);
+        reply(fd, "ERROR ringback unavailable\n");
+    }
+}
+
+/* TONE once, to its end, before the call's stream closes. */
+static void call_end_tone(const struct ringback_tone *tone)
+{
+    if (!call_device || !call_stream || (call_device == 2 && quiet())) return;
+    ringback_join();
+    ringback_table();
+    unsigned ms = 0;
+    for (const struct ringback_segment *s = tone->segment; s->ms; s++) ms += s->ms;
+    ringback_selected = tone;
+    ringback_limit = ms * (unsigned long long)(RINGBACK_RATE / 1000);
+    ringback_frame = 0;
+    if (ringback_spawn(-1)) return;
+    pthread_join(ringback_thread, NULL);
+    ringback_exists = 0;
+}
+
 /* `ringback <mcc>` / `waiting <mcc>`: 0..999, digits only (0 = country unknown). One call tone at a time: the
  * other one gives way. */
 static void ringback_command(const struct ringback_tone *tones, size_t count, const char *argument, int fd)
@@ -171,13 +214,5 @@ static void ringback_command(const struct ringback_tone *tones, size_t count, co
     if (!call_device || !call_stream) { reply(fd, "ERROR no call\n"); return; }
     if (call_device == 2 && quiet()) { reply(fd, "SKIPPED quiet\n"); return; }
     if (ringback_plays(tones, count)) { reply(fd, "OK\n"); return; }   /* stock ignores a duplicate request for the call */
-    ringback_join();                                            /* one that ended by itself, or the other tone */
-    ringback_table();
-    ringback_selected = ringback_tone_for(tones, count, mcc);
-    ringback_frame = 0;
-    int owned = fcntl(fd, F_DUPFD_CLOEXEC, 3);
-    if (owned < 0 || ringback_spawn(owned)) {
-        if (owned >= 0) close(owned);
-        reply(fd, "ERROR ringback unavailable\n");
-    }
+    call_tone_start(ringback_tone_for(tones, count, mcc), 0, fd);
 }

@@ -1,0 +1,81 @@
+#!/bin/sh
+# Hands-on checks of the Bluetooth userspace on the Vortex V3 (docs/platform/vortex-v3/BLUETOOTH-USERSPACE.md). Root.
+#   vortex-bt-test status           read only: controller, peers, BlueALSA PCMs, OBEX and PAN pieces
+#   vortex-bt-test play [FILE]      FILE (.mp3 with mpg123, else aplay), or a 440 Hz tone, on the A2DP sink connected last
+#   vortex-bt-test send ADDR FILE   Object Push of FILE to ADDR through obexd (the peer is asked to accept)
+#   vortex-bt-test pan ADDR         join ADDR's Bluetooth tethering (PAN user) with NetworkManager; "pan-off" leaves it
+# Pair and connect first: bluetoothctl, or the interface's Bluetooth page. Nothing here pairs, trusts or auto-accepts.
+set -u
+PCM=flip_bt
+die() { echo "vortex-bt-test: $*" >&2; exit 1; }
+address() { echo "$1" | grep -Eqx '([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}' || die "not a Bluetooth address: $1"; }
+
+status() {
+	echo "== controller"; timeout 4 bluetoothctl show 2>&1 | grep -E 'Controller|Name:|Powered|Discoverable|Pairable|UUID'
+	echo "== paired peers"; timeout 4 bluetoothctl devices Paired 2>&1
+	echo "== connected peers"; timeout 4 bluetoothctl devices Connected 2>&1
+	echo "== services"; for unit in bluetooth.service bluealsa.service vortex-audio.socket NetworkManager.service; do
+		printf '%-22s %s\n' "$unit" "$(systemctl is-active "$unit" 2>&1)"; done
+	echo "== media routing"; grep -q "^pcm\.$PCM " /etc/asound.conf && echo "$PCM defined" || echo "MISSING $PCM in /etc/asound.conf: 'play' cannot work"
+	echo "== BlueALSA PCMs (an A2DP sink listed here is where 'play' goes)"; timeout 4 bluealsa-cli list-pcms 2>&1
+	echo "== OBEX"; for f in /usr/libexec/bluetooth/obexd /usr/bin/obexftp; do [ -x "$f" ] && echo "present $f" || echo "MISSING $f"; done
+	echo "== PAN"; [ -d /sys/module/bnep ] && echo "bnep loaded" || echo "bnep not loaded (bluetoothd loads it on first use)"
+	command -v dnsmasq >/dev/null && echo "dnsmasq present (phone as hotspot possible)" || echo "no dnsmasq: the phone can join tethering, not offer it"
+	nmcli -t -f TYPE,DEVICE,STATE device 2>/dev/null | grep -i bt || true
+}
+
+play() {
+	timeout 4 bluealsa-cli list-pcms 2>/dev/null | grep -q 'a2dp.*sink' || die "no A2DP headset or speaker connected (bluetoothctl connect ADDR)"
+	if [ $# -eq 0 ]; then speaker-test -D "$PCM" -c 2 -t sine -f 440 -l 1
+	elif [ ! -r "$1" ]; then die "cannot read $1"
+	else case "$1" in *.mp3|*.MP3) mpg123 -q -a "$PCM" "$1" ;; *) aplay -D "$PCM" "$1" ;; esac; fi
+}
+
+send() {
+	address "$1"; [ -r "$2" ] || die "cannot read $2"
+	file=$(readlink -f "$2")
+	# obexd lives on a session bus; root has none here, so this test brings its own and ends it after.
+	dbus-run-session -- sh -s "$1" "$file" <<'INNER'
+set -u
+/usr/libexec/bluetooth/obexd -n >/tmp/vortex-bt-obexd.log 2>&1 &
+obexd=$!; trap 'kill $obexd 2>/dev/null' EXIT
+call() { busctl --user --json=short call org.bluez.obex "$@"; }
+t=20; until busctl --user status org.bluez.obex >/dev/null 2>&1; do t=$((t-1)); [ $t -gt 0 ] || { echo "obexd did not start" >&2; exit 1; }; sleep 0.25; done
+session=$(call /org/bluez/obex org.bluez.obex.Client1 CreateSession 'sa{sv}' "$1" 1 Target s opp | sed -n 's/.*"data":\["\([^"]*\)".*/\1/p')
+[ -n "$session" ] || { echo "no OBEX session (peer off, unpaired, or no Object Push)" >&2; exit 1; }
+transfer=$(call "$session" org.bluez.obex.ObjectPush1 SendFile s "$2" | sed -n 's/.*"data":\["\([^"]*\)".*/\1/p')
+[ -n "$transfer" ] || { echo "the peer refused the file" >&2; exit 1; }
+echo "sent to $1; accept it on the peer (60 s)"
+t=240; last=queued; while [ $t -gt 0 ]; do
+	state=$(busctl --user get-property org.bluez.obex "$transfer" org.bluez.obex.Transfer1 Status 2>/dev/null | cut -d'"' -f2)
+	case "$state" in
+	complete) echo "transfer complete"; exit 0 ;;
+	error) echo "transfer failed or declined" >&2; exit 1 ;;
+	# obexd drops a finished transfer's object: gone after it was running is most likely done, before it a refusal
+	"") if [ "$last" = active ]; then echo "transfer finished; check that the peer has the file"; exit 0; fi
+		echo "transfer ended before it started (declined?)" >&2; exit 1 ;;
+	*) last=$state ;;
+	esac
+	sleep 0.25; t=$((t-1))
+done
+echo "no answer from the peer" >&2; exit 1
+INNER
+}
+
+pan() {
+	address "$1"
+	name="vortex-pan-$(echo "$1" | tr -d :)"
+	nmcli -t -f NAME connection show | grep -qx "$name" ||
+		nmcli connection add type bluetooth con-name "$name" bluetooth.bdaddr "$1" bluetooth.type panu \
+			connection.autoconnect no >/dev/null || die "NetworkManager could not make the connection"
+	nmcli connection up "$name" && ip -brief address show | grep -E '^bnep|^bt'
+}
+
+case "${1:-}" in
+status) status ;;
+play) shift; play "$@" ;;
+send) [ $# -eq 3 ] || die "usage: send ADDR FILE"; send "$2" "$3" ;;
+pan) [ $# -eq 2 ] || die "usage: pan ADDR"; pan "$2" ;;
+pan-off) [ $# -eq 2 ] || die "usage: pan-off ADDR"; address "$2"; nmcli connection down "vortex-pan-$(echo "$2" | tr -d :)" ;;
+*) sed -n '2,8p' "$0" >&2; exit 2 ;;
+esac

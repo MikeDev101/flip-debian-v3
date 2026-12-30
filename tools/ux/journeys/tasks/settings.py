@@ -106,6 +106,19 @@ def _verify_brightness_limits(states, jobs):
     return "held Left reaches 10% and stops; the step persists across Back and reopen"
 
 
+def _verify_brightness_own_levels(states, jobs):
+    first = len(OPEN_DISPLAY)
+    start = states[first]
+    common.check(common.sliders(start) == [{"value": 3, "range": [0, 7]}] and "50%" in common.texts(start),
+                 "eight levels: the stored 120 must show as the fourth, 50%%: %r" % (common.sliders(start),))
+    bottom = states[first + 1]
+    common.check(common.sliders(bottom)[0]["value"] == 0 and "12%" in common.texts(bottom), "held Left must reach 12%%: %r" % (common.texts(bottom),))
+    up = states[first + 3]
+    common.check(common.sliders(up)[0]["value"] == 2 and "37%" in common.texts(up), "two Rights from the lowest: %r" % (common.texts(up),))
+    common.check(jobs[-1] == "backlight 3", "the backlight must be at its third level: %r" % (jobs[-1:],))
+    return "a backlight of eight levels: eight steps, each writes its own level, the lowest still lit"
+
+
 def _verify_open_about(states, jobs):
     at_bottom = states[4]
     common.check(common.title(at_bottom) == "Settings" and common.texts(at_bottom, focused=True) == ["About phone"],
@@ -171,6 +184,11 @@ JOURNEYS = [
         OPEN_DISPLAY + [common.hold("left", 2500, wait=350), common.tap("left", wait=300), common.tap("back", wait=350),
                         common.tap("ok", wait=400)],
         _verify_brightness_limits,
+    ),
+    common.Journey(
+        APP, "brightness_own_levels",
+        OPEN_DISPLAY + [common.hold("left", 2500, wait=350)] + common.taps("right", "right", wait=250),
+        _verify_brightness_own_levels, backlight=8,
     ),
     common.Journey(
         APP, "open_about",

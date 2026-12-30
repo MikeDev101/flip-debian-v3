@@ -1,0 +1,118 @@
+#!/bin/bash
+# What the modem is told about Wi-Fi, for Wi-Fi calling:  vortex-wifi-calling sync
+#
+# As stock's Wi-Fi offload service does (mediatek-wfo-legacy.jar WifiPdnHandler, through the radio library; fields in
+# docs/platform/vortex-v3/VOWIFI-PLAN.md): Wi-Fi on or off with its cause bits (AT+EWIFIEN), the network it is
+# associated with (AT+EWIFIASC), its addresses (AT+EWIFIADDR) and its signal (AT+EWIFISIGLVL). Stock sends them on
+# every change, Wi-Fi calling switched on or not; the modem decides from them whether IMS can go over Wi-Fi.
+# Also what the HD Calling options and roaming ask for (Settings > Mobile network > HD Calling; vortex-ims calling-mode,
+# 0: no Wi-Fi calling): the modem's Wi-Fi calling mode (stock AT+EWFCP, sent at every modem start as stock's ImsConfig
+# does) and, with HD Calling on, Wi-Fi's bearer in the IMS settings (stock triggerImsCfg: AT+EIMSCFG's third value), when
+# it differs from what the modem was last told in this boot; switched on, the IMS programs are started
+# again with Wi-Fi calling's own if they run without them and may have them (vortex-ims wifi-due).
+# Run by NetworkManager's dispatcher for wlan0 (/etc/NetworkManager/dispatcher.d/60-vortex-wifi-calling), when the
+# plugin's socket comes and when an option or roaming changes (vortex-wifi-calling.path). Nothing is logged of the network's name or addresses: only what was sent, by command name.
+# Without a modem nothing is done: its next start runs this again.
+set -uo pipefail
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+R=${VORTEX_ROOT:-}                      # tests only, with the next
+PATH=${VORTEX_TEST_PATH:+$VORTEX_TEST_PATH:}$PATH
+IF=wlan0
+
+. "$R/usr/local/lib/flip/vortex-publish"
+flag() { [ "$(tr -d '[:space:]' 2>/dev/null <"$R/etc/flip/$1")" = 1 ]; }
+modem() { flip-modemd -c "$1" >/dev/null 2>&1 || { echo "the modem refused ${1%%=*}"; return 1; }; }
+# tell COMMAND: sent only if it differs from what this run of the plugin was last told by it (the dispatcher runs this on
+# every DHCP renewal, a minute apart on some networks; seen on the phone, 2026-12-23). A new plugin socket is a new run.
+sent_dir=$R/run/vortex-modem/told sent=0 moved=0
+tell() {
+	local f=$sent_dir/${1%%=*}
+	[ "$(cat "$f" 2>/dev/null)" != "$1" ] || return 0
+	modem "$1" || return 1
+	printf '%s' "$1" >"$f"; sent=$((sent + 1))
+	case $1 in AT+EWFCP=* | AT+EWIFIEN=* | AT+EWIFIASC=*) moved=1 ;; esac
+}
+# For the HD Calling row (flip_calling_status), after something that can move calls between LTE and Wi-Fi: until when
+# (CLOCK_BOOTTIME seconds) the move is waited for ("Switching"), or, not registered and Wi-Fi there to register on, the
+# registration ("Connecting", the plugin's own wait after a radio start left alone when it is longer)
+expect() {
+	local until name=calling-switching
+	volte_on || return 0
+	until=$(($(cut -d. -f1 "$R/proc/uptime" 2>/dev/null || echo 0) + 120))
+	if [ "$(cat "$R/run/flip-device/volte" 2>/dev/null)" != 1 ]; then
+		[ "$wfc$associated" = 11 ] && [ "$until" -gt "$(cat "$R/run/flip-device/volte-activating" 2>/dev/null || echo 0)" ] || return 0
+		name=volte-activating
+	fi
+	publish "$name" "$until"
+}
+# a value inside the modem's quotes, as stock sends it, less a quote or a line end (they would end the command early)
+quoted() { printf '%s' "$1" | tr -d '"\r\n'; }
+
+[ "${1:-}" = sync ] || { echo "usage: vortex-wifi-calling sync" >&2; exit 2; }
+# one at a time: the dispatcher and the path unit can start it together
+exec 9>"$R/run/vortex-wifi-calling.lock" && flock 9 || exit 1
+[ -S "$R/run/flip-modem.sock" ] || { rm -rf "$R/run/vortex-modem/wifi-calling" "$sent_dir"; echo "no modem"; exit 0; }
+run=$(stat -c %i.%Y "$R/run/flip-modem.sock")
+[ "$(cat "$sent_dir/run" 2>/dev/null)" = "$run" ] || { rm -rf "$sent_dir"; mkdir -p "$sent_dir"; echo "$run" >"$sent_dir/run"; }
+
+airplane=0; flag flight_mode && airplane=1
+mode=$(vortex-ims calling-mode 2>/dev/null); [[ $mode =~ ^[0-3]$ ]] || mode=0
+wfc=0; [ "$mode" = 0 ] || wfc=1
+rc=0
+refused=0
+applied=$R/run/vortex-modem/wifi-calling
+if [ "$(cat "$applied" 2>/dev/null)" != "$wfc" ]; then
+	told=1
+	# Never stock's AT+EIMSWFC (requestSetWfcEnabled): this modem does not answer it by itself, it holds the AT port
+	# until ModemManager gives up, and retried it ended in a modem assert (seen on the phone, 2026-12-23)
+	# HD Calling off: the IMS settings stay all off (vortex-volte)
+	! volte_on || modem "AT+EIMSCFG=1,0,$wfc,0,1,1" || told=0
+	if [ $told = 1 ]; then mkdir -p "${applied%/*}"; echo "$wfc" >"$applied"; echo "Wi-Fi calling told: $wfc"; moved=1; else refused=1; fi
+fi
+# never asked of the modem (AT+EWFCP? holds its AT port: seen on the phone, 2026-12-23), only told. Cellular only
+# tells it cellular preferred (stock's default mode): the modem keeps the last mode it was told, and after Wi-Fi
+# calling only it refused every new mobile data connection (+CME ERROR: 5873, seen on the phone, 2026-12-24)
+ewfcp=$mode; [ "$mode" = 0 ] && ewfcp=2
+before=$sent
+if tell "AT+EWFCP=$ewfcp"; then [ "$sent" = "$before" ] || echo "Wi-Fi calling mode told: $ewfcp"; else refused=1; fi
+# "Problem" while the modem refuses the options; an earlier failure (the plugin's too) is over once they move
+if [ $refused = 1 ]; then rc=1; publish wifi-calling-problem 1
+elif [ $moved = 1 ]; then rm -f "$R/run/flip-device/wifi-calling-problem"; fi
+if [ $wfc = 1 ] && vortex-ims wifi-due; then
+	systemctl --no-block restart vortex-ims.service && echo "Wi-Fi calling: the IMS programs started again with its own"
+fi
+link=$(iw dev "$IF" link 2>/dev/null)
+operstate=$(cat "$R/sys/class/net/$IF/operstate" 2>/dev/null)
+enabled=0; [ -n "$operstate" ] && [ "$operstate" != down ] && enabled=1
+# stock's cause bits: 4 always, 2 Wi-Fi on, 8 airplane mode, 1 Wi-Fi calling on in airplane mode (no emergency call
+# here: this OS places none over Wi-Fi)
+cause=$((4 | enabled * 2 | airplane * 8 | (wfc & airplane)))
+tell "AT+EWIFIEN=\"$IF\",$enabled,$cause" || rc=1
+
+ssid=$(sed -n 's/^[[:space:]]*SSID: //p' <<<"$link")
+bssid=$(sed -n 's/^Connected to \([0-9a-fA-F:]\{17\}\).*/\1/p' <<<"$link")
+associated=0; [ -n "$ssid" ] && [ -n "$bssid" ] && associated=1
+mtu=$(cat "$R/sys/class/net/$IF/mtu" 2>/dev/null); mtu=${mtu:-1500}
+mac=$(cat "$R/sys/class/net/$IF/address" 2>/dev/null)
+# the radio library puts the Wi-Fi type after the access point (vendor.test.wifi.type, default 802.11n)
+tell "AT+EWIFIASC=\"$IF\",$associated,\"$(quoted "$ssid")\",\"$bssid\",\"802.11n\",$mtu,\"$mac\"" || rc=1
+
+if [ $associated = 1 ]; then
+	# the first address of each family that is not link-local or temporary, with its prefix length
+	read -r v4 v4len < <(ip -4 -o addr show dev "$IF" scope global 2>/dev/null | awk '{split($4,a,"/"); print a[1], a[2]; exit}')
+	read -r v6 v6len < <(ip -6 -o addr show dev "$IF" scope global -temporary -tentative 2>/dev/null |
+		awk '{split($4,a,"/"); print a[1], a[2]; exit}')
+	# nmcli -g escapes the colons of a value (fe80\:\:1): taken out
+	gw4=$(nmcli -g IP4.GATEWAY dev show "$IF" 2>/dev/null | head -1)
+	gw6=$(nmcli -g IP6.GATEWAY dev show "$IF" 2>/dev/null | head -1 | sed 's/\\:/:/g')
+	dns=()
+	while read -r server; do [ -n "$server" ] && dns+=("\"$server\""); done < <(nmcli -g IP4.DNS,IP6.DNS dev show "$IF" 2>/dev/null | tr '|' '\n' | sed 's/^ *//; s/\\:/:/g')
+	list=$(IFS=,; echo "${dns[*]}")
+	tell "AT+EWIFIADDR=\"$IF\",\"${v4:-}\",\"${v6:-}\",${v4len:-0},${v6len:-0},\"$gw4\",\"$gw6\",${#dns[@]},${list:-\"\"}" || rc=1
+	# RSSI in dBm; stock sends 60 for the SNR
+	rssi=$(sed -n 's/^[[:space:]]*signal: \(-\?[0-9]\+\) dBm.*/\1/p' <<<"$link")
+	[ -z "$rssi" ] || tell "AT+EWIFISIGLVL=\"$IF\",$rssi,\"60\"" || rc=1
+fi
+[ $moved = 0 ] || expect
+[ $sent = 0 ] || echo "Wi-Fi told: on $enabled, cause $cause, associated $associated"
+exit $rc

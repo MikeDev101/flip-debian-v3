@@ -1,14 +1,22 @@
-# The fixed facts of each model's E-Label (*#07#; Settings > About phone > E-Label), as its stock Settings shows them
-# (docs/ui/regulatory.md: traced from every family's stock super, 19 builds).
+# The fixed facts of each model's E-Label (*#07#; Settings > About phone > E-Label): the TCL phones' as their stock
+# Settings shows them (docs/ui/regulatory.md: traced from every family's stock super, 19 builds); the Vortex V3's from
+# its FCC grant (2023-12-01), as its stock Settings has no label (same document, "The Vortex V3").
 # Read by flip-device-identity label through flip_device.label(). Public regulatory identifiers, printed on the
 # phone's own label; nothing of a unit. Columns (tab-separated), "-" for none:
 #   device          ro.product.device (Build.DEVICE), the key stock's TctElabelInfoActivity tests
 #   fcc_id          string/def_settings_fcc_id of the product overlay (TctSettings-overlay.apk)
 #   canada_ic       string/def_settings_canada_ic of the same overlay; none: stock hides the row
-#   bt_declaration  the Bluetooth Declaration ID (tct_elabel_info.xml, the same in every family's build)
-#   serial          what stock shows as Serial number: serialno (Build.getSerial) or imei (TracFone, operator "tf")
-Gflip6_NA_OM	2ACCJN059	-	D044937	serialno
-Gflip6_ATT	2ACCJN060	-	D044937	serialno
-Gflip6_CAN	2ACCJN063	9238A-0112	D044937	serialno
-Gflip6_USCC	2ACCJN059	-	D044937	serialno
-Gflip6_TF	2ACCJN059	-	D044937	imei
+#   bt_declaration  the Bluetooth Declaration ID (tct_elabel_info.xml, the same in every family's build); none: no row
+#   serial          what stock shows as Serial number: serialno (Build.getSerial), imei (TracFone, operator "tf"), or
+#                   proinfo (serialno too, from where the stock lk takes it: this phone's command line does not carry it)
+#   trace           tct: the date of manufacture and the CU reference are in proinfo (flip-model); none: no such rows
+#   hac             the hearing aid compatibility rating; none: no row, as in the columns after it
+#   sar_head        the highest reported SAR at the head
+#   sar_body        the same worn on the body, at the distance it was measured at
+#   part15          fcc: the statement of 47 CFR 15.19(a)(3) is shown
+Gflip6_NA_OM	2ACCJN059	-	D044937	serialno	tct	-	-	-	-
+Gflip6_ATT	2ACCJN060	-	D044937	serialno	tct	-	-	-	-
+Gflip6_CAN	2ACCJN063	9238A-0112	D044937	serialno	tct	-	-	-	-
+Gflip6_USCC	2ACCJN059	-	D044937	serialno	tct	-	-	-	-
+Gflip6_TF	2ACCJN059	-	D044937	imei	tct	-	-	-	-
+V3	2ADLJ-V3	-	-	proinfo	-	M4/T3	0.69 W/kg	0.79 W/kg at 1.0 cm	fcc

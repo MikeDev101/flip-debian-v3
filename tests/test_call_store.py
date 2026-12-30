@@ -24,6 +24,22 @@ class CallHistory(unittest.TestCase):
         self.events_add('100 +FLIPCALL: 4,1,1,"123"\n103 +FLIPCALL: 0,1,1,"123"\n130 +FLIPCALL: idle\n')
         row=self.store.list()[0];self.assertEqual(row['status'],'Received');self.assertEqual(row['connected'],103)
         self.assertEqual(self.store.unread(),0)
+    def test_network_caller_name_line_is_recorded(self):
+        self.events_add('100 +FLIPCALL: 4,1,1,"123","EXAMPLE NAME"\n130 +FLIPCALL: idle\n')
+        row=self.store.list()[0];self.assertEqual((row['peer'],row['status']),('123','Missed'))
+    def test_a_blocked_call_is_neither_missed_nor_told(self):
+        ident='0123456789abcdef.7'
+        ring=f'+FLIPCALLID: 1,{ident}\n100 +FLIPCALL: 4,1,1,""\n'
+        self.events_add('100 '+ring);self.store.block(ident,self.events)
+        self.events_add('101 +FLIPCALL: idle\n')
+        self.assertEqual((self.store.list()[0]['status'],self.store.unread()),('Blocked',0))
+        self.store.sync(self.events);self.assertEqual(self.store.list()[0]['status'],'Blocked')
+        self.assertEqual(self.store.db.execute('SELECT COUNT(*) FROM declines').fetchone()[0],0)
+        self.events_add('200 '+ring.replace('.7','.8')+'201 +FLIPCALL: idle\n')          # the caller gave up first
+        self.assertEqual(self.store.unread(),1);self.store.block(ident.replace('.7','.8'),self.events)
+        self.assertEqual(([r['status'] for r in self.store.list()],self.store.unread()),(['Blocked','Blocked'],0))
+        self.events_add('300 '+ring.replace('.7','.9')+'301 +FLIPCALL: 0,1,1,""\n330 +FLIPCALL: idle\n')   # answered: as it was
+        self.store.block(ident.replace('.7','.9'),self.events);self.assertEqual(self.store.list()[0]['status'],'Received')
     def test_partial_lines_are_not_consumed(self):
         self.events_add('100 +FLIPCALL: 4,1,1,"12')
         self.assertEqual(self.store.list(),[])

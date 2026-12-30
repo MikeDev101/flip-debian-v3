@@ -932,6 +932,30 @@ class TestBtPairingAgent(unittest.TestCase):
             self.assertFalse(bus.pairable)
             self.assertEqual(bus.agents, {})
 
+    def test_a_headset_gets_its_audio_connected_after_the_bond(self):
+        """Pair() leaves a bare link: the A2DP sink is connected too, and a link without audio is not "connected"."""
+        sink = "0000110b-0000-1000-8000-00805f9b34fb"
+        cases = (
+            ("audio connects", dict(uuids=["0000110e-0000-1000-8000-00805f9b34fb", sink]), [sink], BT_OUTCOME_CONNECTED),
+            ("already connected by the headset", dict(uuids=[sink], profile_error="org.bluez.Error.AlreadyConnected"),
+             [sink], BT_OUTCOME_CONNECTED),
+            ("audio fails", dict(uuids=[sink], profile_error="org.bluez.Error.Failed"), [sink], BT_OUTCOME_PAIRED),
+            ("no audio offered", dict(), [], BT_OUTCOME_CONNECTED),
+            ("no UUIDs", dict(uuids=[]), [], BT_OUTCOME_CONNECTED),
+            ("trust refused", dict(uuids=[sink], refuse_trust_write=True), [], BT_OUTCOME_PAIRED_UNTRUSTED),
+            ("not bonded", dict(uuids=[sink], mode="not_saved"), [], BT_OUTCOME_NOT_SAVED),
+            ("bonded before", dict(uuids=[sink], paired=True, bonded=True, connected=True), [sink], BT_OUTCOME_CONNECTED),
+        )
+        with PrivateBluezBus() as bus:
+            for number, (name, opts, calls, outcome) in enumerate(cases, start=1):
+                with self.subTest(name):
+                    addr = f"02:00:0A:00:00:{number:02d}"
+                    dev = bus.add_device(addr, name, **{"mode": "just_works", "connect_after_pair": True, **opts})
+                    sess = PairSession(bus, 1100 + number, addr)
+                    res = recv_msg(sess.ui_sock)
+                    sess.wait_done()
+                    self.assertEqual((dev.profile_calls, res["outcome"]), (calls, outcome))
+
     @needs_commit(REPO_ROOT, "e544320")
     def test_before_fix_e62ae63_fails_and_old_vs_old_control_passes(self):
         """Prove unmodified e62ae63 flip-bt-peers passes list/forget control but FAILS real PIN/passkey/confirm."""

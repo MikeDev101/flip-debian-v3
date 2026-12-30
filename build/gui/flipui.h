@@ -29,6 +29,8 @@ LV_IMAGE_DECLARE(stock_voicemail_icon);      /* voicemail waiting (framework sta
 
 #define SCR_W 240
 #define SCR_H 320
+#define STATUS_H 18              /* the status bar on top, the softkeys at the bottom */
+#define SOFT_H 30
 #define OUT_W 128
 #define OUT_H 128
 
@@ -55,6 +57,9 @@ LV_IMAGE_DECLARE(stock_voicemail_icon);      /* voicemail waiting (framework sta
 #define K_VOLDOWN    114
 #define K_POWER      116
 #define K_CAMERA     212
+#define K_MAIL       155   /* KEY_MAIL: the Vortex V3 key below Back */
+#define K_BROWSER    150   /* KEY_WWW: the Vortex V3 key below SOS */
+#define K_RINGER     183   /* KEY_F13: the Vortex V3 side button, Ring -> Vibrate -> Silent */
 #define K_LID        252
 #define K_HEADSET_HOOK 164  /* KEY_PLAYPAUSE: the headset button (MT6357 accdet MD_KEY) */
 #define K_1          2     /* KEY_1 .. KEY_9 = 2..10, KEY_0 = 11 */
@@ -62,7 +67,7 @@ LV_IMAGE_DECLARE(stock_voicemail_icon);      /* voicemail waiting (framework sta
 
 /* ---- sim_lock.c: SIM PIN / PUK (unlock screen; Settings > Security > SIM card lock) ---- */
 void sim_lock_tick(void);                   /* apps_tick: follows the SIM state; shows and removes the unlock screen */
-void sim_lock_after_unlock(void (*open)(bool open));   /* a notice chosen while locked: opened once unlocked */
+void sim_lock_after_unlock(void (*open)(bool open, unsigned tag), unsigned tag);   /* a notice chosen while locked: opened once unlocked */
 bool lock_hides_notifications(void);        /* locked, "Notifications on lock screen" off: no notice, card or count */
 bool lock_hides_content(void);              /* locked, "Sensitive notifications" off: no sender or text */
 void sim_lock_home(void);                   /* after End took the stack home: the unlock screen comes back */
@@ -87,6 +92,7 @@ long long plat_ms_to_next_minute(void);
 bool plat_time_zone(char *out, size_t size);  /* tz database name of the zone in use, "" if none */
 bool plat_zone_offset(const char *zone, time_t when, long *offset);   /* seconds east of UTC */
 void plat_backlight(bool on);
+int plat_backlight_levels(void);             /* the main backlight's own levels; 0: the raw 0..255 of a stock kernel */
 bool plat_screen_on(void);
 unsigned plat_screen_offs(void);          /* how many times the main display went dark: a dark spell is never missed */
 void plat_draw_lit(void);                     /* only lit displays are drawn; call before lv_timer_handler */
@@ -122,8 +128,11 @@ void job_run_argv_global_read(const char *const argv[],job_cb cb,void *user);
 void job_run_argv_progress(const char *const argv[], job_cb cb, job_cb progress, void *user, bool finish_on_home);
 void job_run_argv_input(const char *const argv[],const void *input,size_t size,job_cb cb,void *user,bool finish_on_home); /* copies <=4096 bytes to stdin before returning; never logged */
 bool plat_device_flag(const char *key);
+bool plat_device_known(const char *key);     /* the radio side publishes it on this phone (0 or 1) */
+bool plat_file_exists(const char *variable, const char *directory, const char *name);   /* in the folder VARIABLE of the environment names, else DIRECTORY */
 long long plat_device_number(const char *key);       /* a number the radio adapter publishes there, else 0 */
 bool plat_wifi_address(char *out, size_t size);   /* the phone's own IPv4 address on Wi-Fi; false when it has none */
+int plat_wifi_rssi(void);                         /* Wi-Fi signal in dBm; 0 when not known */
 int plat_serving_mcc(void);                  /* the serving network's country code (the radio publishes it); 0 unknown */
 const char *caller_place(const char *number);   /* "New York, NY" for a number of a place it knows; else NULL (place.c) */
 bool plat_write_file(const char *path,const char *text); /* true if published; failures/uncertain final sync are visible */
@@ -151,6 +160,7 @@ enum plat_audio_reply { PLAT_AUDIO_ERR = 0, PLAT_AUDIO_OK = 1, PLAT_AUDIO_STALE 
 void plat_audio_control_session(const char *token, const char *command, job_cb cb, void *user);
 bool plat_audio_query(const char *command, job_cb cb, void *user);   /* one unscoped request; cb gets the reply */
 enum plat_audio_reply plat_audio_reply(int status, const char *output);
+int plat_audio_stream(unsigned rate, unsigned channels);   /* the audio service's stream, just asked for (S16; it says READY), or -1 */
 bool plat_random_token(char out[33]);         /* 32 lowercase hex characters from the kernel; false: none */
 
 typedef void (*media_pick_cb)(const char *path, void *user);
@@ -197,7 +207,20 @@ size_t inline_media_kept(void);            /* bytes of decoded pictures held now
 lv_obj_t *inline_audio_line(lv_obj_t *parent, const char *path, void (*changed)(void *), void *user);
 bool inline_audio_active(const lv_obj_t *label);
 void inline_audio_toggle(lv_obj_t *label);
+/* What such a line says of a clip in a media_inline_cb state; idle: its text while it does not play */
+void inline_audio_text(lv_obj_t *label, int state, unsigned elapsed_ms, unsigned duration_ms, const char *idle);
+/* A program that owns a picture (Camera, the browser), run as root or its own user by flip-hookd (HANDED) or here: a
+ * SOCK_SEQPACKET socket and a memfd of BYTES are its descriptors 3 and 4. Its process, or -1; *control, *memory and
+ * *shared (read-only) are the caller's to close either way (-1, -1 and NULL or MAP_FAILED when not made). */
+int plat_owner_start(const char *path, char *const argv[], bool handed, size_t bytes, int *control, int *memory, void **shared);
 void camera_open(void);
+void web_open(void);                        /* the browser (web.c) */
+void web_display(bool lit);                 /* the main display went on or dark */
+void web_call(void);                        /* a call begins */
+struct web_media { int state; bool next, previous; char title[160], by[120]; };      /* state: enum fweb_media */
+const struct web_media *web_media(void);    /* what a page plays or holds paused; NULL: nothing */
+void web_media_do(int what);                /* enum fweb_media_do */
+void web_media_silence(bool active);        /* a call, an alarm or an alert sounds: it is paused, and goes on after */
 void camera_recover(void);
 void camera_interrupt(void);
 void camera_lid(bool closed);
@@ -213,6 +236,11 @@ void gallery_favourites_changed(void);   /* a favourite was marked or removed: a
 #define FLIP_SYMBOL_CAMERA "\001camera"
 #define FLIP_SYMBOL_PERSON "\001person"
 #define FLIP_SYMBOL_MIC "\001mic"
+#define FLIP_SYMBOL_RADIO "\001radio"
+#define FLIP_SYMBOL_GLOBE "\001globe"
+#define FLIP_SYMBOL_VOICEMAIL "\001voicemail"
+bool page_symbol_drawn(const char *symbol);            /* one of these, not a character of a font */
+void page_drawn_icon(lv_obj_t *parent,const char *symbol,unsigned size);   /* size: its height; 0: as in a list row */
 void camera_icon(lv_obj_t *parent,unsigned size);      /* drawn icons, ui_components.c: size is the height */
 void person_icon(lv_obj_t *parent,unsigned size);
 void mic_icon(lv_obj_t *parent,unsigned size);
@@ -221,6 +249,7 @@ void media_display_name(const char *name, char *out, unsigned size);
 void files_open(void);
 void files_pick_contacts(void);
 void file_open(const char *path);
+void file_size_text(char *out, size_t room, long long bytes);
 void file_open_named(const char *path, const char *name);
 /* File actions, the same in Files and Gallery: Details page; Delete after the shared confirmation. Both act
  * only on a regular file inside a storage root, and only if it is still the file the user chose. */
@@ -241,10 +270,20 @@ void file_rename_after(const char *path,void (*renamed)(const char *path));
  * ("Invalid name"); else save(user, name) runs, and closes the page (page_pop) when it is done with it. The page owns
  * `user` and calls release(user) when it closes. */
 void page_name_entry(const char *title,const char *initial,void (*save)(void *user,const char *name),void *user,void (*release)(void *user));
+/* The same page for any other line: its field's placeholder, the centre key's word, at most `max` characters (0: 100),
+ * address: typing starts with small letters, not with words. done(user, text) gets it without the spaces around it,
+ * never empty, and closes the page. */
+struct page_entry { const char *title, *placeholder, *verb, *initial; unsigned max; bool address, secret, numeric; };
+void page_text_entry(const struct page_entry *entry,void (*done)(void *user,const char *text),void *user,void (*release)(void *user));
+/* The same for an address: small letters first. */
+void page_address_entry(const char *title,const char *placeholder,const char *verb,const char *initial,unsigned max,void (*done)(void *user,const char *text));
 void contacts_open(void);
 void contacts_new_number(const char *number);   /* the contact editor, a new contact holding NUMBER */
 void apps_message_number(const char *number);    /* a new message to NUMBER, in its conversation's draft */
 void contacts_speed_settings(void);
+void call_filter_open(void);               /* Call settings > Blocked calls (call_filter.c) */
+bool call_filter_blocked(const char *number);
+bool call_filter_block(const char *number, bool on);     /* says itself how it went */
 void call_settings_open(void);              /* Settings > Call settings (call_settings.c) */
 bool carrier_config_bool(const char *key);  /* the carrier's stock CarrierConfig boolean; true when absent */
 bool files_is_audio(const char *name);      /* an audio file, by its name (files.c) */
@@ -261,6 +300,7 @@ unsigned alerts_unread(void);
 const char *alerts_outer_title(void);
 bool apps_call_in_progress(void);
 void apps_notifications_changed(void);
+unsigned apps_notifications_count(void);
 void contacts_import(const char *path);
 const char *contacts_name(const char *number);
 /* Changes whenever the contacts may have (a save, a delete, an import, the store read again): a list that names
@@ -270,21 +310,26 @@ unsigned contacts_revision(void);
  * the digits spell, initials, then a number that holds them. Only contacts that have a number. Returns how many. */
 struct dial_match { char name[64], number[48]; };
 unsigned contacts_dial_matches(const char *digits, struct dial_match *out, unsigned max);
-bool contacts_routes_to_voicemail(const char *number);
+bool contacts_call_screened(const char *number);
 lv_obj_t *contacts_photo(lv_obj_t *parent, const char *number);   /* the caller's contact photo, or NULL */
 void contacts_photo_choose(void *path);
 void calculator_open(void);                                       /* the stock Calculator (docs/ui/calculator.md) */
 void note_open(void);                                             /* the stock Note (docs/ui/note.md) */                           /* Gallery "Set as contact photo": pick the contact */   /* stock "Route to voicemail": the call screen stays down */
 void apps_dial_number(const char *number);
-/* Share: the one entry point for every app (photo, video, voice note, file; message text). */
+/* Share: the one entry point for every app (photo, video, voice note, file; message text). Files ask where to, a
+ * message or a Bluetooth device, on a phone that can send over Bluetooth; text goes into a message. */
 /* The ringer mode, stock AudioManager's numbers as stored in /etc/flip/ringer_mode (docs/ui/sound-profile.md): only
  * Normal sounds; Vibrate vibrates whatever the switches say; Silent does neither. Alarms and emergency alerts keep
  * their own rules. A missing or unknown value is Normal, so nothing is ever hidden by a damaged file. */
 enum { RINGER_SILENT, RINGER_VIBRATE, RINGER_NORMAL };
 int apps_ringer_mode(void);
+void apps_when_short(char *out, size_t size, time_t when);   /* a row's time: today's as the clock shows it, else the date */
+void apps_message_alert(void);                       /* a message or a page's notification has come */
 bool apps_ringer_sounds(void);                       /* a tone may play (Normal) */
 bool apps_ringer_vibrates(const char *setting);      /* a vibration is due: SETTING's switch in Normal, always in Vibrate */
-bool music_playing(void);                            /* music is playing or about to */
+bool music_playing(void);                            /* music, or what a web page plays, is playing or about to */
+bool music_playing_own(void);                        /* music alone */
+void music_web_changed(void);                        /* what a web page plays has changed */
 bool media_playing(void);                            /* a viewer's clip or an inline voice note is playing */
 void apps_share_file(const char *path);
 #define SHARE_MAX 8                      /* what a message holds (the composer's attachments) */
@@ -306,6 +351,7 @@ struct page {
 	const char *sk_left, *sk_mid, *sk_right;
 	page_fn on_left, on_right, on_destroy, on_show, on_hide;
 	void (*on_key_release)(page_t *p,int code);
+	bool (*on_end)(page_t *p);              /* End pressed on this page: true, it did something in place of going Home */
 	bool (*on_key)(page_t *p, int code);   /* return true if consumed */
 	int grid_cols;              /* >0: d-pad moves in a grid of this many columns */
 	char busy_text[48];
@@ -321,17 +367,34 @@ struct page {
 	lv_obj_t *search_label, *search_empty;
 	void *ctx;
 	bool fullscreen;            /* content fills the panel, softkeys overlay its bottom edge */
+	bool untitled;              /* no title bar: the content has its height (page_set_untitled) */
 	bool urgent;                /* call or live emergency alert */
+	bool rises;                 /* comes up from the bottom and goes down again, instead of sideways (motion.c) */
 	bool warning;               /* its title bar is the alert red with a warning mark (page_title_warning) */
 	bool volume_keys;           /* the volume keys go to on_key (the terminal's scrollback), not to the volume */
 	char input_badge[16];       /* the title bar's input badge for a page that takes typing without a field */
 	unsigned serial;            /* identity of this page for its toasts and its jobs; never reused */
 };
+/* Motion (motion.c). A page says before the change what moves: a part of it turns sideways like a leaf, or the
+ * selection goes to another row. Page changes move by themselves. */
+void motion_turn(lv_obj_t *part, bool back);
+void motion_select(void);
+void motion_home(void);                /* End: the page goes down, whatever it is */
+/* Just before PART of a page is filled with another folder's rows: it turns as a page opened (WAY 1) or left (-1)
+ * would, and WAY is 0 again; 0: the same folder, nothing turns. */
+void page_way_shown(lv_obj_t *part, int *way);
+int page_depth(void);
+void motion_frame(const uint32_t *panel, unsigned pitch);      /* these five: platform.c, around each frame */
+const uint32_t *motion_picture(const uint32_t *now, unsigned pitch);
+bool motion_running(void);
+void motion_stop(void);
+void motion_dark(void);
 void state_dump(const char *reason);       /* disabled unless explicitly configured */
 void shell_init(void);
 void shell_shutdown(void);
 bool shell_end_pressed(void);
 void shell_keep_screen_on(bool on);         /* the screen timeout waits until this is false again */
+void shell_home(void);                       /* every page closes; a call goes on */
 bool shell_returning_home(void);
 bool shell_dark_mode(void);
 void shell_set_dark_mode(bool dark);
@@ -350,6 +413,7 @@ page_t *page_top(void);
 void page_set_softkeys(page_t *p, const char *l, const char *m, const char *r);
 void page_refresh_softkeys(void);
 void page_set_fullscreen(page_t *p, bool fullscreen);
+void page_set_untitled(page_t *p);
 void page_set_pending(page_t *p, bool pending);
 void shell_clear_pending_keys(void);
 lv_obj_t *page_add_focusable(page_t *p, lv_obj_t *obj);   /* add to the page group */
@@ -384,6 +448,9 @@ lv_obj_t *page_text_role(lv_obj_t *obj, unsigned roles);
 void page_focus_surface(lv_obj_t *obj);
 void page_inset(page_t *page);                  /* 16 px at the sides: a page of text or of controls */
 void page_flush(page_t *page);                  /* no margins and no gaps: rows or a picture to the edges */
+/* An app's first screen, a list, there once: brought to the front when it is open (false), else a new page in *home,
+ * for the app to fill (true); closed() sets *home to NULL. */
+bool page_home_open(page_t **home, const char *title, page_fn closed);
 lv_obj_t *page_empty(lv_obj_t *parent, const char *text);
 lv_obj_t *page_progress(lv_obj_t *parent, int maximum);
 void page_progress_set(lv_obj_t *bar, int value);
@@ -463,21 +530,46 @@ struct page_sound { const char *name, *path; };     /* path NULL: no sound (Off,
 void page_sound_picker(const char *title, const struct page_sound *sounds, unsigned count, unsigned selected,
 		       bool (*chosen)(unsigned index, void *user), void *user);
 bool sound_notify(const char *path);         /* a short sound that interrupts nothing; false: not played */
-bool message_tone_path(char *out, size_t size); /* the chosen message tone's file (settings.c); false: none */
-#define FLIP_TONES 3                       /* licensed tones in every build: /usr/share/flip/ringtones/N.wav, N = 1.. */
-extern const char *const flip_tone_names[FLIP_TONES];
+/* page_sound_more, right after page_sound_picker: OK's word for a sound, and a last row, "Add sound". It makes a sound of a
+ * file the person picks; the list, if it is still there, then closes and ADDED gets the new sound's number.
+ * page_sound_close: closes the list whose row was last chosen; false when it is no longer in front. */
+void page_sound_more(const char *select, void (*added)(int number, void *user));
+bool page_sound_close(void);
+/* tones.c: ringtones by number (what every setting stores): 1 to FLIP_TONES shipped, TONE_ADDED to TONE_LAST the person's */
+#define FLIP_TONES 3
+enum { TONE_ADDED = 10, TONE_LAST = 32, TONES_MAX = FLIP_TONES + TONE_LAST - TONE_ADDED + 1, TONE_NAME = 48 };
+bool tone_get(int number, bool brief, char *path, size_t path_size, char *name, size_t name_size);
+int tone_or(int number, int otherwise);      /* NUMBER while it is 0 (Off) or a sound that is there */
+int tone_of(const char *path);               /* the number of a ringtone's file, removed or not; 0: another file */
+unsigned tone_rows(struct page_sound *rows, int *numbers, unsigned count, int first, bool brief);
+void tone_add(void (*added)(int number, void *user), void *user);
+int ringtone_choice(void);
+void ringtone_open(void);
+void message_tone_open(void);
+bool message_tone_path(char *out, size_t size); /* the chosen message tone's file; false: none */
+void message_tone_label(char *out, size_t size);
+void my_sounds_open(void);
+void my_sounds_label(char *out, size_t size);
+bool system_sound(const char *setting, const char *name);    /* played if SETTING (NULL: none) and the ringer allow */
+bool system_sound_path(const char *setting, const char *name, char *out, size_t size);
+bool key_tone(char symbol);                 /* the dial pad's tone; false: switched off or not asked for */
+void key_sound(int code, bool handled);
+void startup_sound(void);
 void page_confirm_choice(const char *question,const char *what,const char *verb,void (*confirmed)(void *),void (*cancelled)(void *),void *user,bool destructive);
 void page_confirm(const char *question, const char *what, const char *verb, void (*confirmed)(void *user), void *user);
 lv_obj_t *page_dialog_text(page_t *p,const char *text);
 void page_controls(page_t *page, bool spaced);   /* layout of a page of sliders and choices */
 lv_obj_t *page_slider_row(page_t *page, const char *title, int min, int max, int value, lv_event_cb_t changed, lv_obj_t **value_label);
-void page_choice_row(page_t *page, const char *title, const char *options, unsigned selected, lv_event_cb_t changed);
+lv_obj_t *page_choice_row(page_t *page, const char *title, const char *options, unsigned selected, lv_event_cb_t changed);
+void page_choice_enable(lv_obj_t *choice, bool enabled);
 lv_obj_t *page_field(page_t *page, const char *title, bool numeric, unsigned max_length, const char *text);
 lv_obj_t *page_field_note(lv_obj_t *parent);   /* a short accent line under a text field, in line with its text */
 /* Information row: label left, value right, one line. Details and About pages are lists of these. */
 lv_obj_t *page_info(page_t *p, const char *label, const char *value);
 lv_obj_t *page_info_row(lv_obj_t *parent, const char *label, const char *value);
 lv_obj_t *page_setting_row(page_t *p, lv_obj_t *list, const char *icon, const char *title, bool toggle, lv_obj_t **text, lv_obj_t **summary, lv_obj_t **switch_control);
+lv_obj_t *page_row_summary(lv_obj_t *row);    /* the second line of a page_setting_row or page_notice_row */
+void page_summary_whole(lv_obj_t *summary);   /* the row grows with its summary instead of ending it in dots: a sentence or number the person needs whole */
 void page_row_image_icon(lv_obj_t *row, const lv_image_dsc_t *image);   /* a stock picture in the text colour */
 /* secured: a padlock on the signal mark (an open network has none) */
 lv_obj_t *page_wifi_row(page_t *p,lv_obj_t *list,const char *name,const char *summary,int dbm,bool secured,lv_event_cb_t clicked,void *user);
@@ -501,9 +593,11 @@ void page_grid_paged_remove(page_t *page, lv_obj_t *grid, lv_obj_t *dots);
 /* The Menu (menu.c) and the app table it shows (apps.c) */
 void menu_open(void);
 unsigned apps_count(void);
+bool apps_offered(unsigned app);            /* this phone has it, and Minimal mode does not take it away */
 const char *apps_name(unsigned app);
 const char *apps_icon(unsigned app);
 void apps_launch(unsigned app);
+void apps_open_browser(void);              /* the Browser key: nothing where the Menu does not offer it */
 /* A focusable tile of `side` px. Named tiles display an icon above the name.
  * Picture tiles show `symbol` until page_grid_picture() fills *picture. */
 lv_obj_t *page_grid_tile(page_t *p, lv_obj_t *grid, int side, const char *symbol, const char *name, lv_obj_t **picture);
@@ -569,6 +663,7 @@ void page_search_refresh(page_t *p);   /* centred empty/unavailable state */
 struct page_place { int index, offset; };
 struct page_place page_place_note(page_t *p);
 void page_place_restore(page_t *p, struct page_place place, lv_obj_t *same);
+void page_set_opacity(void *part,int32_t opacity);
 lv_obj_t *page_notice_card(lv_obj_t *parent,const char *sender,const char *preview);
 lv_obj_t *page_message_row(page_t *p,lv_obj_t *list,const char *sender,const char *preview,const char *time,bool unread,const char *mark,lv_event_cb_t clicked,void *user);
 /* The same row for any notification: who, what, when, an unread mark (a missed call: the phone icon). `mark` (NULL:
@@ -595,10 +690,16 @@ bool page_select_any_unselected(lv_obj_t *list);     /* a selectable row not tic
 void page_select_options(lv_obj_t *list, void (*all)(void *), const struct page_option *extra, void (*del)(void *), void *user);
 unsigned page_selected(lv_obj_t *list, unsigned *indexes, unsigned max, unsigned *rows);
 lv_obj_t *page_notice_row(page_t *p,lv_obj_t *list,const char *icon,const char *sender,const char *preview,const char *time,bool unread,const char *mark,lv_event_cb_t clicked,void *user);
-void shell_notice_show(const char *sender,const char *preview,void (*action)(bool open));
+/* A card in front of the ones already there (notice.c). ACTION gets TAG back, which says which one of its cards it is; the
+ * same two again replace the card. False: not now (lid closed, locked, busy). */
+bool shell_notice_show(const char *sender,const char *preview,void (*action)(bool open,unsigned tag),unsigned tag);
 void shell_notice_hide(void);
 bool shell_notice_visible(void);
-void shell_notice_dismiss(void (*action)(bool open));   /* hides the notice only if it is the one with this action */
+void shell_notice_dismiss(void (*action)(bool open,unsigned tag),unsigned tag);   /* that card alone, if it is there */
+bool shell_notice_ready(void);
+bool notice_key(int code,bool repeat);          /* these three: shell.c */
+void notice_tick(long long now);
+const lv_obj_t *notice_front(void);
 void shell_wake_for_notice(void);
 void outer_clock(const char *time,const char *ampm,const char *date,const char *counters,const char *battery);
 void outer_card(const char *glyph,const char *title,const char *subtitle,const char *time);
@@ -622,6 +723,7 @@ void shell_toast(const char *msg);
 const char *shell_multitap_set(int key);    /* the letters of a key for multi-tap: 0-9, 10 the symbols */
 /* terminal.c: the Terminal app (docs/ui/terminal.md) */
 void terminal_open(void);
+void terminal_close_all(void);
 int terminal_text_size(void);               /* 0 Small, 1 Medium, 2 Large (the Options' Zoom and Settings) */
 void terminal_set_text_size(int size);
 /* The result of an action the person committed (saved, sent, deleted, connected, or that it failed), said as or
@@ -631,9 +733,21 @@ void shell_toast_outcome(const char *msg);
 void page_busy(page_t *page,const char *text,page_fn cancel);
 void shell_key(int code, int value);        /* from platform */
 void shell_tick(void);                      /* once per second */
-void shell_set_status_extra(const char *s); /* connection/status icons */
-enum { STATUS_MARK_MEDIA, STATUS_MARK_CONNECTIVITY, STATUS_MARKS };
-void shell_set_status_mark(unsigned slot, const char *glyph);   /* one glyph per slot; "" hides it */
+void shell_set_wifi(bool connected);        /* the status bar's Wi-Fi icon */
+bool shell_wifi_connected(void);
+void shell_set_media_mark(bool playing);    /* the note while media plays */
+/* bt_status.c: the status bar's Bluetooth icon; busy: a scan, a pairing or a file on its way */
+enum bt_status { BT_STATUS_OFF, BT_STATUS_ON, BT_STATUS_CONNECTED, BT_STATUS_BUSY };
+enum bt_status bt_status(void);
+void bt_status_tick(void);
+bool bt_operation_active(void);             /* apps.c: the Bluetooth page scans or pairs */
+bool bt_file_moving(void);                  /* bt_receive.c: a file is being received or sent */
+/* status_icons.c: the pictures of the status bar that change, drawn again only when what they show changes */
+enum { STATUS_LIT_HEX = 0xffffff, STATUS_UNLIT_HEX = 0x555555, STATUS_ICON_H = 14 };
+void status_icon_voice(lv_obj_t *image, bool wifi, int quality);          /* VoWiFi: quality 0-3 lights the dot and waves; else VoLTE */
+void status_icon_signal(lv_obj_t *image, int bars, bool connected, bool data_problem);     /* not connected: room for the "x" */
+void status_icon_wifi(lv_obj_t *image, int quality);                     /* quality 0-3 lights the dot and arcs */
+const char *settings_mobile_data_problem(void);   /* why the network refuses mobile data, "" when it does not */
 void shell_switch(int code, int value);     /* from platform: EV_SW (headset jack) */
 int shell_headset(void);                    /* the jack (build/tools/flip-jack.h): 0, 4 headset, 8 headphones */
 const char *shell_input_mode(void);
@@ -661,12 +775,14 @@ void settings_open_elabel(void);     /* stock's E-Label (*#07#, About phone > E-
 void settings_open_messaging(void);         /* Messages > Options > Settings: Auto-retrieve, Roaming auto-retrieve */
 void settings_open_time(void);
 void settings_tick(void);
+const char *settings_directory(void);
 int settings_read_int(const char *name, int fallback);
 bool settings_write_int(const char *name, int value);
 bool settings_write_text(const char *name, const char *text);    /* atomic, 0600, failures said */
 bool settings_path(const char *name, char *out, size_t size);
 void apps_open_wifi(void);
 void apps_open_bt(void);
+void apps_open_saved_bt(void);
 void apps_open_display(void);
 void apps_open_sound(void);                  /* the volume control (Settings > Sound & vibration > Volume) */
 void apps_volume_summary(char *out, size_t size);
@@ -679,20 +795,38 @@ void shell_set_predictive(bool enabled);
 /* ---- apps.c ---- */
 void apps_start(void);                      /* push the idle (home) screen */
 void first_boot_start(void);                /* the first-boot pages over Home, while /etc/flip/setup_pending is 1 */
+/* ---- minimal.c: Minimal mode (docs/ui/minimal-mode.md) ---- */
+#define MINIMAL_ABOUT "Turns off some features and disables internet-dependent apps. Core features like voice calls and standard texts remain available."      /* the owner's words */
+bool minimal_mode(void);
+void minimal_ask(void (*confirmed)(void *));  /* "Turn on Minimal mode?", what goes with it; confirmed turns it on */
+bool minimal_set(bool on);                  /* false: not saved (said); on: what it leaves out ends now */
+bool minimal_shares(const char *const *paths, unsigned count);   /* whether these may go over Bluetooth */
+void minimal_start(void);                   /* at start: nothing it leaves out runs on from before */
 bool first_boot_on_top(void);               /* a first-boot page is the top page (the first screen a new install shows) */
 void apps_open_dialer(int first_digit);
 void apps_open_messages(void);
+void apps_open_inbox(void);                 /* text messages or voicemail, and what is new of each */
 void apps_tick(void);
 bool apps_needs_seconds(void);              /* a call has a per-second deadline or display */
 void apps_open_power(void);
+void apps_ask_restart(void);                /* the Power page's "Restart phone?", for a setting that wants one */
 bool apps_end_call(void);                    /* true when it started hanging up a call */
 void apps_lid_changed(bool closed);
 void apps_headset_changed(int jack);        /* the call screen follows the route the audio owner chose */
 void apps_hook_key(bool long_press);        /* the headset button, after the shell timed it */
 void apps_volume_key(int code);
+void apps_ringer_key(void);
 void outer_draw(void);
 long long shell_outer_deadline(void);        /* monotonic ms the closed flip's outer display goes dark, or -1 */
 /* Low-battery warning (low_battery.c): checked from shell_tick; unseen while not yet shown on the main display. */
+void bt_receive_start(void);                /* files over Bluetooth: listens for flip-bt-receive (bt_receive.c) */
+void bt_receive_tick(void);                 /* once a second: the notice, when it could not be shown at once */
+bool bt_receive_unseen(const char **heading, char *text, size_t room);
+void bt_receive_row(page_t *p, lv_obj_t *list);
+bool bt_receive_row_shown(void);
+bool bt_files_moving(void);                /* one is asked about, received or sent: no other meanwhile */
+bool bt_receive_row_clearable(void);        /* a question or a file on its way stays */
+void bt_receive_row_clear(void);
 void low_battery_tick(int capacity, const char *status);
 bool low_battery_unseen(void);
 void low_battery_text(char *out, size_t size);
@@ -703,6 +837,23 @@ int voicemail_waiting(void);                        /* voicemail_notice.c: n mes
 bool voicemail_notice_shown(void);
 void voicemail_notice_clear(void);
 void voicemail_notice_row(page_t *p, lv_obj_t *list);
+void voicemail_notice_new(void);                    /* another one: shown again after Clear all */
+/* visual_voicemail.c: the Voicemail app */
+void visual_voicemail_start(void);
+void visual_voicemail_open(void);
+bool visual_voicemail_on(void);                     /* for this SIM */
+bool visual_voicemail_current(void);                /* and the mailbox was reached: its count is the right one */
+int visual_voicemail_waiting(void);                 /* as voicemail_waiting */
+const char *visual_voicemail_newest(void);          /* who left the newest one not heard yet, or "" */
+bool visual_voicemail_unseen(void);
+void visual_voicemail_seen(void);
+void visual_voicemail_tick(void);
+/* web_notice.c: what pages notify of */
+unsigned web_notice_count(void);
+void web_notice_rows(page_t *page, lv_obj_t *list);
+void web_notice_clear(void);
+bool web_notice_unseen(const char **heading, const char **detail);
+void web_notice_tick(void);
 void apps_dial_voicemail(void);                     /* "1" through the dialler, as typed */
 const char *apps_voicemail_number(void);            /* the SIM's voicemail number once read, else NULL */
 void apps_theme_changed(void);
@@ -730,4 +881,19 @@ void music_headset_changed(bool plugged);
 bool music_media_button(void);              /* the headset button with no call: play/pause; false: no queue */
 void music_shutdown(void);                  /* the interface stops: save where music is */
 void music_tick(void);                     /* from apps_tick: the Now-playing clock follows the display */
+/* Stations (internet radio) in the same player, for Radio (radio.c). */
+const char *music_data_path(char *out, size_t size, const char *mock_name, const char *variable, const char *fallback);
+bool music_play_stations(const char *const *urls, unsigned count, unsigned first);   /* and shows Now playing */
+const char *music_station(void);           /* the address of the station it is on, playing or paused; NULL: none, or a song */
+void music_now_row(page_t *page);          /* a first row that opens Now playing, when there is something in it */
+void music_station_end(void);              /* a station it is on, playing or paused, is let go */
+void music_station_renamed(void);          /* the name of a station changed: what is shown follows */
+
+/* ---- radio.c ---- */
+void radio_open(void);
+const char *radio_name(const char *url);   /* what a station is called: as saved, as its list had it, or its address */
+void radio_heard(const char *url, const char *name);   /* the station said its name: for one known only by its address */
+void radio_options(const char *url, void (*stop)(void *user));   /* a station's Options in Now playing, Stop first */
+void music_end_key(void);                 /* End went Home: what the person paused stops */
+void radio_changed(void);                  /* what plays changed: the marks on the Radio pages */
 #endif

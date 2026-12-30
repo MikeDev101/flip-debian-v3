@@ -6,7 +6,8 @@
  *   flip-contacts speed                  the speed-dial keys in use: "KEY<TAB>ID<TAB>INDEX" (the contact and which of its
  *                                        numbers), one a line; no name or number (journeys keep the person's keys)
  *   flip-contacts ringtone NUMBER        the caller's ringtone: 0 the phone's (or no contact), 1..32 a tone, 255 none
- *   flip-contacts voicemail NUMBER       1: the caller's calls go to voicemail unanswered (stock "Route to voicemail")
+ *   flip-contacts screen NUMBER          a call from NUMBER ("" withheld): 0 rings, 1 goes to voicemail (stock "Route to
+ *                                        voicemail"), 2 is blocked (fc_screen)
  * FLIP_CONTACTS=<path> overrides /var/lib/flip/contacts. */
 #define _POSIX_C_SOURCE 200809L
 #include "contacts.h"
@@ -61,9 +62,9 @@ int main(int argc, char **argv)
 	} else if (!strcmp(argv[1], "ringtone") && argc == 3) {  /* the ring hook (flip-call-event) asks per call */
 		const fc_contact *c = fc_lookup_number(b, argv[2], NULL);
 		printf("%d\n", c ? c->ringtone : 0);
-	} else if (!strcmp(argv[1], "voicemail") && argc == 3) {  /* the ring hook: 1 this caller goes to voicemail */
-		const fc_contact *c = fc_lookup_number(b, argv[2], NULL);
-		printf("%d\n", c ? c->voicemail : 0);
+	} else if (!strcmp(argv[1], "screen") && argc == 3) {  /* the ring hook */
+		const char *folder = getenv("FLIP_SETTINGS_DIR"), *emergency = getenv("FLIP_EMERGENCY_CALL");
+		printf("%d\n", fc_screen(b, folder ? folder : FC_CALL_FILTER_FOLDER, emergency ? emergency : FC_EMERGENCY_CALL, argv[2]));
 	} else {
 		fprintf(stderr, "unknown command\n");
 		rc = 2;

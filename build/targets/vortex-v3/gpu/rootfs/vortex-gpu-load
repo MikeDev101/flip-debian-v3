@@ -1,0 +1,15 @@
+#!/bin/sh
+# Loads the graphics chip's drivers. If the phone froze or restarted while they were loading, they stay off until
+# /var/lib/vortex-gpu/loading is removed, so that a fault here can never stop the phone from starting.
+set -eu
+mark=/var/lib/vortex-gpu/loading
+[ ! -e $mark ] || { echo "the last start stopped while loading the graphics drivers: left off ($mark)" >&2; exit 1; }
+mkdir -p /var/lib/vortex-gpu
+touch $mark; sync $mark /var/lib/vortex-gpu
+modprobe mt6739-gpu-power source=2
+modprobe powervr
+i=0; while [ ! -e /dev/dri/renderD128 ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+rm $mark; sync /var/lib/vortex-gpu
+[ -e /dev/dri/renderD128 ] || { echo "the graphics chip did not start" >&2; exit 1; }
+# one lock file for each program that may use the chip at once
+install -d -m 2770 -g render /run/vortex-gpu

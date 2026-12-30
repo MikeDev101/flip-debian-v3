@@ -146,12 +146,21 @@ FORMATS = {   # name: (extension, encoder arguments)
     "flac": (".flac", ["-c:a", "flac"]),
     "flac-in-ogg": (".oga", ["-c:a", "flac"]),
     "wav": (".wav", ["-c:a", "pcm_s16le"]),
+    "alac": (".m4a", ["-c:a", "alac"]),
+    "wma": (".wma", ["-c:a", "wmav2", "-b:a", "128k"]),
+    "aiff": (".aiff", ["-c:a", "pcm_s24be", "-write_id3v2", "1"]),
+    "wavpack": (".wv", ["-c:a", "wavpack"]),
+    "tta": (".tta", ["-c:a", "tta"]),
+    "ac3": (".ac3", ["-c:a", "ac3", "-b:a", "192k"]),
+    "mp2": (".mp2", ["-c:a", "mp2", "-b:a", "192k"]),
+    "caf": (".caf", ["-c:a", "pcm_s16le"]),
+    "au": (".au", ["-c:a", "pcm_s16be"]),
 }
 
 
 def decoder():
-    """The phone's decoder: the ARM flip-ffmpeg run by binfmt/qemu-user (MUSIC_FFMPEG overrides it, e.g. with a
-    private build with a FLAC demuxer)."""
+    """The phone's decoder: the ARM flip-ffmpeg run by binfmt/qemu-user (MUSIC_FFMPEG overrides it, e.g. with the
+    Vortex V3's arm64 one)."""
     return os.environ.get("MUSIC_FFMPEG", str(FFMPEG_ARM))
 
 

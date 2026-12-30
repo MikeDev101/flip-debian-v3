@@ -92,6 +92,21 @@ class ELabel(unittest.TestCase):
         self.assertEqual(texts[-2:], list(ROWS[-1]))
         self.assertFalse([item for item in final["items"] if item.get("kind") == "picture" and item["box"][1] > 40])
 
+    def test_a_label_without_the_tcl_rows_and_with_the_fcc_statement(self):
+        import importlib.machinery
+        sys.path[:0] = [str(ROOT / "build/rootfs-overlay/usr/local/lib/flip"), str(ROOT / "tools/telephony/voicemail-dial")]
+        tool = importlib.machinery.SourceFileLoader("identity", str(ROOT / "build/rootfs-overlay/usr/local/sbin/flip-device-identity")).load_module()
+        rows = [("Model number", "V3"), ("FCC ID", "2ADLJ-V3"), ("Serial number", "SYNTH0000000001"), ("IMEI", "001010123456789"),
+                ("Hearing aid rating", "M4/T3"), ("SAR, head", "0.69 W/kg"), ("SAR, body", "0.79 W/kg at 1.0 cm"), ("FCC part 15", tool.PART15)]
+        keys = ("model", "fcc_id", "serial", "imei", "hac", "sar_head", "sar_body", "part15")
+        label = "".join(f"{key}\t{value}\n" for key, (_, value) in zip(keys, rows)) + "canada_ic\t\n"
+        _, texts, _, _, _ = run(CODE, label=label, marks=False)
+        self.assertEqual(texts[:8], [text for row in rows[:4] for text in row])     # no date, CU reference, Bluetooth ID
+        _, texts, _, _, final = run(CODE + "," + END, label=label, marks=False)
+        self.assertEqual(texts[-2:], list(rows[-1]))                            # the statement, whole:
+        x, y, w, h = next(item["box"] for item in final["items"] if item.get("text") == tool.PART15)
+        self.assertTrue(0 <= x and x + w <= 240 and y + h <= 290 and h > 100, (x, y, w, h))      # wrapped, inside the page
+
     def test_what_cannot_be_read_reads_as_stock_says(self):
         values = dict(zip(*[iter(run(CODE, label="#exit 1\n")[1][:6])] * 2))     # the tool failed
         self.assertEqual(values, {"Model number": "Unavailable", "Date of Manufacture": "Unknown", "CU reference": "NA"})

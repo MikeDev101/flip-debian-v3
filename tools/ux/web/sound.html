@@ -1,0 +1,13 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Sound page</title>
+<style>body{font:16px sans-serif;margin:8px}button{font:inherit;width:100%;height:44px;margin:4px 0}</style>
+<button onclick="a.paused?a.play():a.pause()">Play or pause</button><button onclick="Notification.requestPermission().then(p=>document.title='Asked: '+p)">May I notify?</button>
+<button onclick="window.told=new Notification('Bus 12',{body:'Leaves in five minutes'});told.onclick=()=>document.title='Clicked';n.onclose=()=>console.log('closed')">Notify</button>
+<button onclick="let c=new AudioContext,o=c.createOscillator();o.connect(c.destination);o.start();o.stop(c.currentTime+.4)">Beep</button>
+<audio id=a loop></audio><script>
+// 20 s of a 440 Hz tone, mono, 44.1 kHz
+const r=44100,n=r*20,v=new DataView(new ArrayBuffer(44+n*2)),s=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt()));
+s(0,'RIFF');v.setUint32(4,36+n*2,1);s(8,'WAVEfmt ');v.setUint32(16,16,1);v.setUint16(20,1,1);v.setUint16(22,1,1);v.setUint32(24,r,1);v.setUint32(28,r*2,1);v.setUint16(32,2,1);v.setUint16(34,16,1);s(36,'data');v.setUint32(40,n*2,1);
+for(let i=0;i<n;i++)v.setInt16(44+i*2,8000*Math.sin(2*Math.PI*440*i/r),1);
+a.src=URL.createObjectURL(new Blob([v],{type:'audio/wav'}));
+if(location.hash!='#plain'){navigator.mediaSession.metadata=new MediaMetadata({title:'Test tone',artist:'Four Forty'});navigator.mediaSession.setActionHandler('nexttrack',()=>document.title='Next')}
+</script>

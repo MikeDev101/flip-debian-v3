@@ -18,7 +18,7 @@ interface reads and keeps current through inotify.
   Podcasts (stock, only with podcasts) is not built.
 - **Now playing**: title, artist, the song's picture (else its album's, else a note; 120 px, stock 130 dp), elapsed
   and total time, the play mode. Centre plays or pauses; Left and Right go to the previous and next song, held they
-  seek (shown at once, applied on release). Options (stock `MediaPlaybackActivity`): Play mode (Repeat all songs,
+  seek (shown at once, applied on release). Options (Stop, then stock `MediaPlaybackActivity`'s): Play mode (Repeat all songs,
   Repeat one song, Shuffle: stock `repeat_mode.xml`), Add to playlist, Share, Details, Delete.
 
 Captures `m01` to `m39` in [docs/ui](README.md) (the Menu tile, each list, search, Now playing and its Options, play
@@ -34,7 +34,10 @@ long lists, playlists; light and dark).
   ([volume.md](volume.md)).
 - A call, a ringing call or an emergency alert stops the stream (flip-music reports each outcome: played, stopped,
   broken file, refused by a call or ring, refused by an alert, decoder or output failure, service ended).
-- The queue and position are kept across a restart of the interface.
+- **A pause lets the sound output go** after 0.3 s, so that key sounds and message tones are heard; playing again starts from the same place.
+- **Stop** (Options, first; stations too) ends it: Now playing closes, the queue and the place are forgotten. **End** does the same to what the
+  person paused, never to what plays or what a call paused; a song only put back at the start waits on.
+- The queue and position are kept across a restart of the interface, unless stopped.
 - Before acting on a song (Delete, Share), the file must still be the regular file with the inode, size and time the
   library read.
 - While the main display is dark the Now playing clock pauses: no periodic wakeup of its own.

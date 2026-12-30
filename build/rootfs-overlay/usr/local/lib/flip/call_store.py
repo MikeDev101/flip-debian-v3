@@ -14,7 +14,7 @@ import flip_journal
 import person
 import sqlite_durable
 
-CALL = re.compile(r'^\+FLIPCALL: ([0-5]),([01]),([0-9]+),"([^"\r\n]*)"$')
+CALL = re.compile(r'^\+FLIPCALL: ([0-5]),([01]),([0-9]+),"([^"\r\n]*)"(?:,"[^"\r\n]*")?$')     # the network's name for the caller, if any
 # A call's identity, as the radio adapter gives it (rild-callctl.h): 16 hex digits drawn when the adapter starts,
 # '.', the call's sequence number in that run. It comes as "+FLIPCALLID: <index>,<identity>" right before every
 # +FLIPCALL line of that call, so it travels with the records through the journal's rotation. This store's call id
@@ -81,7 +81,7 @@ class CallStore:
         return hashlib.sha256(f'{self.boot}:{instance}'.encode()).hexdigest()[:32]
 
     def decline(self, identifier):
-        """The state of a local decline of this call: None, 'pending', 'confirmed' or 'failed'. A pending one
+        """The state of a local decline of this call: None, 'pending', 'confirmed' or 'failed', or 'blocked' (block). A pending one
         whose flip-call is gone (other boot, process ended) or overdue is failed: no confirmed reply, no decline."""
         row = self.db.execute('SELECT * FROM declines WHERE id=?', (identifier,)).fetchone()
         if row and row['state'] == 'pending' and (row['boot'] != self.boot or process_start(row['pid']) != row['start']
@@ -94,7 +94,7 @@ class CallStore:
         """Status of an incoming call that ended without connecting: stock logs a confirmed local decline as
         REJECTED ("Declined call") apart from MISSED; one still waiting for the radio's reply is Declining."""
         state = self.decline(row['id'])
-        return 'Declined' if state == 'confirmed' else 'Declining' if state == 'pending' else 'Missed'
+        return {'confirmed': 'Declined', 'pending': 'Declining', 'blocked': 'Blocked'}.get(state, 'Missed')
 
     def finish(self, when, interrupted=False, only=None):
         rows = self.db.execute('SELECT * FROM calls WHERE ended IS NULL' + (' AND id=?' if only else ''),
@@ -169,6 +169,19 @@ class CallStore:
                 self.db.execute("UPDATE declines SET state=? WHERE id=? AND state='pending' AND pid=? AND start=?",
                                 ('confirmed' if confirmed else 'failed', identifier, os.getpid(), process_start(os.getpid())))
                 self.settle()
+
+    def block(self, instance, path='/run/flip-modem.events', wait=2):
+        """Before flip-call ends the call INSTANCE of a caller the person blocks: it is Blocked, not Missed, once it has
+        ended unanswered, or at once when it has already (the caller gave up first)."""
+        identifier = self.call_id(instance)
+        with self.locked(wait):
+            self._sync(path)
+            with self.db:
+                self.settle()
+                if not self.db.execute("""UPDATE calls SET status='Blocked',unread=0 WHERE id=? AND status='Missed'
+                                          AND ended IS NOT NULL""", (identifier,)).rowcount:
+                    self.db.execute("INSERT OR IGNORE INTO declines VALUES(?,?,'blocked',0,'',?)",
+                                    (identifier, self.boot, self.clock()))
 
     def _sync(self, path):
         path = Path(path)

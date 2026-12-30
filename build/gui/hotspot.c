@@ -155,7 +155,7 @@ static void fetch(void)
  * Called once a second from shell_tick (no timer of its own); the status is read only when the flag drops. */
 static bool tether_was, ended_unseen;
 static const char *ended_text;
-static void ended_opened(bool open) { if (open) hotspot_open(); }
+static void ended_opened(bool open, unsigned tag) { if (open) hotspot_open(); }
 static const char *ended_reason_text(const char *reason)
 {
 	if (!strcmp(reason, "idle")) return "Due to inactivity";
@@ -180,13 +180,10 @@ void hotspot_tick(void)
 		const char *args[] = {"flip-hotspot", "status", NULL};
 		job_run_argv(args, ended_status, &ended_tag, false);
 	}
-	if (tether && !tether_was) { ended_unseen = false; shell_notice_dismiss(ended_opened); }
+	if (tether && !tether_was) { ended_unseen = false; shell_notice_dismiss(ended_opened, 0); }
 	tether_was = tether;
-	if (ended_unseen && !plat_lid_closed() && plat_screen_on() && !shell_notice_visible()
-	    && !apps_call_in_progress() && !alerts_foreground()) {
-		shell_notice_show("Hotspot turned off", ended_text, ended_opened);
-		ended_unseen = !shell_notice_visible();
-	}
+	if (ended_unseen && !plat_lid_closed() && plat_screen_on() && !apps_call_in_progress() && !alerts_foreground())
+		ended_unseen = !shell_notice_show("Hotspot turned off", ended_text, ended_opened, 0);
 }
 
 /* --------------------------------------------------------------------------------------------- on / off */

@@ -12,6 +12,7 @@
 #include <string.h>
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 
@@ -436,6 +437,46 @@ const fc_contact *fc_lookup_number(const fc_book *b, const char *number, int *wh
 				return &b->v[i];
 			}
 	return NULL;
+}
+
+static FILE *setting(const char *folder, const char *name)
+{
+	char path[512];
+	int n = snprintf(path, sizeof path, "%s/%s", folder, name);
+	return n > 0 && (size_t)n < sizeof path ? fopen(path, "re") : NULL;
+}
+static int setting_int(const char *folder, const char *name)
+{
+	int value = 0;
+	FILE *f = setting(folder, name);
+	if (f) {
+		if (fscanf(f, "%d", &value) != 1) value = 0;
+		fclose(f);
+	}
+	return value;
+}
+
+enum fc_screened fc_screen(const fc_book *b, const char *folder, const char *emergency, const char *number)
+{
+	struct stat st;
+	int known = strpbrk(number, "0123456789") != NULL;
+	if (!stat(emergency, &st) && llabs((long long)time(NULL) - (long long)st.st_mtime) < 48 * 3600) return FC_RINGS;
+	FILE *f = known ? setting(folder, "blocked_numbers") : NULL;
+	if (f) {
+		char line[64];
+		int blocked = 0;
+		while (!blocked && fgets(line, sizeof line, f)) {
+			line[strcspn(line, "\n")] = 0;
+			blocked = line[0] && fc_number_equal(line, number);
+		}
+		fclose(f);
+		if (blocked) return FC_BLOCKED;
+	}
+	const fc_contact *c = known ? fc_lookup_number(b, number, NULL) : NULL;
+	if (c) return c->voicemail ? FC_TO_VOICEMAIL : FC_RINGS;
+	int who = b ? setting_int(folder, "call_filter") : 0;
+	if (who == 2 || (who == 1 && setting_int(folder, known ? "call_filter_unknown" : "call_filter_restricted"))) return FC_BLOCKED;
+	return FC_RINGS;
 }
 
 static int call_setting_set(fc_book *b, uint32_t id, int valid, size_t field, int value)

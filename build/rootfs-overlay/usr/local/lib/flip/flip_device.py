@@ -30,20 +30,20 @@ def public_name(path=PROPS):
 
 TRACE = "/run/flip-device/trace"           # proinfo's date code and CUREF, as flip-model read them (stock init's names)
 LABEL = "/usr/share/flip/models/regulatory.tsv"
+LABEL_FACTS = ("fcc_id", "canada_ic", "bt_declaration", "serial", "trace", "hac", "sar_head", "sar_body", "part15")
 
 
 def label(path=PROPS, table=LABEL):
-    """This model's fixed E-Label facts (docs/ui/regulatory.md): fcc_id, canada_ic, bt_declaration and serial (what
-    stock shows as the serial number: serialno or imei), from the table's row for Build.DEVICE. {} for a phone no row
-    names: nothing is claimed."""
+    """This model's fixed E-Label facts (docs/ui/regulatory.md; the table's own header says what each is), from the
+    table's row for Build.DEVICE; "" for one the model does not have. {} for a phone no row names: nothing is claimed."""
     name = device(path)
     try:
         with open(table, encoding="utf-8", errors="replace") as rows:
             for row in rows:
                 fields = row.rstrip("\n").split("\t")
-                if name and fields[0] == name and len(fields) == 5:
+                if name and fields[0] == name and len(fields) == 1 + len(LABEL_FACTS):
                     return {key: "" if value == "-" else value
-                            for key, value in zip(("fcc_id", "canada_ic", "bt_declaration", "serial"), fields[1:])}
+                            for key, value in zip(LABEL_FACTS, fields[1:])}
     except OSError:
         pass
     return {}

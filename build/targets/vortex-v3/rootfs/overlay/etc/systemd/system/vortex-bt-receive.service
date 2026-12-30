@@ -1,0 +1,24 @@
+[Unit]
+Description=Files sent to the phone over Bluetooth, each after the person's yes
+Wants=bluetooth.service
+After=dbus.service bluetooth.service flip-ui.service
+
+[Service]
+# The interface's user: the files are the person's. obexd runs inside, with the same limits
+User=flip-ui
+Group=flip-ui
+ExecStart=/usr/local/sbin/flip-bt-receive
+RuntimeDirectory=vortex-obex
+Environment=XDG_CACHE_HOME=/run/vortex-obex PYTHONDONTWRITEBYTECODE=1
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/flip/media
+RestrictAddressFamilies=AF_UNIX AF_BLUETOOTH
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

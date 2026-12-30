@@ -107,7 +107,7 @@ class RingerMode(unittest.TestCase):
             with self.subTest(mode=value):
                 self.mode(value); self.trace = []
                 self.assertEqual(self.dispatch('123\n+FLIPCALL: 0,0,1,""\n')[-1], ("call", "receiver"))
-                self.assertEqual(self.dispatch("123\n+FLIPCALL: idle\n")[-1], ("call-idle",))
+                self.assertEqual(self.dispatch("123\n+FLIPCALL: idle\n")[-1], ("call-idle", "ended"))
 
 
 if __name__ == "__main__":

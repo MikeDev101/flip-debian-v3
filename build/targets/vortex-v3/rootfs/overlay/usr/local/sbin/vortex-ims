@@ -1,0 +1,162 @@
+#!/bin/bash
+# The stock IMS programs (VoLTE) of the Vortex V3 under Debian, for vortex-ims.service:  vortex-ims run
+#
+# volte_stack, volte_ua, volte_imcb and volte_imsm_93 run from the phone's own stock partitions, read through read-only
+# loop devices over their extents in super and mounted without journal replay: nothing is copied and nothing is written
+# to the flash. They run in a root of their own, in a mount namespace of their own (nothing they see is mounted
+# outside it, and all of it goes when they end): /vendor and /apex/com.android.runtime from the partitions, /system/lib
+# of links to the stock libraries (no linker configuration, as the stock programs expect none here), a /dev with only
+# what they open (the modem's IMS channels, null, random, ptys), and ims-run's shim (scripts/volte-bench/shim.c), which
+# serves Android's properties from files and answers for the vendor modem driver's /sys files and ioctls.
+# The modem's side is set up by vortex-ccci-at.py (IMS settings at start) and the ModemManager plugin (the IMS link).
+# Their log (it holds the subscriber's identities) is /run/vortex-ims/log, root only, at most 2 x 4 MiB, in RAM.
+#
+# Only with VoLTE on (/etc/flip/volte does not hold 0) and the modem running; exits when one of them ends (the service starts
+# them again).
+set -euo pipefail
+export PATH=${VORTEX_TEST_PATH:+$VORTEX_TEST_PATH:}/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin   # tests only, the first
+R=${VORTEX_ROOT:-}
+LIB=$R/usr/local/lib/vortex-ims
+STATE=$R/run/vortex-ims
+SUPER=/dev/mmcblk0p44
+# inside super (stock layout, docs/platform/vortex-v3/VOLTE-BENCH.md): vendor_a 411320 sectors from sector 983040,
+# system_a from byte 714080256 (its own size from its superblock)
+VENDOR_START=983040 VENDOR_SECTORS=411320 SYSTEM_START=$((714080256 / 512))
+DAEMONS=(volte_stack volte_ua volte_imcb volte_imsm_93)
+# Wi-Fi calling (stock init.wod.rc, init.wfca.rc): the tunnel to the carrier's gateway (epdg_wod, which runs strongSwan's
+# starter, charon and stroke itself) and the speech packets over it (wfca). Only when the HD Calling options use Wi-Fi now
+# (calling_mode below). docs/platform/vortex-v3/VOWIFI-PLAN.md
+# Optional ("-": ims-run keeps the others when one ends). epdg_wod starts once per run of the modem: started again, the
+# modem reports it as still there, and it asks for a modem reset and exits (stock's init then resets the modem; seen on
+# the phone, 2026-12-23). So it is started only if it has not run since vortex-modem last started.
+WIFI_DAEMONS=(-epdg_wod -wfca)
+WOD_STARTED=$STATE/wod-started
+modem_run() { systemctl show -P InvocationID vortex-modem.service 2>/dev/null || true; }
+# whether epdg_wod may start: it has not run in this run of the modem
+wod_due() { local run; run=$(modem_run); [ -z "$run" ] || [ "$(cat "$WOD_STARTED" 2>/dev/null)" != "$run" ]; }
+# calling_mode: the modem's Wi-Fi calling mode (stock AT+EWFCP: 1 Wi-Fi preferred, 2 cellular preferred, 3 Wi-Fi only; 0 no
+# Wi-Fi calling) for the HD Calling options and roaming now (tools/platform/calling/flip_calling.h, the one place that says)
+calling_mode() { vortex-calling-mode "$R" 2>/dev/null || echo 0; }
+wifi_calling_on() { [ "$(calling_mode)" != 0 ]; }
+
+# on unless switched off (0): the default, as US networks have nothing older to fall back on (owner, 2026-12-23)
+volte_on() { [ "$(tr -d '[:space:]' 2>/dev/null <"$R/etc/flip/volte")" != 0 ]; }
+# Once started in a boot they are kept, also after VoLTE was switched off (vortex-volte): the modem needs them once
+# IMS was on. A start after one of them ended is then not skipped either.
+wanted() { volte_on || [ -e "$STATE/needed" ]; }
+
+# part MOUNTPOINT START [SECTORS]: a partition in super, read-only, without journal replay
+part() {
+	local loop
+	loop=$(losetup -r -f --show -o $(($2 * 512)) ${3:+--sizelimit $(($3 * 512))} "$SUPER")
+	# the ext4 magic at 1024 + 56
+	[ "$(dd if="$loop" bs=1 skip=1080 count=2 status=none | od -An -tx1 | tr -d ' ')" = 53ef ] ||
+		{ losetup -d "$loop"; echo "no ext4 file system at sector $2 of super" >&2; return 1; }
+	mkdir -p "$1"
+	mount -t ext4 -o ro,noload,nodev,nosuid "$loop" "$1"
+	# the loop device goes with the last unmount, when this namespace ends
+	losetup -d "$loop"
+}
+
+prop() { printf %s "$2" >"$STATE/prop/$1"; }
+
+# In the namespace of its own: the root, then the programs.
+inside() {
+	local root=$STATE/root n lib ports="imsc imsm imsa imsv imsem imsdc" join=
+	mount --make-rprivate /
+	mount -t tmpfs -o mode=755,nosuid tmpfs "$root"
+	part "$root/stock" "$SYSTEM_START"
+	part "$root/vendor" "$VENDOR_START" "$VENDOR_SECTORS"
+	mkdir -p "$root"/{apex/com.android.runtime,system/lib,system/bin,dev,proc,sys,data/vendor,tmp,bench}
+	chmod 777 "$root/data/vendor"; chmod 1777 "$root/tmp"
+	mount --bind -o ro "$root/stock/system/apex/com.android.runtime" "$root/apex/com.android.runtime"
+	for lib in "$root"/stock/system/lib/*.so; do ln -s "/stock/system/lib/${lib##*/}" "$root/system/lib/"; done
+	ln -s /apex/com.android.runtime/bin/linker "$root/system/bin/linker"
+	install -m 0644 "$LIB/libims-shim.so" "$root/system/lib/libims-shim.so"
+	mount --bind "$STATE" "$root/bench"
+	mount -t proc proc "$root/proc"
+	mount --rbind /sys "$root/sys"
+	# a /dev of their own: volte_imcb gives up root
+	mount -t tmpfs -o mode=755,nosuid tmpfs "$root/dev"
+	mkdir -m 755 "$root/dev/socket" "$root/dev/pts"
+	# volte_imcb links its video-call data channels (ptys) as /dev/radio/pttyims ...; seen outside in /run/vortex-ims/radio
+	mkdir -p "$STATE/radio"; chmod 777 "$STATE/radio"; rm -f "$STATE"/radio/*
+	mkdir -m 755 "$root/dev/radio"; mount --bind "$STATE/radio" "$root/dev/radio"
+	mknod -m 666 "$root/dev/ptmx" c 5 2; mount --bind /dev/pts "$root/dev/pts"
+	for n in null zero urandom random; do touch "$root/dev/$n"; mount --bind "/dev/$n" "$root/dev/$n"; done
+	if [[ " ${DAEMONS[*]} " == *"epdg_wod "* ]]; then
+		ports+=" woa"     # epdg_wod's channel to the modem
+		join=1            # SIP's IPsec inside the tunnel (ims-run's ipsec-join, in place of stock's ipsec_mon)
+		# what init.wod.rc makes; epdg_wod runs iptables through Android's wrappers: Debian's own, from /usr
+		mkdir -p "$root/data/vendor/ipsec/wo" "$root/usr"; touch "$root/data/vendor/ipsec/wo_apn.conf"
+		mount --bind -o ro /usr "$root/usr"; ln -s usr/bin "$root/bin"; ln -s usr/lib "$root/lib"
+		for n in iptables ip6tables; do
+			# the nft variant by its own name: /usr/sbin/iptables is a link through /etc/alternatives, not in this root
+			printf '#!/bin/sh\nexec /usr/sbin/%s-nft "$@"\n' "$n" >"$root/system/bin/$n-wrapper-1.0"
+			chmod 0755 "$root/system/bin/$n-wrapper-1.0"
+		done
+	fi
+	for n in $ports; do
+		mknod -m 666 "$root/dev/ccci_$n" c $((0x$(stat -c %t "/dev/vortex-ccci-$n"))) $((0x$(stat -c %T "/dev/vortex-ccci-$n")))
+	done
+	IMS_SHIM=/system/lib/libims-shim.so IMS_LOG_MAX=$((4 << 20)) IMS_IPSEC_JOIN=$join exec "$LIB/ims-run" "$root" "${DAEMONS[@]}"
+}
+
+# Started again while the modem kept its IMS connection (one of the programs ended): the modem then confirms the
+# programs' connection request with no connection, and IMS stays down (seen on the phone; turning IMS or its connection
+# off and on did not help). The radio off and on does: the connection is made again for them. Not in airplane mode.
+stale_ims() {
+	[ -e "$R/run/vortex-modem/ims-link" ] || return 0
+	sleep 10
+	[ "$(tr -d '[:space:]' 2>/dev/null <"$R/etc/flip/flight_mode")" != 1 ] || return 0
+	echo "the modem kept its IMS connection from before: radio off and on"
+	mmcli -m any --set-power-state-low >/dev/null && mmcli -m any --set-power-state-on >/dev/null 2>&1
+	mmcli -m any -e >/dev/null
+}
+
+run() {
+	wanted || { echo "VoLTE is off"; exit 0; }
+	local i
+	for ((i = 0; i < 60; i++)); do  # vortex-modem.service is up before the modem is
+		[ "$(cat "$R/sys/bus/platform/devices/10014000.modem/state" 2>/dev/null)" = md1:4 ] && break
+		sleep 1
+	done
+	[ "$i" -lt 60 ] || { echo "the modem is not running" >&2; exit 1; }
+	grep -qx PARTNAME=super "$R/sys/class/block/${SUPER##*/}/uevent" || { echo "${SUPER##*/} is not super" >&2; exit 1; }
+	[ -x "$LIB/ims-run" ] && [ -s "$LIB/libims-shim.so" ] || { echo "not installed" >&2; exit 1; }
+	umask 022
+	# readable by the programs that give up root (properties); the log in it is root's only
+	mkdir -p "$STATE"; chmod 0755 "$STATE"
+	: >"$STATE/needed"
+	rm -rf "${STATE:?}/prop" "$STATE/sys-ccci"
+	mkdir -p "$STATE/prop" "$STATE/sys-ccci" "$STATE/root"
+	chmod 777 "$STATE/prop"
+	# what stock's init and ccci_mdinit set for these programs
+	prop ro.vendor.md_prop_ver 1; prop ro.build.type user; prop ro.crypto.state unencrypted; prop ro.vendor.num_md_protocol 2
+	prop persist.vendor.ims_support 1; prop persist.vendor.volte_support 1; prop persist.vendor.mims_support 2
+	local wfc=0
+	if wifi_calling_on; then
+		if wod_due; then
+			wfc=1; DAEMONS+=("${WIFI_DAEMONS[@]}")
+			modem_run >"$WOD_STARTED"
+		else
+			echo "Wi-Fi calling: its programs already ran with this run of the modem; off until the modem starts again"
+		fi
+	fi
+	prop ro.vendor.md_mims_support 2; prop persist.vendor.mtk_wfc_support $wfc; prop persist.mtk_epdg_support $wfc
+	prop vendor.service.nvram_init Ready
+	prop vendor.volte_md_status ready
+	echo 6 >"$STATE/sys-ccci/version"  # ccci_port_ver of the vendor kernel
+	stale_ims &
+	export -f inside part
+	export STATE LIB SUPER SYSTEM_START VENDOR_START VENDOR_SECTORS DAEMONS_LIST="${DAEMONS[*]}"
+	exec unshare -m bash -c 'DAEMONS=($DAEMONS_LIST); inside'
+}
+
+case "${1:-}" in
+run) run ;;
+# Wi-Fi calling switched on while the programs run without its own (vortex-wifi-calling): whether a restart would add them
+calling-mode) calling_mode ;;
+wifi-due) wifi_calling_on && systemctl -q is-active vortex-ims.service && ! pgrep -x epdg_wod >/dev/null && wod_due ;;
+*) sed -n '2p' "$0" >&2; exit 2 ;;
+esac

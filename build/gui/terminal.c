@@ -335,6 +335,7 @@ static void on_destroy(page_t *p)
 	tap_done();
 }
 
+void terminal_close_all(void) { while (nterms) term_close(terms[nterms - 1]); }
 void terminal_open(void)
 {
 	if (zoom < 0) zoom = terminal_text_size();

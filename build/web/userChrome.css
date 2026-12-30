@@ -1,0 +1,7 @@
+/* Only the page: the bars are the interface's own */
+:root, body { min-width: 0 !important; min-height: 0 !important; }
+#navigator-toolbox, #sidebar-main, #sidebar-box, .browserContainer > findbar, #statuspanel { display: none !important; }
+#tabbrowser-tabbox, #tabbrowser-tabpanels, .browserStack { margin: 0 !important; border-radius: 0 !important; outline: none !important; }
+/* An extension's pop-up lies over the page */
+#flip-popup { position: fixed; inset: 0; z-index: 10; background: #fff; }
+#flip-popup > stack, #flip-popup browser { width: 100vw; height: 100vh; }

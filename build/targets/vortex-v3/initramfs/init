@@ -1,0 +1,27 @@
+#!/bin/busybox sh
+export PATH=/bin
+/bin/busybox mount -t devtmpfs devtmpfs /dev
+/bin/busybox mount -t proc proc /proc
+/bin/busybox mount -t sysfs sysfs /sys
+marker="VORTEX_V3_ARM64_USERSPACE $(/bin/busybox uname -rm)"
+printf '%s\n' "$marker"
+printf '<5>%s\n' "$marker" >/dev/kmsg
+if [ -c /dev/pmsg0 ]; then
+    printf '%s\n' "$marker" >/dev/pmsg0
+fi
+if /bin/busybox grep -qw 'vortex.arm64_trial=1' /proc/cmdline; then
+    (/bin/busybox sleep 45; /bin/busybox reboot -f) &
+fi
+if [ -x /bin/vortex-arm64-validate ]; then
+    /bin/vortex-arm64-validate
+fi
+if [ -x /bin/vortex-arm64-sd ] && /bin/busybox grep -qw 'vortex.arm64_sd=1' /proc/cmdline; then
+    . /bin/vortex-arm64-sd
+fi
+if [ -x /bin/vortex-arm64-emmc ] && /bin/busybox grep -qw 'vortex.arm64_emmc=1' /proc/cmdline; then
+    . /bin/vortex-arm64-emmc
+fi
+while :; do
+    /bin/busybox sh -i
+    /bin/busybox sleep 1
+done

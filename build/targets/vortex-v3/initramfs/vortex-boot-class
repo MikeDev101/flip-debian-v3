@@ -1,0 +1,87 @@
+#!/bin/busybox sh
+# Which way this boot goes, from the kernel command line: prints "CLASS REASON", CLASS being recovery, charger or
+# normal. Sourced by vortex-arm64-emmc; also runs on the computer for tests/test-boot-class.sh.
+#
+#   vortex-boot-class [CMDLINE]     (default: /proc/cmdline)
+#
+# VORTEX_KEY_HELD=1/0 stands in for /bin/vortex-keycheck (tests). Order, first match wins:
+#   1. explicit recovery: vortex.recovery=1 or androidboot.bootmode=recovery
+#   2. recovery key held (Volume Up / D-pad Up)
+#   3. charging-only, unless vortex.charger=0 or the boot reason is a crash/watchdog (those keep the old rules):
+#      vortex.charger=1 (manual test), androidboot.mode=charger, or LK boot mode 8 or 9
+#      (KERNEL_POWER_OFF_CHARGING_BOOT / LOW_POWER_OFF_CHARGING_BOOT in vendor mtk_boot_common.h), as the kernel
+#      imports it from LK's atag,boot (vortex.lk_bootmode=) or LK's own androidboot.bootmode=
+#   4. any boot reason without androidboot.force_normal_boot=1: recovery, unchanged
+#   5. normal
+# androidboot.bootreason=usb alone never selects charging-only mode: a normal power-on with a charger plugged in can
+# carry it too (docs/platform/vortex-v3/LK-CHARGING-BOOT.md). It is reported, not acted on.
+
+vortex_boot_class()
+{
+	cl=" $1 "
+	has() { case "$cl" in *" $1 "*) return 0 ;; esac; return 1; }
+	val() {
+		v=${cl##*" $1="}
+		[ "$v" = "$cl" ] && { echo ""; return; }
+		echo "${v%%" "*}"
+	}
+
+	if has vortex.recovery=1 || has androidboot.bootmode=recovery; then
+		echo "recovery explicit"; return
+	fi
+	key=${VORTEX_KEY_HELD:-}
+	if [ -z "$key" ]; then
+		key=0
+		[ -x /bin/vortex-keycheck ] && /bin/vortex-keycheck && key=1
+	fi
+	if [ "$key" = 1 ]; then
+		echo "recovery key"; return
+	fi
+
+	reason=$(val androidboot.bootreason)
+	crash=0
+	case "$reason" in kernel_panic|lk_crash|wdt|watchdog) crash=1 ;; esac
+	if [ "$crash" = 0 ] && ! has vortex.charger=0; then
+		if has vortex.charger=1; then
+			echo "charger manual"; return
+		fi
+		if has androidboot.mode=charger; then
+			echo "charger lk-mode-charger"; return
+		fi
+		for m in "$(val vortex.lk_bootmode)" "$(val androidboot.bootmode)"; do
+			case "$m" in
+				8|9) echo "charger lk-bootmode-$m"; return ;;
+			esac
+		done
+	fi
+
+	if [ -n "$reason" ] && ! has androidboot.force_normal_boot=1; then
+		echo "recovery bootreason-$reason"; return
+	fi
+	if [ "$reason" = usb ]; then
+		echo "normal usb-power-on-not-routed"; return
+	fi
+	echo "normal default"
+}
+
+# 1 when LK asked for a charging-only boot, whatever vortex.charger= says: for Debian services that must not act on
+# such a boot (the modem's LK metadata is missing there). Same signals as rule 3.
+vortex_lk_charging()
+{
+	cl=" $1 "
+	case "$cl" in *" androidboot.mode=charger "*|*" vortex.lk_bootmode=8 "*|*" vortex.lk_bootmode=9 "*|\
+		*" androidboot.bootmode=8 "*|*" androidboot.bootmode=9 "*) echo 1 ;;
+	*) echo 0 ;;
+	esac
+}
+
+# Run directly (not sourced): print the class.
+case "${0##*/}" in
+	vortex-boot-class)
+		if [ $# -gt 0 ]; then
+			vortex_boot_class "$*"
+		else
+			vortex_boot_class "$(cat /proc/cmdline)"
+		fi
+		;;
+esac

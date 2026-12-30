@@ -14,8 +14,10 @@ uid=$(id -u flip-ui 2>/dev/null) && gid=$(id -g flip-ui 2>/dev/null) || exit 0
 status=0
 [ -e "$D" ] || [ -L "$D" ] || mkdir -m 0755 "$D" || status=1
 if [ -d "$D" ] && [ ! -L "$D" ] && chown root:flip-ui "$D" && chmod 3771 "$D"; then
+# visual voicemail: its daemon runs as flip-ui, and may write only below this folder
+[ -e "$D/vvm" ] || mkdir -m 0700 "$D/vvm" || status=1
 for name in calls.sqlite calls.sqlite-journal .calls.lock contacts contact-photos lock media messages.sqlite \
-		messages.sqlite-journal mms mms-operation.lock sms-index.lock music shared-contacts wallpaper; do
+		messages.sqlite-journal mms vvm mms-operation.lock sms-index.lock music shared-contacts tones wallpaper; do
 	[ -e "$D/$name" ] && [ ! -L "$D/$name" ] || continue
 	find "$D/$name" \( ! -uid "$uid" -o ! -gid "$gid" \) -exec chown -h "$uid:$gid" {} + || status=1
 done
@@ -26,14 +28,21 @@ fi
 # kept (radio for the three flip-mobiled reads). /etc/flip root:flip-ui 3775: the GUI adds its own settings, never
 # removes or replaces the system's (sticky); root's files there stay root's.
 E=${FLIP_PERSON_ROOT:-}/etc/flip
+# A fresh native image may have no defaults here. Only this root bootstrap can
+# create the directory under /etc; the unprivileged GUI cannot repair it.
+if [ ! -e "$E" ] && [ ! -L "$E" ]; then
+	mkdir -m 0755 "$E" || status=1
+fi
 if [ -d "$E" ] && [ ! -L "$E" ]; then
 	chown root:flip-ui "$E" && chmod 3775 "$E" || status=1
 	for name in alarms alert_extreme alert_master alert_severe alert_vibration auto_time auto_time_zone brightness \
-			call_sound call_vibration data_roaming flight_mode lock_notifications lock_sensitive menu message_preview \
-			message_tone mobile_data predictive_text ringer_mode screen_timeout shortcuts terminal_text_size theme \
+			call_end_sound call_sound call_vibration data_roaming dial_tones flight_mode key_sounds lock_notifications lock_sensitive lock_sounds menu minimal_mode message_preview \
+			message_tone mobile_data power_off_sound predictive_text ringer_mode screen_timeout shortcuts startup_sound terminal_text_size theme \
 			time_format volume; do
 		[ -f "$E/$name" ] && [ ! -L "$E/$name" ] || continue
 		[ "$(stat -c %u "$E/$name")" = "$uid" ] || chown -h "$uid" "$E/$name" || status=1
 	done
+else
+	status=1
 fi
 exit $status

@@ -1,7 +1,7 @@
 """First boot's pages on the phone (docs/ui/first-boot.md). The mark flip-firstboot leaves on a first
 boot (/etc/flip/setup_pending = 1, the person's store) is written and the interface restarted, as on that boot: the
 pages come over Home. This phone has a SIM, so the SIM page is skipped; the Date & time page shows only when the
-network has not set the clock. Walked with the real keys: Wi-Fi (Set up opens the real Wi-Fi networks page, Back
+network has not set the clock. Walked with the real keys: Minimal mode (Next: not taken), Wi-Fi (Set up opens the real Wi-Fi networks page, Back
 returns), Next, Date & time if shown (Next), "Ready to go!" (Back to the page before, then Got it!). Checked: the mark
 is 0 afterwards and Home is up; a second restart shows no setup page. Silent; Wi-Fi is not changed."""
 import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
@@ -23,8 +23,12 @@ def run(phone):
     try:
         phone.ssh(f"printf '1\\n' > {MARK} && chown flip-ui:flip-ui {MARK}")
         restart_ui(phone)
-        phone.expect("Wi-Fi", "Set up", "Next", timeout=25)
-        phone.steps.append("setup pending, the interface restarted: the Wi-Fi page first (a SIM is in: no SIM page)")
+        phone.expect("Minimal mode", "Turn on", "Next", timeout=25)
+        phone.steps.append("setup pending, the interface restarted: the Minimal mode page first (a SIM is in: no SIM page)")
+        phone.keys(f"{j.LEFT_SOFT}:1500")                               # Next: not taken
+        phone.expect("Wi-Fi", "Set up", "Next", timeout=10)
+        if phone.ssh("cat /etc/flip/minimal_mode 2>/dev/null; true").strip() == "1":
+            raise j.JourneyError("Next turned Minimal mode on")
         phone.keys(f"{j.OK}:2500")                                      # Set up: the real Wi-Fi networks page
         phone.expect("Wi-Fi", absent=("Set up",), timeout=10)
         phone.steps.append("Set up opened the Wi-Fi networks page")

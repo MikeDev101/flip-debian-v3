@@ -15,14 +15,16 @@ sys.path.insert(0, str(ROOT / "tools/ux/journeys"))
 from menu_schema import menu_apps  # noqa: E402
 
 BINARY = Path(os.environ.get("FLIP_UI_BINARY", ROOT / "build/gui/flip-ui"))
-APPS = menu_apps(ROOT / "build/gui")
+APPS = [name for name in menu_apps(ROOT / "build/gui") if name not in ("Radio", "Browser", "Voicemail")]     # there only with their programs
 MENU, OK, BACK, OPTIONS = "28:900", "28:700", "158:700", "139:700"
 UP, DOWN, LEFT, RIGHT = "103", "108", "105", "106"
 
 
-def run(keys, stored=None, seconds=None):
+def run(keys, stored=None, seconds=None, settings=None, mocks=()):
     """The last state after KEYS: (title, apps shown in reading order, the focused app, softkeys, every toast seen,
-    the stored Menu file afterwards)."""
+    the stored Menu file afterwards). SETTINGS: other files of the settings folder, by name; "settings" in the answer has them
+    all as they are at the end, "jobs" the commands run. MOCKS: programs the phone has
+    (their names, or a dict with what each prints)."""
     parts = keys.split(",")
     if seconds is None:                                           # the keyscript starts 1 s in; 200 ms a key unless :ms
         seconds = str(3 + sum(int(p.split(":")[1]) if ":" in p else 200 for p in parts) // 1000)
@@ -33,7 +35,11 @@ def run(keys, stored=None, seconds=None):
         (work / "settings").mkdir()
         if stored is not None:
             (work / "settings/menu").write_bytes(stored if isinstance(stored, bytes) else stored.encode())
-        env = dict(os.environ, FLIPUI_MOCK=str(work / "mock"), FLIP_SETTINGS_DIR=str(work / "settings"),
+        for name, text in (settings or {}).items():
+            (work / "settings" / name).write_text(text)
+        for name, text in dict.fromkeys(mocks, "").items() if not isinstance(mocks, dict) else mocks.items():
+            (work / "mock" / name).write_text(text)
+        env = dict(os.environ, FLIPUI_JOB_LOG=str(work / "jobs"), FLIPUI_MOCK=str(work / "mock"), FLIP_SETTINGS_DIR=str(work / "settings"),
                    FLIPUI_FAKEFB=str(work / "fb0"), FLIPUI_FAKEFB1=str(work / "fb1"), FLIPUI_EXIT_AFTER=seconds,
                    FLIPUI_KEYSCRIPT=keys, FLIPUI_STATE_DUMP=str(work / "dump"), FLIP_CONTACTS=str(work / "contacts"),
                    FLIP_LOCK_DIR=str(work / "lock"))
@@ -48,7 +54,9 @@ def run(keys, stored=None, seconds=None):
         toasts = {i["text"] for s in states for i in s["items"] if i.get("role") == "toast"}
         texts = [i["text"] for i in final["items"] if i.get("text")]
         saved = (work / "settings/menu").read_text(errors="replace") if (work / "settings/menu").exists() else None
-        return dict(title=final["page"]["title"], shown=shown, focused=focused, soft=soft, toasts=toasts, saved=saved, texts=texts)
+        return dict(title=final["page"]["title"], shown=shown, focused=focused, soft=soft, toasts=toasts, saved=saved, texts=texts,
+                    settings={f.name: f.read_text(errors="replace") for f in (work / "settings").iterdir() if f.is_file()},
+                    jobs=(work / "jobs").read_text() if (work / "jobs").exists() else "")
 
 
 def keys(*parts):

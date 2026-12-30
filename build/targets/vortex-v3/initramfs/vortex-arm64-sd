@@ -1,0 +1,200 @@
+# Sourced by PID 1 after devtmpfs, proc and sysfs are mounted.
+BB=/bin/busybox
+
+sd_note() {
+    printf '<5>VORTEX_69_SD %s\n' "$*" >/dev/kmsg
+    if [ -c /dev/pmsg0 ]; then
+        printf 'VORTEX_69_SD %s\n' "$*" >/dev/pmsg0
+    fi
+}
+
+probe_sd_root() {
+    $BB mount -t ext4 -o "ro,noload$mount_suffix" "$node" /sd 2>/run/sd-mount-error || return 1
+    for relative in vortex-root/armbian-root vortex-root; do
+        if [ "$($BB cat "/sd/$relative/.vortex-root" 2>/dev/null)" = vortex-v3-sd-root-v1 ] &&
+            [ -x "/sd/$relative/sbin/init" ]; then
+            $BB umount /sd
+            return $?
+        fi
+    done
+    $BB umount /sd
+    return 1
+}
+
+find_vortex_root() {
+    for card in /sys/block/mmcblk*; do
+        [ "$($BB cat "$card/device/type" 2>/dev/null)" = SD ] || continue
+        for partition in "$card"/mmcblk*p*; do
+            [ -f "$partition/partition" ] || continue
+            node=/dev/${partition##*/}
+            mount_suffix=
+            probe_sd_root && return 0
+        done
+        # The V3 card image starts ext4 at 1 MiB. Stock Armbian also uses
+        # this layout when the kernel exposes the card without partitions.
+        node=/dev/${card##*/}
+        mount_suffix=,loop,offset=1048576
+        probe_sd_root && return 0
+    done
+    return 1
+}
+
+record_sd_probe() {
+    [ -c /dev/pmsg0 ] || return 0
+    $BB mount -t debugfs debugfs /sys/kernel/debug
+    {
+        printf '\nVORTEX_69_SD mount error and detected block devices\n'
+        $BB cat /run/sd-mount-error /proc/partitions 2>/dev/null
+        $BB ls -l /sys/class/mmc_host /sys/bus/platform/devices/11240000.mmc/driver \
+            /sys/bus/platform/devices/1000d000.pmic-wrapper/driver 2>&1
+        $BB cat /sys/bus/platform/devices/11240000.mmc/uevent
+        for ios in /sys/kernel/debug/mmc*/ios; do
+            [ -r "$ios" ] || continue
+            printf '\n%s\n' "$ios"
+            $BB cat "$ios"
+        done
+        $BB cat /sys/kernel/debug/devices_deferred
+        $BB dmesg | $BB tail -160
+    } >/dev/pmsg0
+}
+
+write_sd_units() {
+    $BB mkdir -p /run/systemd/system || return 1
+    $BB cat >/run/systemd/system/vortex-arm64.target <<'UNIT'
+[Unit]
+Description=Vortex V3 AArch64 microSD boot trial
+Requires=basic.target vortex-arm64-witness.service
+After=basic.target vortex-arm64-witness.service
+UNIT
+    $BB cat >/run/systemd/system/vortex-arm64-witness.service <<'UNIT'
+[Unit]
+Description=Verify the running kernel and microSD root
+After=basic.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /run/vortex-arm64-witness
+UNIT
+    $BB cat >/run/vortex-arm64-witness <<'WITNESS'
+#!/bin/sh
+set -eu
+kernel=$(uname -rm)
+case "$kernel" in
+    6.9*' aarch64') ;;
+    *) exit 1 ;;
+esac
+test "$(cat /proc/1/comm)" = systemd
+root=$(findmnt -n -o SOURCE,FSTYPE,OPTIONS /)
+witness=$(mktemp /var/log/vortex-arm64-boot.XXXXXX)
+printf 'VORTEX_69_SYSTEMD kernel=%s root=%s\n' "$kernel" "$root" >"$witness"
+mv -f "$witness" /var/log/vortex-arm64-boot.log
+sync
+if [ -c /dev/pmsg0 ]; then
+    cat /var/log/vortex-arm64-boot.log >/dev/pmsg0
+fi
+cat /var/log/vortex-arm64-boot.log
+if [ -e /sys/firmware/devicetree/base/chosen/vortex,sd-boot-overlay ]; then
+    test "$(findmnt -n -o FSTYPE /)" = overlay
+    printf 'VORTEX_69_SYSTEMD overlay root write verified; rebooting\n' >/dev/pmsg0
+    systemctl --no-block reboot
+fi
+WITNESS
+}
+
+verify_sd_reads() {
+    # Read twice directly from the card, bypassing the page cache.
+    for run in first second; do
+        $BB dd if="$node" of="/run/sd-$run" bs=4096 count=64 iflag=direct || return 1
+        [ "$($BB wc -c <"/run/sd-$run")" = 262144 ] || return 1
+    done
+    $BB cmp -s /run/sd-first /run/sd-second || return 1
+    sd_note "two direct 256 KiB reads from $node matched"
+    $BB rm -f /run/sd-first /run/sd-second
+}
+
+mount_sd_overlay() {
+    lower=/run/vortex-sd-lower
+    state=/run/vortex-sd-overlay
+    $BB blockdev --setro "$node" || return 1
+    $BB mkdir -p "$lower" "$state" || return 1
+    $BB mount -t ext4 -o "ro,noload$mount_suffix" "$node" "$lower" || return 1
+    $BB mount -t tmpfs -o mode=0700,size=48M tmpfs "$state" || return 1
+    $BB mkdir -p "$state/upper" "$state/work" || return 1
+    $BB mount -t overlay -o "lowerdir=$lower/$relative,upperdir=$state/upper,workdir=$state/work" overlay /newroot
+}
+
+boot_sd() {
+    sd_note "waiting for the physical SD card (partition and card-image probes)"
+    for attempt in $($BB seq 1 20); do
+        if find_vortex_root; then
+            break
+        fi
+        node=
+        $BB sleep 1
+    done
+    [ -n "$node" ] || return 1
+
+    sd_note "verified Armbian marker on $node/$relative"
+    if [ "$sd_power_trial" = 1 ]; then
+        sd_note "SD power trial reached the read-only Armbian root"
+        return 0
+    fi
+    if [ "$sd_boot_validation" = 1 ]; then
+        verify_sd_reads || return 1
+        record_sd_probe
+    fi
+    if [ "$sd_boot_overlay" = 1 ]; then
+        mount_sd_overlay || return 1
+        sd_note "mounted card read-only with a writable RAM overlay"
+        {
+            $BB sha256sum /newroot/lib/systemd/systemd /newroot/lib/ld-linux-armhf.so.3 /newroot/bin/dash
+            $BB chroot /newroot /bin/dash -c 'echo ARMHF_DASH_OK'
+            $BB chroot /newroot /lib/systemd/systemd --version
+        } >>/dev/pmsg0 2>&1
+        $BB dmesg | $BB tail -20 >>/dev/pmsg0
+    else
+        $BB mount -t ext4 -o "rw$mount_suffix" "$node" /sd || return 1
+        $BB mount -o bind "/sd/$relative" /newroot || return 1
+        $BB umount /sd || return 1
+    fi
+    for mountpoint in proc sys run dev; do
+        [ -d "/newroot/$mountpoint" ] || return 1
+    done
+    write_sd_units || return 1
+
+    sd_note "starting systemd from the microSD root"
+    for mountpoint in proc sys run dev; do
+        $BB mount -o move "/$mountpoint" "/newroot/$mountpoint" || return 1
+    done
+    exec "$BB" switch_root /newroot /sbin/init --unit=vortex-arm64.target
+}
+
+if [ -x /bin/vortex-arm64-sd-series ] &&
+    [ -e /sys/firmware/devicetree/base/chosen/vortex,sd-probe-series ]; then
+    . /bin/vortex-arm64-sd-series
+    return
+fi
+sd_power_trial=0
+sd_boot_validation=0
+sd_boot_overlay=0
+if [ -e /sys/firmware/devicetree/base/chosen/vortex,sd-boot-overlay ]; then
+    sd_boot_overlay=1
+fi
+if [ -e /sys/firmware/devicetree/base/chosen/vortex,sd-boot-validation ]; then
+    sd_boot_validation=1
+    sd_note "SD boot validation: 4-bit, 25 MHz cap, vendor 3 V pad delays"
+fi
+if [ -e /sys/firmware/devicetree/base/chosen/vortex,sd-power-trial ]; then
+    sd_power_trial=1
+    sd_note "SD power trial: VMCH and VMC requested at 3.0 V before MSDC probe"
+fi
+if [ -e /sys/firmware/devicetree/base/chosen/vortex,sd-slow-trial ]; then
+    sd_note "slow SD trial: 1-bit bus, 400 kHz maximum"
+fi
+if $BB mount -t tmpfs -o mode=0755 tmpfs /run && boot_sd; then
+    sd_note "SD power trial complete; rebooting in 25 seconds"
+else
+    sd_note "could not start the microSD root; rebooting in 25 seconds"
+fi
+record_sd_probe
+($BB sleep 25; $BB sync; $BB reboot -f) &

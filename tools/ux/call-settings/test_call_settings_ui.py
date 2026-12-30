@@ -24,12 +24,12 @@ class CallSettings(unittest.TestCase):
     def setUpClass(cls):
         subprocess.run(["make", "-s", "-C", str(ROOT / "build/gui"), "-j8"], check=True)
 
-    def run_ui(self, keys, answers=ANSWERS, carrier=None, seconds=9, screen=False):
+    def run_ui(self, keys, answers=ANSWERS, carrier=None, seconds=9, screen=False, delay=0):
         with tempfile.TemporaryDirectory(prefix="flip-call-settings-") as directory:
             root = Path(directory)
             (root / "mock").mkdir(); (root / "events").touch()
             (root / "mock/flip-modemd").write_text(answers)
-            extra = {}
+            extra = {"FLIPUI_MOCK_DELAY_MS": str(delay)} if delay else {}
             if carrier is not None:
                 (root / "carrier.json").write_text(carrier); extra["FLIP_CARRIER_CONFIG"] = str(root / "carrier.json")
             env = dict(os.environ, FLIPUI_FAKEFB=str(root / "fb"), FLIPUI_FAKEFB1=str(root / "outer"),
@@ -116,6 +116,36 @@ class CallSettings(unittest.TestCase):
             items = self.run_ui(keys, answers="#hang\n", screen=True)
             self.assertIn("Reading settings...", [i.get("text") for i in items])
             self.assertEqual(self.middle(items), "")
+
+    # Texts the person needs whole (phone 2026-12-29: "During a call, notify me..."; "Forwarding all calls to +15555...").
+    def assert_whole(self, items, *texts):
+        for text in texts:
+            found = [i for i in items if i.get("text") == text]
+            self.assertTrue(found, (text, items))
+            for item in found:
+                self.assertNotIn("truncated", item); self.assertNotIn("cut", item)
+
+    def test_call_waiting_says_its_whole_sentence(self):
+        for answer in ("+FLIPSS: cw,1\nOK\n", "+FLIPSS: cw,0\nOK\n"):
+            self.assert_whole(self.run_ui(self.WAITING, answers=answer, screen=True),
+                              "During a call, notify me of incoming calls")
+
+    @staticmethod
+    def forwarded_to(number):
+        return "".join(f"+FLIPSS: cf,{r},1,1,0,{number}\n" for r in range(4)) + "OK\n"
+
+    def test_forwarding_shows_the_whole_number(self):
+        items = self.run_ui(self.FORWARDING, answers=self.forwarded_to("+15555550123"), screen=True)
+        self.assert_whole(items, "Forwarding all calls to +15555550123", "Forwarding to +15555550123")
+        self.assertEqual([i.get("text") for i in items].count("Forwarding to +15555550123"), 3)
+
+    def test_the_longest_number_is_whole_and_the_focused_row_stays_in_view(self):
+        longest = "+" + "555012355501235550123555012355501235550"         # 40 characters, the most a row can hold
+        # down to the lowest row at once, while the network has still to answer
+        keys = f"{CALL_SETTINGS},{DOWN}:120,{DOWN}:200,{OK}:300,{DOWN}:100,{DOWN}:100,{DOWN}:2500"
+        items = self.run_ui(keys, answers=self.forwarded_to(longest), screen=True, delay=600)
+        focused = [i for i in items if i.get("focused")]
+        self.assert_whole(focused, "When unreachable", "Forwarding to " + longest)
 
     def test_read_settings_offer_change(self):
         self.assertEqual(self.middle(self.run_ui(self.FORWARDING, screen=True)), "Change")

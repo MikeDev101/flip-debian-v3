@@ -83,7 +83,7 @@ int main(void)
     lv_obj_t *field = page_textarea(top, top->root, "", false, false, true);
     lv_group_focus_obj(field);
     lv_textarea_set_text(field, "Preserved");
-    shell_notice_show("Battery is low", "15%", NULL);
+    shell_notice_show("Battery is low", "15%", NULL, 0);
     assert(!page_push("Unavailable page"));
     assert(page_top() == top && lv_group_get_focused(top->group) == field);
     assert(!strcmp(lv_textarea_get_text(field), "Preserved") && shell_notice_visible());

@@ -1,0 +1,2 @@
+# The modem's speech channel: the phone interface's audio service (flip-audiod, group audio) turns call speech on and off on it.
+SUBSYSTEM=="misc", KERNEL=="vortex-ccci-aud", GROUP="audio", MODE="0660"

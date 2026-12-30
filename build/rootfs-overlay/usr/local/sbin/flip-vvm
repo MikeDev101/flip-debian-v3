@@ -1,0 +1,252 @@
+#!/usr/bin/python3 -B
+"""Visual voicemail (docs/telephony/visual-voicemail.md): what vvmd, which runs as the interface's user, cannot do alone;
+and T-Mobile US's own service (voicemail_mstore.py) whole.
+
+  flip-vvm open         prints this SIM's state: "unsupported" (its carrier has none we know), "nosim", "off" or "on";
+                        when on, the mailbox is brought up to date in the background
+  flip-vvm on | again   asks the carrier for the mailbox (a text to it)
+  flip-vvm off          tells the carrier, then forgets the mailbox and the copies on the phone
+  flip-vvm heard ID | delete ID
+  flip-vvm texts        the carrier told of voicemails (flip-sms-event): its texts, which the message store kept aside, go to vvmd
+  flip-vvm sync         one exchange with T-Mobile's service (vortex-voicemail-sync, started by the file WANTED)
+
+Exit 1 with one line for the person when it could not. Nothing of the mailbox or the SIM is printed."""
+import contextlib
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib/flip"))
+from message_store import MessageStore
+import voicemail_mstore as mstore
+
+ROOT = Path(os.environ.get("FLIP_VVM_ROOT", "/"))                  # tests only, with the next two
+SMS = os.environ.get("FLIP_VVM_SMS", "/usr/local/sbin/flip-sms")
+BUSCTL = os.environ.get("FLIP_VVM_BUSCTL", "busctl")
+CARRIERS = Path(__file__).resolve().parents[1] / "lib/flip/visual-voicemail.json"
+PROTOCOLS = {"vvm_type_cvvm": "cvvm", "vvm_type_vvm3": "vvm3"}     # vvmd cannot ask for an OMTP mailbox ("vvm_type_omtp")
+WANTED = ROOT / "run/flip-vvm/wanted"
+AGAIN_S = (60, 300, 900, 3600)                                     # after an exchange that failed; then the next occasion
+NAME, BASE = "org.kop316.vvm", "/org/kop316/vvm"
+
+
+class Failed(RuntimeError):
+    """Its text is shown to the person."""
+
+
+def read(path):
+    try:
+        return json.loads((ROOT / path).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def carrier():
+    """This SIM: {sim, mcc, type, number, prefix}; without a type when its carrier has no visual voicemail we know."""
+    identity, saved = read("run/flip/voicemail-config.json").get("identity"), read("etc/flip/carrier.json")
+    if not identity or saved.get("sim_fingerprint") != identity:
+        return None                                     # no SIM, or it is still being read
+    operator = str(saved.get("operator", ""))
+    found = dict(sim=identity, mcc=operator[:3])
+    settings = read("run/flip/carrier-config.json")
+    kind, number = settings.get("vvm_type_string"), settings.get("vvm_destination_number_string")
+    if kind and number:
+        if kind in PROTOCOLS:
+            found.update(type=PROTOCOLS[kind], number=number, prefix=settings.get("vvm_client_prefix_string") or "//VVM")
+    else:
+        try:
+            listed = json.loads(Path(os.environ.get("FLIP_VVM_CARRIERS", CARRIERS)).read_text())[operator]
+        except (OSError, ValueError, KeyError):
+            return found
+        name = str(saved.get("carrier", "")).casefold()    # a carrier on another's network is listed after it
+        chosen = next((entry for entry in listed if entry["name"].casefold() == name), listed[0])
+        found.update((key, chosen[key]) for key in ("type", "number", "prefix"))
+    if (found.get("type"), found.get("number")) == ("cvvm", "122"):    # T-Mobile US opens no mailbox this way any more
+        found["type"] = "mstore"
+    return found
+
+
+def call(method, *arguments, path=BASE + "/flip", interface="org.flip.VisualVoicemail"):
+    """vvmd's answer; D-Bus starts it. It answers after the exchange with the mailbox that is running, if one is."""
+    signature = ["s" * len(arguments)] if arguments else []
+    done = subprocess.run([BUSCTL, "--system", "--json=short", "--timeout=200", "call", NAME, path, interface, method, *signature,
+                           *arguments], capture_output=True, text=True)
+    if done.returncode:
+        raise Failed("Visual voicemail not available")
+    return json.loads(done.stdout)["data"] if done.stdout.strip() else None
+
+
+def open_sim(sim):
+    return call("Open", sim["sim"], sim["type"], sim["prefix"], sim["mcc"])[0]
+
+
+def state():
+    try:
+        return (ROOT / "var/lib/flip/vvm/state").read_text().strip()
+    except OSError:
+        return ""
+
+
+def tell_carrier(sim, what):
+    text = call("Compose", what)[0]
+    done = subprocess.run([SMS, "control", sim["number"], text], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    if done.returncode not in (0, 3):                   # 3: the network may have taken it; its answer will show
+        raise Failed("Carrier not reached. Check mobile service")
+
+
+def from_carrier(peer, sim):
+    """A text that names the mailbox to use, and with what password, counts only from the carrier: a short or named
+    sender, or any while its answer is waited for. An ordinary number could point the phone at a stranger's server."""
+    digits = re.sub(r"\D", "", peer)
+    return not re.fullmatch(r"\+?[0-9]{9,}", peer) or digits == sim["number"] or state() == "waiting"
+
+
+def texts(sim):
+    store = MessageStore()
+    try:
+        for identifier, peer, body in store.voicemail_texts():
+            if sim and "type" in sim and open_sim(sim) and from_carrier(peer, sim):
+                call("Text", body)
+            store.voicemail_text_done(identifier)
+    finally:
+        store.close()
+
+
+@contextlib.contextmanager
+def locked():
+    os.makedirs(ROOT / "run/lock", exist_ok=True)
+    with open(ROOT / "run/lock/flip-vvm.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def want():
+    """An exchange with T-Mobile's service, in the background; another one after the one that runs, if one does."""
+    WANTED.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    WANTED.touch()
+
+
+def sync(kept):
+    if kept.sync():
+        return 0
+    timer = "flip-vvm-again"
+    subprocess.run(["systemctl", "stop", timer + ".timer"], capture_output=True)
+    if kept.tries <= len(AGAIN_S):
+        subprocess.run(["systemd-run", "--quiet", "--collect", f"--unit={timer}", f"--on-active={AGAIN_S[kept.tries - 1]}",
+                        "touch", str(WANTED)], check=True)
+    return 0
+
+
+def service(verb, kept, wanted):
+    """T-Mobile US's voicemail service. The lock is held for the kept files only, never while the network is waited for."""
+    if verb == "sync":
+        return sync(kept)
+    if verb in ("on", "again"):
+        try:
+            mstore.Mailbox().turn_on()
+        except mstore.Offline as error:
+            raise Failed("Carrier not reached. Check connection") from error
+        except (mstore.Refused, mstore.Off) as error:
+            raise Failed("Carrier refused") from error
+        with kept.changing(busy=True, create=True):
+            pass
+        want()
+    elif verb == "off":                                 # the service itself cannot be turned off; it announces nothing more here
+        kept.forget()
+    elif verb in ("heard", "delete"):
+        if not kept.mark(wanted, verb == "delete"):
+            raise Failed("No such voicemail")
+        want()
+    elif verb == "texts":
+        store = MessageStore()
+        try:
+            waiting = store.voicemail()
+            for identifier, _, _ in store.voicemail_texts():    # only that there are some matters here
+                store.voicemail_text_done(identifier)
+        finally:
+            store.close()
+        with kept.changing(busy=True) as box:
+            if box is not None:
+                box["announced"] = box["announced"] or bool(waiting)
+        if box is not None:
+            want()
+    else:
+        is_on = kept.is_on()
+        if is_on:
+            want()
+        else:
+            with locked(), kept.person():
+                mstore.hide(kept.folder)                # another SIM's
+        print("on" if is_on else "off")
+    return 0
+
+
+def main(arguments):
+    verb = arguments[0] if arguments else ""
+    if len(arguments) != (2 if verb in ("heard", "delete") else 1) or \
+            verb not in ("open", "on", "again", "off", "heard", "delete", "texts", "sync"):
+        print("usage: flip-vvm open | on | again | off | heard ID | delete ID | texts | sync", file=sys.stderr)
+        return 2
+    if verb in ("heard", "delete") and not re.fullmatch(r"[0-9a-f]{32,40}", arguments[1]):
+        raise Failed("No such voicemail")
+    sim = carrier()
+    if sim and sim.get("type") == "mstore":
+        return service(verb, mstore.Kept(ROOT / "var/lib/flip/vvm", sim["sim"], locked), arguments[-1])
+    if verb == "sync":
+        return 0
+    if verb in ("heard", "delete"):
+        if not sim or "type" not in sim or not open_sim(sim):
+            raise Failed("Visual voicemail is off")
+        call("MarkRead" if verb == "heard" else "Delete", path=f"{BASE}/{sim['sim']}/{arguments[1]}", interface=NAME + ".Message")
+        return 0
+    with locked():
+        if verb == "texts":
+            texts(sim)
+            return 0
+        if not sim or "type" not in sim:
+            if verb != "open":
+                raise Failed("Not offered by this carrier" if sim else "No SIM")
+            if sim:
+                kept = mstore.Kept(ROOT / "var/lib/flip/vvm", sim["sim"], locked)
+                with kept.person():
+                    mstore.hide(kept.folder)            # another SIM's
+            print("unsupported" if sim else "nosim")
+            return 0
+        is_on = open_sim(sim)
+        if verb == "open":
+            if is_on:
+                texts(sim)                              # any that waited for vvmd
+                call("Sync")
+            print("on" if is_on else "off")
+        elif verb == "off":
+            if is_on:
+                try:
+                    tell_carrier(sim, "deactivate")
+                except Failed:
+                    # still on with the carrier, which then may no longer announce voicemails in any other way
+                    if state() in ("ready", "offline"):
+                        raise
+                call("TurnOff")
+        else:
+            call("TurnOn", sim["sim"], sim["type"], sim["prefix"], sim["mcc"])
+            try:
+                tell_carrier(sim, "activate")
+            except Failed:
+                if not is_on:
+                    call("TurnOff")
+                raise
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Failed as error:
+        print(error, file=sys.stderr)
+    except Exception as error:                          # its text could hold a number or the SIM's identity
+        print(f"Visual voicemail not available ({type(error).__name__})", file=sys.stderr)
+    sys.exit(1)

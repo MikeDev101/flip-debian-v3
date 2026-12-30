@@ -1,0 +1,504 @@
+#!/usr/bin/python3 -B
+"""Call forwarding and call waiting kept in the network, over LTE or Wi-Fi (3GPP Ut: XCAP over HTTPS, GBA login).
+
+There is no 2G/3G network that could take the modem's service codes, and the program that stock's modem hands them to
+is not on this phone. This does that program's work: it reads and changes the carrier's settings document itself, on
+whatever connection the phone has.
+
+  flip-ut -c-        one line on standard input, answered as flip-modemd would (build/tools/rild-ss.h):
+                     AT+FLIPSS=cf?<reason>  cf,<action>,<reason>[,<number>[,<time>]]  cw?  cw,<0|1>
+                     A carrier without this service: the line goes on to the modem as before.
+  flip-ut probe      reads only: each step and what the network said, without any number, name or key
+  flip-ut show       reads only: the settings, numbers cut to their last two digits (--numbers: whole)
+  flip-ut restore    puts the forwarding settings back as they were before this phone first changed them
+
+/etc/flip/ut.json may set: root (https://.../), bsf (host, http:// or
+https://host; both are tried without), naf (name in the login), ca (PEM file), security (hex),
+read_only (true: every change is refused), enabled (true/false instead of the carrier's stock setting).
+"""
+import fcntl
+import hashlib
+import http.client
+import json
+import os
+import re
+import socket
+import ssl
+import sys
+import time
+import zlib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [p for p in ("/usr/local/lib/flip", str(HERE / "lib")) if os.path.isfile(p + "/ut_sim.py")]
+import ut_gba                                               # noqa: E402
+import ut_sim                                               # noqa: E402
+import ut_simservs as simservs                              # noqa: E402
+
+RUN = Path(os.environ.get("FLIP_UT_RUN", "/run/flip-ut"))                    # in memory, root's: keys and settings
+STATE = Path(os.environ.get("FLIP_UT_STATE", "/var/lib/flip-ut"))            # the settings before the first change
+CONFIG = Path(os.environ.get("FLIP_UT_CONFIG", "/etc/flip/ut.json"))
+CARRIER = Path(os.environ.get("FLIP_CARRIER_CONFIG", "/run/flip/carrier-config.json"))
+AGENT = "XCAP Client 3gpp-gba"                              # 24.109 5.2: tells the server that this login can be used
+BSF_AGENT = "Bootstrapping Client Agent Vortex 3gpp-gba"      # stock's Gba.apk: "Bootstrapping Client Agent <maker> 3gpp-gba"
+# Stock's Gba.apk (config_imei_header): the networks of T-Mobile US whose key server is told the phone's IMEI. Here that one
+# server only, whatever the SIM or ut.json name, and over HTTPS only
+IMEI_SERVER = "bsf.msg.pc.t-mobile.com"
+IMEI_HEADER, IMEI_NETWORKS = "X-TMUS-IMEI", {"310" + mnc for mnc in "200 210 220 230 250 260 270 310 580 660 800".split()}
+FRESH_S, CONNECT_S, ANSWER_S = 30, 15, 30
+LARGEST = 1 << 18                                            # an answer, packed or not
+# What the interface's protocol calls the network's refusals (tools/telephony/ss-internal-error, section 4)
+REFUSALS = {403: 502, 404: 504, 409: 525, 412: 506, 415: 524, 500: 523, 503: 522}
+UNREACHABLE, NOT_UNDERSTOOD, NOT_OFFERED, NOT_READY = 503, 38, 6, 60
+
+
+class Refused(Exception):
+    def __init__(self, code, why):
+        super().__init__(why)
+        self.code = code
+
+
+def load(path):
+    try:
+        found = json.loads(path.read_text())
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def settings():
+    """ut.json. One that is there but cannot be read may have said read_only: nothing is changed then."""
+    try:
+        found = json.loads(CONFIG.read_text())
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        found = None
+    return found if isinstance(found, dict) else {"read_only": True}
+
+
+def private(path, data):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{os.getpid()}")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_CLOEXEC, 0o600)
+    with os.fdopen(fd, "wb") as out:
+        out.write(data)
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(temporary, path)
+
+
+def quiet(_step):
+    pass
+
+
+def harmless(body, private):
+    """The words of a server's refusal, without what could tell who asked: this SIM's names, numbers, long codes."""
+    text = re.sub(r"[^\x21-\x7e]+", " ", body.decode("latin-1"))
+    for name in sorted(filter(None, private), key=len, reverse=True):
+        text = re.sub(re.escape(name), "#", text, flags=re.I)
+    return re.sub(r"\d(?:[ -]?\d){4,}|[\w+/=-]{20,}", "#", text).strip()[:400]
+
+
+def plain(data, coding):
+    """An answer's text out of its Content-Encoding. "Accept-Encoding: *" lets the server choose; only these are known here."""
+    coding = (coding or "identity").strip().lower()
+    if len(data) > LARGEST:
+        raise Refused(NOT_UNDERSTOOD, "answer too large")
+    if coding == "identity":
+        return data
+    if coding not in ("gzip", "x-gzip", "deflate"):
+        raise Refused(NOT_UNDERSTOOD, "answer's encoding not known")
+    raw = coding == "deflate" and (len(data) < 2 or data[0] & 15 != 8 or int.from_bytes(data[:2], "big") % 31)
+    unpack = zlib.decompressobj(-15 if raw else 47)         # deflate: with zlib's frame (RFC 9110 8.4.1.2), or as some send it, bare
+    try:
+        text = unpack.decompress(data, LARGEST + 1)
+    except zlib.error as e:
+        raise Refused(NOT_UNDERSTOOD, "answer damaged") from e
+    if len(text) > LARGEST:
+        raise Refused(NOT_UNDERSTOOD, "answer too large")
+    if not unpack.eof or unpack.unused_data:
+        raise Refused(NOT_UNDERSTOOD, "answer damaged")
+    return text
+
+
+class Network:
+    def __init__(self, config, say=quiet):
+        self.config, self.say, self.server = config, say, None
+        try:
+            self.identity = ut_sim.Identity()
+        except ut_sim.SimError as e:
+            raise Refused(NOT_READY, str(e)) from e
+        me = self.identity
+        self.xui = me.impus[0]
+        self.domain = self.xui.partition("@")[2].partition(";")[0] or me.domain
+        root = config.get("root") or (f"https://xcap.{ut_gba.public(me.domain)}/")
+        scheme, _, rest = root.partition("://")
+        self.host, _, path = rest.partition("/")
+        if scheme != "https" or not self.host:
+            raise Refused(NOT_UNDERSTOOD, "root is not https")
+        self.path = "/" + path + ("/" if path and not path.endswith("/") else "")
+        self.who = hashlib.sha256((me.imsi + me.impi).encode()).hexdigest()[:24]
+        self.kept = load(RUN / "session.json")
+        if self.kept.get("who") != self.who or self.kept.get("host") != self.host:
+            self.kept = {"who": self.who, "host": self.host, "settings": {}}
+        say(f"SIM: {'ISIM' if me.application == ut_sim.ISIM else 'USIM only'}, {len(me.impus)} public name(s)")
+        say(f"settings server {self.host}, key server {config.get('bsf') or ut_gba.bsf_name(me)}")
+
+    def keep(self):
+        private(RUN / "session.json", json.dumps(self.kept).encode())
+
+    def connect(self):
+        context = ssl.create_default_context(cafile=self.config.get("ca"))
+        context.maximum_version = ssl.TLSVersion.TLSv1_2    # the login's key names the 1.2 cipher suite (33.220 Annex H)
+        host, _, port = self.host.partition(":")
+        self.server = http.client.HTTPSConnection(host, int(port or 443), timeout=CONNECT_S, context=context)
+        self.server.connect()
+        self.server.sock.settimeout(ANSWER_S)
+        self.server.auto_open = False                       # a new connection may have another cipher suite
+        name = self.server.sock.cipher()[0]
+        suite = next(c["id"] & 0xFFFF for c in context.get_ciphers() if c["name"] == name)
+        self.security = bytes((1, 0, 1)) + suite.to_bytes(2, "big")
+        self.say(f"connected: {'IPv6' if self.server.sock.family == socket.AF_INET6 else 'IPv4'}, "
+                 f"{self.server.sock.version()}, {name}")
+
+    def once(self, method, path, body, headers):
+        for attempt in (0, 1):
+            fresh = self.server is None
+            if fresh:
+                self.connect()
+            try:
+                self.server.request(method, path, body or None, headers)
+                answer = self.server.getresponse()
+                data = answer.read(LARGEST + 1)
+            except (http.client.NotConnected, http.client.RemoteDisconnected, ConnectionError, BrokenPipeError):
+                self.close()                                # the server ended a kept connection
+                if fresh or attempt:
+                    raise
+                continue
+            if answer.will_close or not answer.isclosed():  # also when it was larger than was read
+                self.close()
+            return answer.status, answer.headers, data
+
+    def close(self):
+        if self.server:
+            self.server.close()
+        self.server = None
+
+    def words(self, server, headers, body, *private):
+        """A refusal as the server put it, for the probe."""
+        me = self.identity
+        self.say(f"{server}: its headers: {', '.join(headers.keys())}")
+        try:
+            said = harmless(plain(body, headers.get("Content-Encoding")), (me.imsi, me.impi, *me.impus, *private)) or "none"
+        except Refused as e:
+            said = f"({e})"
+        self.say(f"{server}: its words: {said}")
+
+    def key_server(self):
+        """A connection to it and its name. HTTPS first, as stock's Gba.apk for all but three networks (T-Mobile US opens
+        nothing else to the internet); else plain HTTP, the standard's (24.109 4.2)."""
+        scheme, _, name = (self.config.get("bsf") or ut_gba.bsf_name(self.identity)).rpartition("://")
+        host, _, port = name.partition(":")
+        for secure in (scheme == "https",) if scheme or port else (True, False):
+            if secure:
+                context = ssl.create_default_context(cafile=self.config.get("ca"))
+                server = http.client.HTTPSConnection(host, int(port or 443), timeout=CONNECT_S, context=context)
+            else:
+                server = http.client.HTTPConnection(host, int(port or 80), timeout=CONNECT_S)
+            try:
+                server.connect()
+                self.say(f"key server: connected, {server.sock.version() if secure else 'not encrypted'}")
+                return server, name
+            except OSError as e:
+                server.close()
+                self.say(f"key server: no {'HTTPS' if secure else 'HTTP'} ({type(e).__name__})")
+                failure = e
+        raise failure
+
+    def keys(self, anew=False):
+        held = self.kept.get("keys")
+        if not anew and held and held["until"] > time.time() + 60:
+            return held
+        server, name = self.key_server()
+        extra = {}
+        if (self.identity.imsi[:6] in IMEI_NETWORKS and isinstance(server, http.client.HTTPSConnection)
+                and server.host.lower() == IMEI_SERVER):
+            extra[IMEI_HEADER] = ut_sim.imei()
+
+        def fetch(headers):
+            server.request("GET", "/", headers={"Host": name, "User-Agent": BSF_AGENT, "Accept": "*/*", "Accept-Encoding": "identity",
+                                                 **extra, **headers})
+            answer = server.getresponse()
+            self.say(f"key server: {answer.status}")
+            body = answer.read(1 << 17)
+            if answer.status not in (200, 401):
+                self.words("key server", answer.headers, body, *extra.values())
+            return answer.status, answer.headers, body
+        try:
+            self.kept["keys"] = ut_gba.bootstrap(fetch, self.identity)
+        finally:
+            server.close()
+        self.keep()
+        self.say("key agreed")
+        return self.kept["keys"]
+
+    def login(self, asked, method, path, body, attempt):
+        """The Authorization for a 401 of the settings server."""
+        realm = asked.get("realm", "")
+        if asked.get("algorithm", "").upper() == "AKAV1-MD5":   # the SIM itself, no key server
+            self.say("login: SIM (AKA)")
+            return ut_gba.answer_aka(asked, self.identity, method, path, body)[0]
+        kind, _, rest = realm.partition("@")
+        name = rest.split(";")[0]
+        if kind != "3GPP-bootstrapping" or not name or not asked.get("nonce"):
+            raise Refused(NOT_UNDERSTOOD, "login method not known")
+        if name.lower() != (self.config.get("naf") or self.host.partition(":")[0]).lower():
+            raise Refused(NOT_UNDERSTOOD, f"the login names another server ({name})")
+        self.say("login: key server (GBA)")
+        held = self.keys(anew=attempt == 1)                 # the key may have been dropped there: a new one, once
+        security = self.security
+        if self.config.get("security"):
+            security = bytes.fromhex(self.config["security"])
+        elif attempt == 2:
+            security = bytes.fromhex("010001002F")          # what stock's client falls back to
+        key = ut_gba.ks_naf(bytes.fromhex(held["ks"]), bytes.fromhex(held["rand"]), self.identity.impi, name, security)
+        return ut_gba.digest(asked, held["btid"], ut_gba.base64.b64encode(key), method, path, body)[0]
+
+    def request(self, method, node, body=b"", kind=None, etag=None):
+        path = (f"{self.path}simservs.ngn.etsi.org/users/{self.xui.replace('+', '%2B')}/simservs.xml/~~/simservs/{node}")
+        headers = {"X-3GPP-Intended-Identity": f'"{self.xui}"', "User-Agent": AGENT, "Accept": "*/*",
+                   "Accept-Encoding": "*"}                  # stock's; http.client's own "identity" is refused by T-Mobile US (406)
+        if kind:
+            headers["Content-Type"] = kind
+        if etag:
+            headers["If-Match"] = etag
+        for attempt in range(4):
+            status, given, data = self.once(method, path, body, headers)
+            self.say(f"{method} {node}: {status}")
+            if status != 401 or attempt == 3:
+                break
+            if self.server is None:                         # the key depends on the connection it is used on
+                self.connect()
+            headers["Authorization"] = self.login(ut_gba.challenge(given.get("WWW-Authenticate")), method, path, body, attempt)
+        if status == 401:
+            raise Refused(502, "login refused")
+        if status not in (200, 201):
+            self.words("settings server", given, data)
+            raise Refused(REFUSALS.get(status, NOT_UNDERSTOOD), f"{method} {node}: {status}")
+        return plain(data, given.get("Content-Encoding")), given.get("ETag")
+
+    def read(self, node):
+        """The service's element and its ETag; what was read a moment ago serves the four rows of one screen."""
+        held = self.kept["settings"].get(node)
+        if held and 0 <= time.time() - held["at"] < FRESH_S:
+            return held["xml"].encode(), held["etag"]
+        data, etag = self.request("GET", node)
+        try:
+            self.kept["settings"][node] = {"xml": data.decode("utf-8"), "etag": etag, "at": time.time()}
+        except UnicodeDecodeError as e:
+            raise Refused(NOT_UNDERSTOOD, "settings not understood") from e
+        self.keep()
+        return data, etag
+
+    def write(self, node, body, kind, etag):
+        changes_allowed(self.config)
+        self.forget()                                       # whatever comes of it, the next read asks the network
+        if etag and etag.startswith("W/"):                  # If-Match never holds for a weak one (RFC 9110 13.1.1): what is
+            etag = None                                     # sent was read just before, and what came of it is read after
+        self.request("PUT", node, body, kind, etag)
+
+    def forget(self):
+        self.kept["settings"] = {}
+        self.keep()
+
+    # --- the settings ------------------------------------------------------------------------------------------------
+    def original(self):
+        return STATE / f"communication-diversion-{self.who}.xml"
+
+    def forwarding(self):
+        data, etag = self.read("communication-diversion")
+        return simservs.Diversion(data, self.domain), etag
+
+    def forward(self, action, reason, number, seconds):
+        refused = None
+        for attempt in (0, 1):
+            self.forget()                                   # change what is there now, not what was a moment ago
+            diversion, etag = self.forwarding()
+            before = diversion.xml()
+            if not diversion.change(action, reason, number, seconds):
+                return
+            if not self.original().exists():
+                private(self.original(), before)
+            try:                                            # refused, yet nobody changed it: this server cannot match its own
+                self.write("communication-diversion", diversion.xml(), "application/xcap-el+xml", None if etag == refused else etag)
+                return self.kept_as(diversion)
+            except Refused as e:
+                if e.code != 506 or attempt:                # 412: somebody else changed it meanwhile: once more
+                    raise
+                refused = etag
+
+    def kept_as(self, wanted):
+        """Asks again: all four settings are what was sent."""
+        now = self.forwarding()[0]
+        for reason in range(4):
+            (on, number, _), (on_now, number_now, _) = wanted.status(reason), now.status(reason)
+            if on != on_now or on and not simservs.same_number(number, number_now):
+                raise Refused(NOT_UNDERSTOOD, "the network did not keep the change")
+
+    def restore(self):
+        try:
+            data = self.original().read_bytes()
+        except OSError as e:
+            raise Refused(NOT_OFFERED, "nothing was changed from this phone") from e
+        self.forget()
+        _now, etag = self.forwarding()
+        self.write("communication-diversion", data, "application/xcap-el+xml", etag)
+        self.kept_as(simservs.Diversion(data, self.domain))
+
+    def waiting(self):
+        return simservs.Service(self.read("communication-waiting")[0], "communication-waiting").active
+
+    def wait(self, on):
+        self.write("communication-waiting/@active", b"true" if on else b"false", "application/xcap-att+xml", None)
+        if self.waiting() != on:
+            raise Refused(NOT_UNDERSTOOD, "the network did not keep the change")
+
+
+def parse(argument):
+    """The change or question in AT+FLIPSS=<argument>: its name and values, or None."""
+    fields = argument.split(",")
+    whole = lambda s: int(s) if s.isascii() and s.isdigit() and len(s) < 3 else -1
+    if argument == "cw?":
+        return "cw?", ()
+    if fields[0] == "cw" and len(fields) == 2 and fields[1] in ("0", "1"):
+        return "cw", (fields[1] == "1",)
+    if argument[:3] == "cf?" and whole(argument[3:]) in range(4):
+        return "cf?", (whole(argument[3:]),)
+    if fields[0] == "cf" and 3 <= len(fields) <= 5:
+        action, reason, number = whole(fields[1]), whole(fields[2]), fields[3] if len(fields) > 3 else ""
+        seconds = whole(fields[4]) if len(fields) > 4 else 0
+        digits = number[1:] if number.startswith("+") else number
+        if (action in (0, 1, 3, 4) and reason in range(6) and (not number or digits.isascii() and digits.isdigit()
+                and len(number) <= 40) and (len(fields) < 5 or reason == 2 and 5 <= seconds <= 30)
+                and (action != 3 or number)):
+            return "cf", (action, reason, number, seconds)
+    return None
+
+
+def offered(config):
+    if isinstance(config.get("enabled"), bool):
+        return config["enabled"]
+    return load(CARRIER).get("carrier_supports_ss_over_ut_bool") is True
+
+
+def changes_allowed(config):
+    if config.get("read_only"):
+        raise Refused(NOT_OFFERED, "changes are switched off (read_only)")
+
+
+def locked():
+    RUN.mkdir(mode=0o700, parents=True, exist_ok=True)
+    lock = open(RUN / "lock", "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    return lock
+
+
+def answer(name, values, network):
+    if name == "cw?":
+        return [f"+FLIPSS: cw,{int(network.waiting())}"]
+    if name == "cw":
+        network.wait(*values)
+    elif name == "cf?":
+        on, number, seconds = network.forwarding()[0].status(*values)
+        return [f"+FLIPSS: cf,{values[0]},{int(on)},1,{seconds},{number}"]
+    else:
+        network.forward(*values)
+    return []
+
+
+def guarded(work):
+    """work(), with every failure of the network as a Refused."""
+    try:
+        return work()
+    except Refused:
+        raise
+    except simservs.DocumentError as e:
+        raise Refused(NOT_UNDERSTOOD, str(e)) from e
+    except ut_gba.GbaError as e:
+        raise Refused(502, str(e)) from e
+    except ut_sim.SimError as e:
+        raise Refused(NOT_READY, str(e)) from e
+    except ssl.SSLCertVerificationError as e:
+        raise Refused(UNREACHABLE, f"server's certificate not accepted: {e.verify_message}") from e
+    except (OSError, http.client.HTTPException) as e:
+        raise Refused(UNREACHABLE, f"no connection: {type(e).__name__}") from e
+
+
+def command(line):
+    if not line.startswith("AT+FLIPSS=") or not offered(settings()):
+        return ut_sim.modem(line, 250)
+    asked = parse(line[len("AT+FLIPSS="):])
+    if asked is None:                                       # Caller ID too: this carrier leaves it to each call
+        return ["ERROR ss 6"] if line.startswith("AT+FLIPSS=clir") else ["ERROR invalid call setting request"]
+    try:
+        if not asked[0].endswith("?"):
+            changes_allowed(settings())                   # before the SIM or the network hears of it
+        with locked():
+            return guarded(lambda: answer(*asked, Network(settings()))) + ["OK"]
+    except Refused as e:
+        print(f"flip-ut: {e}", file=sys.stderr)             # says the step, never a number or a name
+        return [f"ERROR ss {e.code}"]
+
+
+def show(network, whole):
+    diversion, _etag = network.forwarding()
+    for reason, title in enumerate(("Always", "When busy", "When unanswered", "When unreachable")):
+        on, number, seconds = diversion.status(reason)
+        number = number if whole or not number else "*" * (len(number) - 2) + number[-2:]
+        print(f"{title}: {'on' if on else 'off'}{' to ' + number if number else ''}{f', {seconds} s' if seconds else ''}")
+    others = sum(diversion.reason(r) is None for r in diversion.rules())
+    print(f"The carrier's own rules, left alone: {others}")
+    print(f"Call waiting: {'on' if network.waiting() else 'off'}")
+
+
+def main(arguments):
+    os.umask(0o077)
+    if arguments == ["-c-"]:
+        line = sys.stdin.read(4097).rstrip("\r\n")
+        if not line or len(line) > 4095 or not line.isascii() or not line.isprintable():
+            return 2
+        try:
+            lines = command(line)
+        except ut_sim.SimError as e:
+            lines = [f"ERROR {e}"]
+        print("\n".join(lines), flush=True)
+        return 0 if lines and lines[-1] == "OK" else 1
+    if arguments not in (["probe"], ["show"], ["show", "--numbers"], ["restore"]):
+        print(__doc__, file=sys.stderr)
+        return 2
+    say = (lambda step: print(step, flush=True)) if arguments == ["probe"] else quiet
+    try:
+        if arguments == ["restore"]:
+            changes_allowed(settings())
+        with locked():
+            network = guarded(lambda: Network(settings(), say))
+            if arguments == ["probe"]:
+                network.forget()
+                for node in ("communication-diversion", "communication-waiting"):
+                    guarded(lambda node=node: network.read(node))
+                rules = guarded(network.forwarding)[0]
+                say(f"forwarding: {len(rules.rules())} rule(s), {sum(rules.reason(r) is None for r in rules.rules())} the carrier's own")
+            elif arguments == ["restore"]:
+                guarded(network.restore)
+                print("Restored")
+            else:
+                guarded(lambda: show(network, "--numbers" in arguments))
+    except Refused as e:
+        print(f"Failed: {e}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

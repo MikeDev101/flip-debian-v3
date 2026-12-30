@@ -1,6 +1,6 @@
 # First boot: stock's setup wizard and ours
 
-Built and host-tested (`build/gui/first_boot.c`, `tools/ux/first-boot/test_first_boot_ui.py`, captures 480-485); not
+Built and host-tested (`build/gui/first_boot.c`, `tools/ux/first-boot/test_first_boot_ui.py`, captures 480-485, 1130-1131); not
 yet run on the phone (journey `first_boot` is written).
 
 ## Stock (`/system/priv-app/SetupWizard`, `com.hoperun.setupwizard`, versionName 11)
@@ -22,12 +22,13 @@ Buttons: Next, Back, Skip, Agree, Got it!
 
 ## Ours
 The wizard runs only while `/etc/flip/setup_pending` holds 1: `flip-firstboot` writes it on the phone's first boot
-(a phone already in use never has it), and the wizard writes 0 at its end. At most four pages, in stock's order, from
+(a phone already in use never has it; on the Vortex V3 the image itself has it), and the wizard writes 0 at its end. At most five pages, in stock's order (Minimal mode is ours), from
 the shared components and with no instruction text:
 
 | Page | Shown | Keys |
 |---|---|---|
 | SIM card | only without a SIM: "No SIM card" (a locked SIM gets the SIM lock page by itself) | Next |
+| Minimal mode | always: what it does, or "On" ([minimal-mode.md](minimal-mode.md)) | Turn on, which asks first (Turn off when on), then the next page; Next goes on as it is |
 | Wi-Fi | always: whether it is connected | Set up (the Wi-Fi networks page), Next |
 | Date & time | only when the network has not set the clock: the clock now | Set (the Date & time page), Next |
 | Ready to go! | always: "Setup complete" | Got it! |

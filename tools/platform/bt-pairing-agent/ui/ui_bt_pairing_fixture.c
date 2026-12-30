@@ -500,7 +500,7 @@ static void run_all_assertions(void)
 	agent_send_msg(&pr);
 	assert(!strcmp(page_top()->title, "Pair with device?"));
 
-	update_call(4, "+15550100200");
+	update_call(4, "+15550100200", NULL);
 	pump();
 	assert(!strcmp(page_top()->title, "Incoming call"));
 	agent_recv_msg(&act);
@@ -513,7 +513,7 @@ static void run_all_assertions(void)
 	res.cancel_reason = BT_CANCEL_INCOMING_CALL;
 	agent_send_msg(&res);
 	complete_job(jobs_n - 1, 0, synthetic_peers);
-	update_call(-1, "");
+	update_call(-1, "", NULL);
 	if (!strcmp(page_top()->title, "Incoming call") || !strcmp(page_top()->title, "Call"))
 		page_pop();
 	pump();

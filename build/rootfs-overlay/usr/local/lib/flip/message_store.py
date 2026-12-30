@@ -27,6 +27,17 @@ RADIO_UID = 1001       # the radio user: the RIL's bridge's files (docs/platform
 SPOOL_READ = 8195            # the adapter writes at most 8192 hex digits and a newline (flip-rild.c save_incoming)
 SPOOL_ENTRY = re.compile(r"[0-9A-Za-z][0-9A-Za-z_-]{0,63}(?:\.r[0-9a-f]{16})?\.pdu")
 
+# Texts between the carrier's visual voicemail and the phone (OMTP and its relatives, and the one iPhones use): never
+# shown, as stock's visual voicemail filter. One of them names the mailbox and its password.
+# T-Mobile sends them to an application port (1808), others as ordinary texts.
+VOICEMAIL_TEXT = re.compile(r"//[A-Z]{0,8}VVM:(?:STATUS|SYNC):|STATE\?state=|MBOXUPDATE\?m=")
+
+
+def application_text(alphabet, payload):
+    """The text of a message for an application port, which may be plain bytes."""
+    return bytes(payload).decode("ascii", "replace") if alphabet == "binary" else sms_pdu.text(alphabet, payload)
+
+
 # Unsent drafts (flip-message): one row per conversation key, and a head per key whose revision (the interface's
 # monotonic clock, per boot) orders saves; cleared=1 marks a tombstone that an older autosave cannot pass.
 DRAFT_SCHEMA = """CREATE TABLE IF NOT EXISTS message_drafts
@@ -224,6 +235,7 @@ class MessageStore:
                     created REAL, status INTEGER, PRIMARY KEY(message, sequence));
                 CREATE INDEX IF NOT EXISTS report_match ON outbound(reference,peer,created);
                 CREATE TABLE IF NOT EXISTS message_file_cleanup(message TEXT PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS voicemail_texts(id TEXT PRIMARY KEY, peer TEXT, body TEXT);
             """)
             if "message" not in {row[1] for row in self.db.execute("PRAGMA table_info(raw_pdus)")}:
                 self.db.execute("ALTER TABLE raw_pdus ADD COLUMN message TEXT")
@@ -427,8 +439,13 @@ class MessageStore:
                 if not sms_pdu.is_mms_push(decoded["payload"]) or not mms_notification(decoded["payload"]):
                     return None, False
                 kind = "mms"
-            body = "Multimedia message" if kind == "mms" else decoded["text"]
+            body = "Multimedia message" if kind == "mms" else application_text(decoded["alphabet"], decoded["payload"]) \
+                if kind == "data" else decoded["text"]
             peer = mms_peer(decoded["payload"]) if kind == "mms" else decoded["peer"]
+            if kind in ("message", "data") and VOICEMAIL_TEXT.match(body):
+                return self._voicemail_text(identifier, identifier, peer, body)
+            if kind == "data":
+                return None, False                  # for an application this system does not have; the raw PDU is kept
             self.db.execute("INSERT INTO messages VALUES(?,?,?,?,?,?,?)",
                 (identifier, "incoming", peer, created, body, "Unread", kind))
             return identifier, True
@@ -450,7 +467,8 @@ class MessageStore:
         if group is None:
             group = identifier
             self.db.execute("INSERT INTO messages VALUES(?,?,?,?,?,?,?)",
-                (group, "incoming", decoded["peer"], created, "Receiving multipart message...", "Receiving", decoded["kind"]))
+                (group, "incoming", decoded["peer"], created, "Receiving multipart message...", "Receiving",
+                 "service" if decoded["kind"] == "data" else decoded["kind"]))
         self.db.execute("INSERT OR IGNORE INTO parts VALUES(?,?,?,?,?,?,?)",
             (group, concat["sequence"], concat["total"], concat["reference"], decoded["alphabet"], payload, received))
         parts = list(self.db.execute("SELECT sequence,payload,alphabet FROM parts WHERE message=? ORDER BY sequence", (group,)))
@@ -464,6 +482,12 @@ class MessageStore:
             body=''.join(sms_pdu.text(r['alphabet'],r['payload']) for r in parts)
         else:
             body = sms_pdu.text(decoded["alphabet"], b"".join(r["payload"] for r in parts))
+        if decoded["kind"] == "data":
+            body = application_text(decoded["alphabet"], b"".join(r["payload"] for r in parts))
+            if VOICEMAIL_TEXT.match(body):
+                return self._voicemail_text(identifier, group, decoded["peer"], body)
+            self.db.execute("UPDATE messages SET status='Hidden' WHERE id=?", (group,))
+            return group, False
         kind = self.db.execute("SELECT kind FROM messages WHERE id=?", (group,)).fetchone()[0]
         if decoded["kind"] == "wap" or kind == "wap":
             whole = b"".join(r["payload"] for r in parts)
@@ -472,13 +496,30 @@ class MessageStore:
                 return group, False
             body, kind = "Multimedia message", "mms"
             self.db.execute("UPDATE messages SET peer=? WHERE id=?", (mms_peer(b"".join(r["payload"] for r in parts)), group))
+        if kind == "message" and VOICEMAIL_TEXT.match(body):
+            return self._voicemail_text(identifier, group, decoded["peer"], body)
         self.db.execute("UPDATE messages SET body=?,status='Unread',kind=? WHERE id=?", (body, kind, group))
         return group, True
+
+    def _voicemail_text(self, identifier, group, peer, body):
+        """Keep a visual voicemail text aside for flip-vvm, and nothing else of it: no message, no PDU."""
+        self.db.execute("INSERT INTO voicemail_texts VALUES(?,?,?)", (identifier, peer, body))
+        self.db.execute("UPDATE raw_pdus SET message=? WHERE id=?", (group, identifier))
+        self._delete_rows(group)
+        return None, False
+
+    def voicemail_texts(self):
+        return [tuple(row) for row in self.db.execute("SELECT id,peer,body FROM voicemail_texts ORDER BY rowid").fetchall()]
+
+    def voicemail_text_done(self, identifier):
+        with self.db:
+            self.db.execute("DELETE FROM voicemail_texts WHERE id=?", (identifier,))
 
     def _voicemail(self, indication):
         """Persist the network's voicemail indication: count, -1 = waiting (number
         unknown), 0 = none. Survives reboot like Android's stored indicator. The file is the radio user's
         (radio/voicemail; the RIL's bridge writes it too, docs/platform/privileges.md), "voicemail" a link to it."""
+        self.voicemail_indicated = True
         directory = self.root / "radio"
         directory.mkdir(mode=0o750, parents=True, exist_ok=True)
         path = directory / "voicemail"
@@ -503,6 +544,8 @@ class MessageStore:
         except (OSError, ValueError):
             return 0
         return value if -1 <= value <= 255 else 0
+
+    voicemail_indicated = False     # by a text this object took in (flip-sms-event)
 
     DUPLICATE_WINDOW = 3600     # seconds (stock: one hour by the service-centre timestamp, duplicate_key above); 0 turns
                                 # the duplicate rule off (host suites about other things). Fixed in production.
@@ -629,7 +672,7 @@ class MessageStore:
                     self._voicemail(decoded["mwi"])
                 if decoded["kind"] == "report":
                     message = self._report(decoded, received)
-                elif decoded["kind"] in ("type0", "data", "indicator"):
+                elif decoded["kind"] in ("type0", "indicator"):
                     message = None   # stock never shows these; the raw PDU is kept
                 elif decoded["kind"] == "unsupported":
                     self.db.execute("INSERT INTO messages VALUES(?,?,?,?,?,?,?)",

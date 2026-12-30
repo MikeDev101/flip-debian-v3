@@ -1,0 +1,9 @@
+[Unit]
+Description=Visual voicemail: one exchange with T-Mobile's service
+
+[Service]
+Type=oneshot
+# as a login with the SIM and the network can take it; the exchange itself gives up earlier
+TimeoutStartSec=300
+ExecStartPre=/bin/rm -f /run/flip-vvm/wanted
+ExecStart=/usr/local/sbin/flip-vvm sync

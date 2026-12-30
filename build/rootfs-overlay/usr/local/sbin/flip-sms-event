@@ -61,6 +61,17 @@ def retrieve(messages, events, resumed=()):
                     pass
 
 
+def voicemail(waiting):
+    """The carrier told of voicemails (its indication, or texts kept aside by the store): handed on without holding up this
+    hook. A text that does not reach vvmd stays in the store for the next text, or the next time Voicemail is opened."""
+    if waiting:
+        try:
+            subprocess.Popen(["/usr/local/sbin/flip-vvm", "texts"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             start_new_session=True, close_fds=True)
+        except OSError as error:
+            print(f"Visual voicemail not told: {error.strerror}", file=sys.stderr)
+
+
 settled = True
 auto = automatic()
 arrived, events = ([] if auto else None), None     # None: every new message announced now, MMS with Download
@@ -81,6 +92,7 @@ try:
         if given_up and events:                     # left to Download now: announced, as at a plain arrival
             flip_journal.append(events, "+FLIPSMS: received", separate=True)
         store.settle_stale_sending()
+        voicemail(store.voicemail_indicated or store.voicemail_texts())
     finally:
         store.close()
         # Hint the existing native storage-recovery policy after spool cleanup.

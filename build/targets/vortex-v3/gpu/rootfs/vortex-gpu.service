@@ -1,0 +1,12 @@
+[Unit]
+Description=Graphics chip, ready for programs started with vortex-gpu-run
+ConditionPathExists=/proc/device-tree/gpu@13000000
+After=flip-ui.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/vortex-gpu-load
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,57 @@
+#!/bin/bash
+# The HD Calling switch (Enable) while the modem runs (vortex-volte.service, when /etc/flip/volte changed):  vortex-volte apply
+#
+# On: the stock IMS programs (vortex-ims.service), then the radio off and on again: the plugin tells the modem IMS is
+# on before every radio start (mm-plugin-vortex.c radio_on_ims), the path that registers at boot and after airplane
+# mode. Telling a running radio instead left IMS unregistered after an off and on (seen on the phone, 2026-12-22).
+# In airplane mode only the programs: the radio's start does the rest.
+# Off: the modem told IMS is off, as stock's RIL does when VoLTE is switched off (its two forms, AT+EIMSPDN="onoff",0
+# and AT+EIMSCFG with every bearer off). The programs keep running until the phone stops, as stock's always do: the
+# modem needs them once IMS was on (with them stopped, it refused to power its radio down, "Phone failure" or no
+# answer to AT+EFUN=0, and airplane mode and this switch failed; seen on the phone, 2026-12-22). With VoLTE off at
+# boot they are not started at all.
+# The registration that follows reaches the status bar through the plugin (/run/flip-device/volte).
+# Nothing to do without a modem: the switch is read again at the next start.
+set -uo pipefail
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+R=${VORTEX_ROOT:-}                      # tests only, with the next
+PATH=${VORTEX_TEST_PATH:+$VORTEX_TEST_PATH:}$PATH
+
+. "$R/usr/local/lib/flip/vortex-publish"
+modem() { flip-modemd -c "$1" >/dev/null || { echo "the modem refused $1"; return 1; }; }
+
+# For Settings' HD Calling row (flip_calling_status): "Problem" (volte-problem) after a refusal here, until IMS registers
+# or the switch moves again; "Connecting" (volte-activating, until when in CLOCK_BOOTTIME seconds, as the plugin's after a
+# radio start) from the moment it is switched on, the radio's own off and on included
+problem() { publish volte-problem "$1"; }
+
+[ "${1:-}" = apply ] || { echo "usage: vortex-volte apply" >&2; exit 2; }
+if [ ! -S "$R/run/flip-modem.sock" ]; then
+	echo "no modem: applied at its start"
+	exit 0
+fi
+apply() {
+	if [ "$1" = 1 ]; then
+		publish calling-switching 0
+		publish volte-activating $(($(cut -d. -f1 "$R/proc/uptime" 2>/dev/null || echo 0) + 120))
+		systemctl start vortex-ims.service || return 1
+		[ "$(tr -d '[:space:]' 2>/dev/null <"$R/etc/flip/flight_mode")" != 1 ] || return 0
+		# never left off: a refusal puts the radio back on
+		vortex-modem radio off || { vortex-modem radio on; return 1; }
+		vortex-modem radio on
+	else
+		modem 'AT+EIMSPDN="onoff",0' && modem 'AT+EIMSCFG=0,0,0,0,0,0'
+	fi
+}
+# A change while this runs does not start it again (the path unit waits for it): the switch is read again at the end
+for _ in 1 2 3; do
+	position=0; volte_on && position=1
+	problem 0
+	apply $position; rc=$?
+	[ $rc = 0 ] || problem 1
+	now=0; volte_on && now=1
+	[ "$now" = "$position" ] && exit $rc
+done
+echo "the switch kept moving: applied up to its position before the last change"
+problem 1
+exit 1

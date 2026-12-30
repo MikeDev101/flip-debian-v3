@@ -66,9 +66,9 @@ class Groups(unittest.TestCase):
             self.assertIn(kind, texts); self.assertIn(when, texts)
 
     def test_delete_on_a_group_takes_every_call_of_it(self):
-        title, texts, _ = run(f"{LEFT},{DOWN},{DOWN},{DOWN},{DOWN},{OK}")   # ... Details, Select, Delete
+        title, texts, _ = run(f"{LEFT},{DOWN},{DOWN},{DOWN},{DOWN},{DOWN},{OK}")   # ... Details, Select, Block number, Delete
         self.assertEqual(title, "Delete calls?"); self.assertIn("3 calls", texts)
-        _, _, deleted = run(f"{LEFT},{DOWN},{DOWN},{DOWN},{DOWN},{OK},139:2500")
+        _, _, deleted = run(f"{LEFT},{DOWN},{DOWN},{DOWN},{DOWN},{DOWN},{OK},139:2500")
         self.assertEqual(sorted(deleted), ["a1", "a2", "a3"])
 
     def test_a_long_group_is_deleted_whole(self):
@@ -78,15 +78,15 @@ class Groups(unittest.TestCase):
         kept = LOG
         try:
             LOG = [(f"{n:02x}", "incoming", "Missed", "Nov 10", A, "") for n in range(1, 41)]
-            title, texts, _ = run(f"{LEFT},{DOWN},{DOWN},{DOWN},{DOWN},{OK}")
+            title, texts, _ = run(f"{LEFT},{DOWN},{DOWN},{DOWN},{DOWN},{DOWN},{OK}")
             self.assertEqual(title, "Delete calls?"); self.assertIn("40 calls", texts)
-            _, _, deleted = run(f"{LEFT},{DOWN},{DOWN},{DOWN},{DOWN},{OK},139:6000")
+            _, _, deleted = run(f"{LEFT},{DOWN},{DOWN},{DOWN},{DOWN},{DOWN},{OK},139:6000")
             self.assertEqual(len(deleted), 40)
         finally:
             LOG = kept
 
     def test_a_single_call_is_deleted_alone(self):
-        _, _, deleted = run(f"{DOWN},{LEFT},{DOWN},{DOWN},{DOWN},{DOWN},{OK},139:2500")    # Morgan Chen's row
+        _, _, deleted = run(f"{DOWN},{LEFT},{DOWN},{DOWN},{DOWN},{DOWN},{DOWN},{OK},139:2500")    # Morgan Chen's row
         self.assertEqual(deleted, ["b1"])
 
     def test_select_delete_counts_calls(self):

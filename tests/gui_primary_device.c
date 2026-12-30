@@ -14,11 +14,11 @@ int main(void)
 {
     assert(getenv("FLIPUI_FAKEFB") && getenv("FLIPUI_MOCK") && getenv("FLIP_CONTACTS"));
     plat_init();shell_init();apps_start();shell_key(K_LID,0);settle();
-    update_call(4,"+15550100100");assert(!strcmp(call_page->sk_mid,"Answer") && !strcmp(call_page->sk_right,"Silence"));
+    update_call(4,"+15550100100", NULL);assert(!strcmp(call_page->sk_mid,"Answer") && !strcmp(call_page->sk_right,"Silence"));
     assert(!lv_label_get_text(call_state_label)[0]);
     press(K_SOFT_RIGHT);assert(ring_silenced && call_state==4);
     shell_key(K_OK,1);assert(call_pending==2);shell_key(K_OK,0);settle();
-    update_call(0,"+15550100100");assert(!strcmp(call_page->title,"Call") && !strcmp(call_page->sk_mid,"Speaker"));
+    update_call(0,"+15550100100", NULL);assert(!strcmp(call_page->title,"Call") && !strcmp(call_page->sk_mid,"Speaker"));
     apps_tick();settle();lv_area_t before,after;lv_obj_get_coords(call_number_label,&before);
     press(K_SOFT_LEFT);assert(!strcmp(page_top()->title,"Options"));press(K_OK);assert(page_top()==call_page && call_muted);apps_tick();settle();lv_obj_get_coords(call_number_label,&after);assert(before.y1==after.y1);
     press(K_OK);assert(call_speaker);apps_tick();settle();lv_obj_get_coords(call_number_label,&after);assert(before.y1==after.y1);

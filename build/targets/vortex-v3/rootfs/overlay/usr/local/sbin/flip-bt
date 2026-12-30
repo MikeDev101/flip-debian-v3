@@ -1,0 +1,58 @@
+#!/bin/sh
+# Bluetooth of the phone interface on a Debian phone whose controller the kernel drives and Debian's BlueZ serves (the
+# Vortex V3: vortex_btstp, bluetooth.service): the verbs of the TCL phones' flip-bt, which the interface runs.
+#   flip-bt up       on: unblocked and powered (the controller answers Powered: yes); when it was off, the headset used
+#                    last is then connected again in the background (flip-bt-peers reconnect)
+#   flip-bt down     off: powered off and blocked; systemd-rfkill keeps the block for the next start
+#   flip-bt pause    airplane mode on: off, and remembered to come back if it was on
+#   flip-bt resume   airplane mode off: on again if it was on before or turned on since
+#   flip-bt status
+# up and down save the choice for the next start (radio-preference); exit 3: done, but not saved. 1: failed.
+set -u
+PREFERENCE=/usr/local/lib/flip/radio-preference
+. "$PREFERENCE"
+log() { echo "flip-bt: $*"; echo "flip-bt: $*" > /dev/kmsg 2>/dev/null; }
+die() { log "ERROR: $*"; exit 1; }
+powered() { LC_ALL=C timeout 4 bluetoothctl show 2>/dev/null | grep -q "^[[:space:]]*Powered: $1\$"; }
+
+up() {
+	[ -d /sys/class/bluetooth/hci0 ] || die "no Bluetooth controller (vortex-radios.service)"
+	powered yes && was_on=1 || was_on=0
+	rfkill unblock bluetooth || die "rfkill"
+	# asked of the process list: systemctl, is-active too, waits for systemd, which was seen stalled for a minute
+	pidof bluetoothd >/dev/null || systemctl start bluetooth.service || die "bluetooth.service"
+	t=10
+	while ! powered yes; do
+		[ $t -gt 0 ] || die "Bluetooth controller did not power on"
+		timeout 4 bluetoothctl power on >/dev/null 2>&1
+		sleep 1; t=$((t - 1))
+	done
+	log "on"
+	# of its own session: flip-hookd ends the group of a request whose page is closed
+	[ "$was_on" = 1 ] || setsid flip-bt-peers reconnect </dev/null >/dev/null 2>&1 &
+}
+down() {
+	timeout 4 bluetoothctl power off >/dev/null 2>&1
+	rfkill block bluetooth || die "rfkill"
+	log "off"
+}
+
+locked() {
+	mkdir -p /run/lock || die "Bluetooth lock unavailable"
+	flock -w 75 -E 75 -o /run/lock/flip-bt-operation.lock "$0" "$1"
+	status=$?
+	[ "$status" -ne 75 ] || die "Bluetooth is busy"
+	return "$status"
+}
+
+saved=0
+preference() { [ "$saved" = 0 ] || log "WARNING: done, but the choice could not be saved for the next start"; return "$saved"; }
+case "${1:-status}" in
+up|down|pause|resume) locked "_$1" ;;
+_up) up; pref_on bt || saved=3; preference ;;
+_down) pref_off bt || saved=3; down; preference ;;
+_pause) pref_pause bt || saved=3; down; preference ;;
+_resume) if pref_wanted bt; then pref_on bt || saved=3; up; fi; preference ;;
+status) rfkill list bluetooth; bluetoothctl show 2>/dev/null | head -8 ;;
+*) echo "usage: $0 up|down|pause|resume|status" >&2; exit 2 ;;
+esac

@@ -15,6 +15,8 @@ phone with real texts and calls from a far-end line (journey `ringer`).
   Notification ringtone, Dial pad tones. Stock keeps separate stream volumes (ring, media, alarm, call).
 
 ## Ours
+- Dial pad tones (`dial_tones`, on as stock): a digit, * or # in the dialer sounds its DTMF tone for 120 ms, only while the
+  ringer is on Normal and nothing else plays (`flip-audiod` `key`; stock: `ToneGenerator` at relative volume 80).
 - One volume for media and ringing ([volume.md](volume.md)): 0-15 outside calls, 1-7 in a call, shown by the volume
   keys' panel and on Settings › Sound & vibration › Volume.
 - Settings › Sound & vibration, grouped as stock: Volume (the row says the level, or Vibrate, or Silent, and opens the

@@ -1,0 +1,5 @@
+[D-BUS Service]
+Name=org.kop316.vvm
+Exec=/bin/false
+User=flip-ui
+SystemdService=vortex-vvmd.service

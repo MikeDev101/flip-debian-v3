@@ -1,0 +1,124 @@
+#!/usr/bin/python3 -B
+"""The person's own sounds for calls, messages, alarms and timers (Settings, Sound & vibration).
+
+    flip-tone add FILE       any sound or video flip-ffmpeg reads; says "OK <number>"
+    flip-tone remove NUMBER
+
+A sound is a number, FIRST to LAST (contacts, the ringtone and the timer store numbers; 1 to 9 are the shipped ones), and
+three files in FLIP_TONES_DIR (/var/lib/flip/tones): N.wav, what a call rings with, at most RING seconds; N.short.wav, for
+a message, at most SHORT seconds; N.name, its name. Made here once, so that playing one costs no decoding. N.name comes
+last: without it there is no such sound. A removed number is the last to be given again, so a contact that had it does not
+get another's sound.
+Exit 0; 1 with "ERROR <why>": not a sound, too many sounds, not enough space, not saved."""
+import errno
+import fcntl
+import os
+from pathlib import Path
+import subprocess
+import sys
+import wave
+
+for place in (os.environ.get("FLIP_LIB"), "/usr/local/lib/flip", Path(__file__).resolve().parents[3] / "build/rootfs-overlay/usr/local/lib/flip"):
+    if place and Path(place, "media_parser.py").exists():
+        sys.path.insert(0, str(place))
+        break
+import media_parser  # noqa: E402
+
+FOLDER = Path(os.environ.get("FLIP_TONES_DIR", "/var/lib/flip/tones"))
+FIRST, LAST = 10, 32
+RING, SHORT = 40, 6
+
+
+class Refused(Exception):
+    pass
+
+
+def files(number):
+    return [FOLDER / ("%d%s" % (number, ending)) for ending in (".name", ".wav", ".short.wav")]     # the name first: see remove
+
+
+def convert(source, target, seconds):
+    fade = "atrim=0:%d,afade=t=out:st=%d:d=1" % (seconds, seconds - 1)
+    arguments = ["-nostdin", "-hide_banner", "-v", "error", "-threads", "1", "-protocol_whitelist", "fd", "-max_alloc", "33554432",
+                 "-fd", "3", "-i", "fd:", "-map", "0:a:0", "-vn", "-sn", "-dn", "-t", str(seconds), "-af", fade, "-ac", "1", "-ar", "48000",
+                 "-c:a", "pcm_s16le", "-map_metadata", "-1", "-bitexact", "-f", "wav", "-y", "-fd", "4", "fd:"]
+    with open(source, "rb") as given, open(target, "w+b") as made:
+        try:
+            code, _ = media_parser.run(arguments, given.fileno(), made.fileno(), 60)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise Refused("not a sound") from error
+        made.flush()
+        os.fsync(made.fileno())
+    try:
+        with wave.open(str(target), "rb") as made:
+            whole = not code and (made.getframerate(), made.getnchannels(), made.getsampwidth()) == (48000, 1, 2) and made.getnframes() > 0
+    except (OSError, EOFError, wave.Error):
+        whole = False
+    if not whole:
+        space = os.statvfs(FOLDER)
+        raise Refused("not enough space" if space.f_bavail * space.f_frsize < 1 << 20 else "not a sound")
+
+
+def spoken_name(path):
+    text = "".join(c if c.isprintable() else " " for c in os.fsencode(Path(path).stem).decode("utf-8", "replace").replace("_", " "))
+    return " ".join(text.split()).encode()[:40].decode("utf-8", "ignore").strip() or "Sound"
+
+
+def add(path):
+    if not Path(path).is_file():
+        raise Refused("not a sound")
+    last = FOLDER / ".last"
+    try:
+        before = int(last.read_text())
+    except (OSError, ValueError):
+        before = FIRST - 1
+    size = LAST - FIRST + 1
+    order = [FIRST + (before + 1 - FIRST + i) % size for i in range(size)]
+    number = next((n for n in order if not files(n)[0].exists()), None)
+    if number is None:
+        raise Refused("too many sounds")
+    name, ring, short = files(number)
+    fresh = [(FOLDER / (".new-" + made.name), made) for made in (ring, short, name)]
+    try:
+        convert(path, fresh[0][0], RING)
+        convert(path, fresh[1][0], SHORT)
+        with open(fresh[2][0], "w", encoding="utf-8") as made:
+            made.write(spoken_name(path) + "\n"); made.flush(); os.fsync(made.fileno())
+        for made, target in fresh:
+            os.chmod(made, 0o644)                   # the call service and the audio service read them
+            os.replace(made, target)
+        last.write_text("%d\n" % number)
+        folder = os.open(FOLDER, os.O_RDONLY)
+        os.fsync(folder); os.close(folder)
+    finally:
+        for made, _ in fresh:
+            made.unlink(missing_ok=True)
+    print("OK %d" % number)
+
+
+def main(arguments):
+    number = int(arguments[1]) if len(arguments) == 2 and arguments[0] == "remove" and arguments[1].isdecimal() else 0
+    if not (len(arguments) == 2 and (arguments[0] == "add" or FIRST <= number <= LAST)):
+        print(__doc__, file=sys.stderr)
+        return 64
+    try:
+        FOLDER.mkdir(mode=0o755, exist_ok=True)
+        with open(FOLDER / ".lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if number:
+                for gone in files(number):
+                    gone.unlink(missing_ok=True)
+                print("OK %d" % number)
+            else:
+                add(arguments[1])
+    except Refused as why:
+        print("ERROR %s" % why)
+        return 1
+    except OSError as error:
+        print("ERROR %s" % ("not enough space" if error.errno == errno.ENOSPC else "not saved"))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

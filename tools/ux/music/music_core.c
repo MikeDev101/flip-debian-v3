@@ -591,6 +591,10 @@ static void retry_cancel(struct music_player *p)
     if (p->retry_armed) { p->retry_armed = false; p->fx.retry_timer(p->fx.context, 0); }
 }
 static void retry_arm(struct music_player *p, unsigned ms) { p->retry_armed = true; p->fx.retry_timer(p->fx.context, ms); }
+/* A station (internet radio) is an address in the queue where a song is a path. It has no place to go back to: a pause
+ * lets it go and playing again joins it as it is then, there is no seeking, and a lost connection is made again. */
+bool music_path_live(const char *path) { return path && path[0] && path[0] != '/'; }
+bool music_live(const struct music_player *p) { return music_path_live(music_current(p)); }
 static void stream_drop(struct music_player *p)
 {
     p->control = MUSIC_CONTROL_NONE;                  /* an answer still on its way is for a stream that is gone */
@@ -619,6 +623,7 @@ static unsigned step(struct music_player *p, int direction);
 static void start(struct music_player *p, unsigned offset)
 {
     stream_drop(p); retry_cancel(p);
+    if (music_live(p)) offset = 0;
     /* A file replaced, removed or on another card since the library read it is never played: the next one is,
      * and a queue with none left stops. */
     for (unsigned tried = 0; p->fx.playable && !p->fx.playable(p->fx.context, p->queue[p->current]); tried++) {
@@ -685,12 +690,12 @@ static void hold(struct music_player *p)                  /* stop the clock wher
 void music_pause(struct music_player *p)
 {
     if (p->control) return;                           /* an answer is awaited: the key is taken, nothing queued */
-    retry_cancel(p); p->resume_after_call = false;
-    if (p->state == MUSIC_PLAYING) {
+    retry_cancel(p); p->retries = 0; p->resume_after_call = false;
+    if (p->state == MUSIC_PLAYING && !music_live(p)) {
         p->control = MUSIC_CONTROL_PAUSE; p->fx.pause(p->fx.context);   /* paused when the service says so */
         return;
-    } else if (p->state == MUSIC_STARTING) {
-        stream_drop(p); p->state = MUSIC_PAUSED;           /* nothing was heard yet: start again from here */
+    } else if (music_active(p)) {                          /* nothing was heard yet: start again from here; or a station */
+        stream_drop(p); p->state = MUSIC_PAUSED;
     } else return;
     changed(p);
 }
@@ -705,12 +710,12 @@ void music_toggle(struct music_player *p)
 {
     if (p->control) return;
     if (music_active(p)) { music_pause(p); return; }
-    retry_cancel(p); p->resume_after_call = false;
+    retry_cancel(p); p->retries = 0; p->resume_after_call = false;
     if (p->count) resume(p);
 }
 static unsigned step(struct music_player *p, int direction)
 {
-    if (p->mode == MUSIC_SHUFFLE && p->order) {
+    if (p->mode == MUSIC_SHUFFLE && p->order && !music_live(p)) {   /* stations are changed in the list's order */
         if (direction > 0 && p->order_at + 1 >= p->count) {   /* every song played once: a new round */
             shuffle(p, false);
             if (!p->order) return (p->current + 1) % p->count;   /* no memory for a new round: in order */
@@ -724,19 +729,19 @@ static unsigned step(struct music_player *p, int direction)
 void music_next(struct music_player *p)
 {
     if (!p->count) return;
-    p->resume_after_call = false;
+    p->resume_after_call = false; p->retries = 0;
     p->current = step(p, 1); start(p, 0);
 }
 void music_previous(struct music_player *p)
 {
     if (!p->count) return;
-    p->resume_after_call = false;
-    if (music_position(p) >= 5000) { music_seek(p, 0); return; }     /* stock: restart the song after 5 s */
+    p->resume_after_call = false; p->retries = 0;
+    if (!music_live(p) && music_position(p) >= 5000) { music_seek(p, 0); return; }     /* stock: restart the song after 5 s */
     p->current = step(p, -1); start(p, 0);
 }
 void music_seek(struct music_player *p, unsigned position)
 {
-    if (!p->count) return;
+    if (!p->count || music_live(p)) return;
     if (p->duration_ms && position >= p->duration_ms) { music_next(p); return; }   /* stock scanForward: next */
     if (music_active(p)) { start(p, position); p->count_play = false; return; }   /* a seek is not a new play */
     stream_drop(p); p->base_ms = position; if (p->state == MUSIC_STOPPED) p->state = MUSIC_PAUSED;
@@ -744,8 +749,13 @@ void music_seek(struct music_player *p, unsigned position)
 }
 void music_stop(struct music_player *p)
 {
-    stream_drop(p); retry_cancel(p); p->resume_after_call = false;
-    p->state = MUSIC_STOPPED; p->base_ms = 0; changed(p);
+    stream_drop(p); retry_cancel(p); free_queue(p);
+    p->resume_after_call = false; p->failures = 0; p->retries = 0; p->interrupted_at = 0;
+    p->state = MUSIC_STOPPED; p->base_ms = p->duration_ms = 0; changed(p);
+}
+bool music_paused(const struct music_player *p)
+{
+    return p->count && p->state == MUSIC_PAUSED && !p->resume_after_call && !p->in_call && !p->in_transient && !p->retry_armed;
 }
 void music_set_mode(struct music_player *p, enum music_mode mode)
 {
@@ -763,7 +773,8 @@ unsigned music_scan_target(unsigned from, unsigned held, bool forward, unsigned 
 void music_stream_playing(struct music_player *p, long long started)
 {
     if (p->state != MUSIC_STARTING) return;
-    p->state = MUSIC_PLAYING; p->clock_from = started; p->failures = 0; p->retries = 0;
+    p->state = MUSIC_PLAYING; p->clock_from = started; p->failures = 0;
+    if (!music_live(p)) p->retries = 0;                /* a station: once it has played a while (live_lost) */
     if (p->count_play && p->fx.played) p->fx.played(p->fx.context, p->queue[p->current]);
     p->count_play = false;
     changed(p);
@@ -786,10 +797,32 @@ void music_control_done(struct music_player *p, enum music_ack ack)
     if (p->fx.played) p->fx.played(p->fx.context, p->queue[p->current]);   /* stock play(): a resume is a play */
     changed(p);
 }
+/* A station's stream ended by itself: the connection was lost, or never made. It is made again, "Connecting" meanwhile,
+ * after 1, 2, 4, 8, 15 and 15 s; then it is given up, paused. One that never played in this row of attempts is not a
+ * lost one: said at once (a wrong address, no connection). Never another station instead: this one was chosen. */
+#define LIVE_RETRIES 6
+#define LIVE_STEADY_MS 30000
+static void live_lost(struct music_player *p)
+{
+    static const unsigned wait[LIVE_RETRIES] = {1000, 2000, 4000, 8000, 15000, 15000};
+    bool played = p->state == MUSIC_PLAYING;
+    if (played && now(p) - p->clock_from >= LIVE_STEADY_MS) p->retries = 0;
+    if ((played || p->retries) && p->retries < LIVE_RETRIES) {
+        p->state = MUSIC_STARTING; p->base_ms = 0;
+        retry_arm(p, wait[p->retries++]);
+    } else {
+        p->retries = 0; p->state = MUSIC_PAUSED; p->base_ms = 0;
+        p->fx.notice(p->fx.context, "Station unavailable");
+    }
+    changed(p);
+}
 void music_stream_ended(struct music_player *p, enum music_end how)
 {
     if (!p->stream_alive) return;                      /* the end of a stream already given up */
     p->stream_alive = false; p->control = MUSIC_CONTROL_NONE; p->fx.release_timer(p->fx.context, false);
+    if (music_live(p) && (how == MUSIC_END_FINISHED || how == MUSIC_END_DECODER_FAILED || how == MUSIC_END_UNDECODABLE)) {
+        live_lost(p); return;
+    }
     switch (how) {
     case MUSIC_END_FINISHED:
         if (p->mode != MUSIC_REPEAT_ONE) p->current = step(p, 1);
@@ -840,7 +873,8 @@ void music_retry(struct music_player *p)
 {
     if (!p->retry_armed) return;
     p->retry_armed = false;
-    if (p->state == MUSIC_PAUSED && p->count && !p->in_call && !p->in_transient) start(p, p->base_ms);
+    bool waiting = p->state == MUSIC_PAUSED || (p->state == MUSIC_STARTING && !p->stream_alive);   /* or a lost station */
+    if (waiting && p->count && !p->in_call && !p->in_transient) start(p, p->base_ms);
 }
 void music_headset(struct music_player *p, bool plugged)
 {
@@ -879,7 +913,9 @@ static void queue_drop(struct music_player *p, bool (*gone)(const char *path, co
     p->duration_ms = p->fx.duration ? p->fx.duration(p->fx.context, p->queue[p->current]) : p->duration_ms;
     changed(p);
 }
-static bool not_in_library(const char *path, const void *library) { return music_library_find(library, path) < 0; }
+static bool not_in_library(const char *path, const void *library) { return !music_path_live(path) && music_library_find(library, path) < 0; }
 static bool same_path(const char *path, const void *removed) { return !strcmp(path, removed); }
 void music_library_changed(struct music_player *p, const struct music_library *library) { queue_drop(p, not_in_library, library); }
+static bool a_station(const char *path, const void *unused) { (void)unused; return music_path_live(path); }
+void music_stations_removed(struct music_player *p) { queue_drop(p, a_station, NULL); }
 void music_song_removed(struct music_player *p, const char *path) { if (path) queue_drop(p, same_path, path); }

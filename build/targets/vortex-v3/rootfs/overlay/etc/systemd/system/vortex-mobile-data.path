@@ -1,0 +1,9 @@
+[Unit]
+Description=The Mobile data and Roaming switches, and the SIM
+
+# Made by flip-mm-status when a switch moved and by vortex-modem when the SIM is ready; removed by the service
+[Path]
+PathExists=/run/vortex-modem/data-changed
+
+[Install]
+WantedBy=paths.target

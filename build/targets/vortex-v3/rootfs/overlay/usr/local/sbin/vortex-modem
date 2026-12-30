@@ -1,0 +1,251 @@
+#!/bin/bash
+# The modem on the phone, without a computer (vortex-modem.service, docs/platform/vortex-v3/MODEM-KERNEL-INTEGRATION.md):
+#
+#   vortex-modem check    may the modem be started now? 0 yes, 1 no (says why)
+#   vortex-modem start    calibration copies and stock file services, modem, radio on, SIM ready
+#   vortex-modem stop     everything start did, undone; nothing when the modem was started by somebody else
+#   vortex-modem radio [on|off]   airplane mode (flip-flight): ends when the radio is there. Without a word: what it is.
+#                         3: no modem to switch
+#   vortex-modem unlock   while the SIM wants its PIN: the interface's commands reach it, until it is open and
+#                         ModemManager has the modem (vortex-sim-lock.service, which start and radio start)
+#
+# One start per boot: the modem's image is staged by the bootloader only. A start that takes the phone down with it is
+# not repeated at the next boot, only at the one after, so it never becomes a boot loop.
+# ModemManager gets the AT port and the network links only once the SIM is ready (/run/vortex-modem/ready, 78-vortex-modemmanager.rules):
+# asking about SIM locks before that makes the modem's firmware jump to address 0. It is not started from here.
+set -euo pipefail
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+R=${VORTEX_ROOT:-}                      # tests only
+PATH=${VORTEX_TEST_PATH:+$VORTEX_TEST_PATH:}$PATH
+NODE=$R/sys/bus/platform/devices/10014000.modem
+RUN=$R/run/vortex-modem
+W=$R/run/vccci-stock                    # phone-services.sh's folder
+STARTED=$R/run/vortex-ccci/started      # shared with scripts/vortex-ccci-module.sh
+MARK=$R/var/lib/vortex-modem/starting   # the boot whose start has not ended
+LIB=$R/usr/local/lib/vortex-modem
+STOCK=$LIB/stock                        # private, optional: scripts/vortex-ccci-stock/services.sh pack
+WATCHDOG=$R/sys/class/watchdog/watchdog0/state
+READY_S=${VORTEX_READY_S:-170}                             # the driver gives handshake 1 30 s and handshake 2 120 s
+
+no() { echo "modem not started: $*"; exit 1; }
+state() { cat "$NODE/state" 2>/dev/null || echo unbound; }
+boot_id() { cat "$R/proc/sys/kernel/random/boot_id"; }
+
+check() {
+	local mode
+	mode=$(vortex-boot-mode)
+	[ "$mode" = normal ] || no "this is a $mode boot"
+	# a module (CONFIG_VORTEX_CCCI=m, blacklisted: loaded by name only, here); its options from the kernel command line
+	modprobe vortex_ccci 2>/dev/null || [ -e "$NODE/control" ] || no "the modem driver does not load"
+	for _ in $(seq 20); do [ -e "$NODE/control" ] && break; sleep 0.25; done
+	[ -w "$NODE/control" ] || no "the driver has no modem: the bootloader left none (a charging boot does that)"
+	[ "$(state)" = md1:0 ] || no "its state is $(state)"
+	[ ! -e "$STARTED" ] && [ ! -e "$W/up" ] || no "it was already started in this boot"
+	[ -s "$STOCK/SHA256SUMS" ] || no "the stock file services are not installed"
+	if [ -e "$MARK" ]; then
+		rm -f "$MARK"; sync "${MARK%/*}"
+		no "the last start ended with the phone going down; the next boot tries again"
+	fi
+}
+
+# The hardware watchdog resets the phone if starting the modem hangs it. Fed from here until the start has ended.
+guard_on() {
+	touch "$RUN/guard"
+	(
+		trap 'rm -f "$RUN/guard"' TERM
+		exec 3>"$R/dev/watchdog"
+		end=$((SECONDS + READY_S + 30))
+		while [ -e "$RUN/guard" ] && [ $SECONDS -lt $end ]; do printf . >&3; sleep 1; done
+		printf V >&3
+	) &
+	GUARD=$!
+	sleep 1
+	grep -qx active "$WATCHDOG" || { echo "the watchdog did not arm" >&2; return 1; }
+}
+guard_off() {
+	rm -f "$RUN/guard"
+	[ -z "${GUARD:-}" ] || wait "$GUARD" || true
+	GUARD=
+}
+
+power_on() {
+	local end=$((SECONDS + READY_S)) seen=
+	echo start >"$NODE/control"
+	while [ $SECONDS -lt $end ]; do
+		case $(state) in
+		md1:4) return 0 ;;
+		md1:1 | md1:3) seen=1 ;;
+		md1:0) [ -z "$seen" ] && [ $SECONDS -lt $((end - READY_S + 5)) ] || break ;;
+		*) break ;;
+		esac
+		sleep 0.5
+	done
+	echo "the modem did not become ready: $(state)" >&2
+	return 1
+}
+
+# The network links of the modem (it says which one a connection uses, and changes between them), and a guard on them:
+# nothing from outside reaches the phone's servers (sshd listens on every address). What arrives on a link for a port
+# below the ones outgoing connections use is dropped. Routing rules, because the phone has no nft; rules are read in
+# order, so the table with the phone's own addresses moves behind them. Interfaces that come later are guarded by name.
+# Each also answers to the stock name ccmni<link> (an alternative name): the stock IMS programs look links up by it.
+# ModemManager needs link 0 to keep the name the driver gives it (it is how it tells it from the others).
+# vortex-ims-link lifts the guard on the IMS link while it is up.
+LINKS="wwan0 wwan0-1 wwan0-2 wwan0-3"
+links_up() {
+	local dev v proto n
+	for v in -4 -6; do
+		ip $v rule show pref 2 | grep -q . || ip $v rule add pref 2 lookup local
+		while ip $v rule del pref 1 2>/dev/null; do :; done
+		for dev in $LINKS; do
+			for proto in tcp udp; do ip $v rule add pref 1 iif "$dev" ipproto $proto dport 1-32767 blackhole; done
+		done
+		while ip $v rule del pref 0 2>/dev/null; do :; done
+	done
+	for dev in $LINKS; do
+		n=${dev#wwan0}; n=${n#-}; n=${n:-0}
+		[ -e "$R/sys/class/net/$dev" ] || ip link add "$dev" parentdev wwan0 type wwan linkid "$n" || return 1
+		[ -e "$R/sys/class/net/ccmni$n" ] || ip link property add dev "$dev" altname "ccmni$n" || return 1
+	done
+}
+# The reverse, in the order that never leaves the phone without its own addresses.
+links_down() {
+	local dev v
+	for dev in ${LINKS#wwan0 }; do ip link del "$dev" 2>/dev/null || true; done
+	for v in -4 -6; do
+		ip $v rule show pref 0 | grep -q . || ip $v rule add pref 0 lookup local || continue
+		while ip $v rule del pref 1 2>/dev/null; do :; done
+		while ip $v rule del pref 2 2>/dev/null; do :; done
+	done
+}
+
+flight_mode() { [ "$(tr -d '[:space:]' 2>/dev/null <"$R/etc/flip/flight_mode")" = 1 ]; }
+
+# Only while ModemManager does not have the port, and one at a time: start, and the airplane switch during it.
+at() {
+	# the driver says ready just before it makes the port
+	for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e "$R/dev/wwan0at0" ] && break; sleep 0.5; done
+	python3 "$LIB/vortex-ccci-at.py" "$1"
+}
+locked() { mkdir -p "$RUN"; (flock 9; "$@") 9>"$RUN/lock"; }
+
+# The modem's own word that its radio is off; one that is on is turned off.
+silence() { at off || { echo "airplane mode, but the modem does not say that its radio is off" >&2; return 1; }; }
+
+# The SIM started and the port handed to ModemManager; in airplane mode with the radio left off (AT+CFUN=4, as the stock
+# RIL starts there), so that IMS has the modem for Wi-Fi calling and the airplane switch goes through ModemManager.
+ready() {
+	local rc=0 radio="radio on"
+	if flight_mode; then
+		silence || return 1
+		radio="radio off (airplane mode)"
+		at standby || rc=$?
+		[ $rc != 0 ] || silence || return 1
+	else
+		at handover || rc=$?
+	fi
+	[ "$(state)" = md1:4 ] || { echo "the modem stopped after $radio: $(state)" >&2; return 1; }
+	case $rc in
+	0)	# the port changes hands: not while the other one still has it
+		[ -n "${UNLOCKING:-}" ] || [ ! -e "$RUN/sim-locked" ] || systemctl stop vortex-sim-lock.service
+		rm -f "$RUN/sim-locked"
+		links_up || { echo "the network links or their guard could not be set up" >&2; return 1; }
+		touch "$RUN/ready" "$RUN/data-changed"          # the second: vortex-mobile-data.path
+		udevadm trigger --action=change --subsystem-match=wwan --subsystem-match=net --parent-match="$NODE"
+		echo "modem on, $radio, SIM ready" ;;
+	3)	echo "modem on, $radio, no usable SIM: ModemManager stays away from it" ;;
+	4)	touch "$RUN/no-sim"     # flip-mm-status tells the interface
+		echo "modem on, $radio, no SIM: ModemManager stays away from it" ;;
+	5)	touch "$RUN/sim-locked" # as above; vortex-sim-lock removes it
+		systemctl start --no-block vortex-sim-lock.service
+		echo "modem on, $radio, the SIM wants its PIN: ModemManager stays away from it until then" ;;
+	*)	echo "the modem did not take the radio command ($radio)" >&2; return 1 ;;
+	esac
+}
+
+# Without the port ModemManager's (no usable SIM, or the SIM locked at start): its first radio-on goes the way of a boot.
+power() { mmcli -m any -K 2>/dev/null | sed -nE 's/^modem\.generic\.power-state +: //p'; }
+radio() {
+	local want=on
+	[ "${1:-on}" = on ] || want=low
+	[ "$(state)" = md1:4 ] || { echo "no modem: $(state)" >&2; return 3; }
+	if [ $# = 0 ]; then
+		if [ ! -e "$RUN/ready" ]; then
+			at power >/dev/null || want=$?
+			case $want in on) echo off ;; 5) echo on ;; *) return 3 ;; esac
+			return 0
+		fi
+		case $(power) in on) echo on ;; low | off) echo off ;; *) return 3 ;; esac
+		return 0
+	fi
+	if [ ! -e "$RUN/ready" ]; then
+		# not ModemManager's: no usable SIM, or one still locked
+		[ "$1" = on ] || { silence || return 1; echo "radio off"; return 0; }
+		ready
+		[ -e "$RUN/ready" ] || return 0         # no usable SIM; ready said so
+	fi
+	nmcli radio wwan "$1"
+	for _ in $(seq "${VORTEX_RADIO_S:-30}"); do
+		if [ "$(power)" = $want ]; then echo "radio $1"; return 0; fi
+		sleep 1
+	done
+	echo "the radio is not $1" >&2
+	return 1
+}
+
+# "Searching" until ModemManager has the modem and says itself what it does
+settled() {
+	for _ in $(seq "${VORTEX_RADIO_S:-30}"); do [ -e "$RUN/ready" ] && [ -z "$(power)" ] || break; sleep 1; done
+	rm -f "$RUN/starting"
+}
+
+unlock() {
+	"$LIB/vortex-sim-lock" "$R/dev/wwan0at0" "$RUN/lock"
+	UNLOCKING=1
+	touch "$RUN/starting"
+	trap 'rm -f "$RUN/starting"' EXIT
+	locked ready
+	settled
+}
+
+stop() {
+	[ -e "$RUN/owned" ] || return 0
+	systemctl stop vortex-sim-lock.service || true
+	rm -f "$RUN/ready" "$RUN/no-sim" "$RUN/sim-locked" "$RUN/starting"
+	guard_off
+	links_down
+	"$LIB/phone-services.sh" down || true
+	[ "$(state)" = unbound ] || echo stop >"$NODE/control" || true
+	# only this boot's mark: it says the phone survived. Another boot's is check's to read.
+	if [ "$(cat "$MARK" 2>/dev/null)" = "$(boot_id)" ]; then rm -f "$MARK"; sync "${MARK%/*}"; fi
+	rm -f "$RUN/owned"
+}
+
+start() {
+	check
+	(cd "$STOCK" && sha256sum -c --quiet SHA256SUMS) || { echo "the stock file services are damaged" >&2; exit 1; }
+	mkdir -p "$RUN" "${STARTED%/*}" "${MARK%/*}"
+	mkdir -p -m 0700 "$W"
+	touch "$RUN/owned" "$RUN/starting"      # the second: "Searching" in the status bar, not "No service"
+	trap stop EXIT
+	trap 'exit 1' TERM INT
+	ln -sf "$STOCK/payload.tgz" "$STOCK/property-sink" "$W/"
+	"$LIB/phone-services.sh" up
+	"$LIB/phone-services.sh" arm
+	boot_id >"$MARK"
+	sync "$MARK" "${MARK%/*}"
+	touch "$STARTED"
+	guard_on
+	power_on
+	guard_off
+	locked ready
+	rm -f "$MARK"; sync "${MARK%/*}"
+	settled
+	trap - EXIT
+}
+
+case ${1:-} in
+check | start | stop | unlock) "$1" ;;
+radio) case ${2-} in "") locked radio ;; on | off) locked radio "$2" ;; *) exit 2 ;; esac ;;
+*) sed -n '4,10s/^# *//p' "$0" >&2; exit 2 ;;
+esac

@@ -143,6 +143,12 @@ static void clock_was_set(void *unused) { (void)unused; update(true); }
 /* The RTC's power-on alarm at DEADLINE - POWER_ON_LEAD_S (none: DEADLINE < 0); written only when it changes. */
 static void power_on_alarm(time_t deadline)
 {
+#ifdef FLIP_HAVE_NATIVE_DRM
+	const char *native = getenv("FLIPUI_DRM");
+	if (native && !strcmp(native, "1"))
+		return;
+#endif
+
 	static time_t written = -2;
 	time_t at = deadline >= 0 ? deadline - POWER_ON_LEAD_S : 0;
 	if (getenv("FLIPUI_MOCK") || at == written) return;     /* host tests: the phone's RTC is not theirs */
@@ -645,15 +651,12 @@ static void stopwatch_save(void)
 static int tone_choice(void)
 {
 	int tone = settings_read_int("timer_sound", TIMER_TONE_DEFAULT);         /* 0: Silent, else a licensed tone */
-	return tone >= 0 && tone <= FLIP_TONES ? tone : TIMER_TONE_DEFAULT;
+	return tone_or(tone, TIMER_TONE_DEFAULT);
 }
 static const char *timer_sound(void)
 {
-	static char path[48];
-	int tone = tone_choice();
-	if (!tone) return "";
-	snprintf(path, sizeof path, "/usr/share/flip/ringtones/%d.wav", tone);
-	return path;
+	static char path[160];
+	return tone_get(tone_choice(), false, path, sizeof path, NULL, 0) ? path : "";
 }
 static bool timer_vibrate(void) { return settings_read_int("timer_vibrate", 0) == 1; }      /* AOSP: off */
 
@@ -883,11 +886,8 @@ struct editor { unsigned id; struct alarm draft; lv_obj_t *time, *repeat, *sound
 static const char *sound_name(const char *path, char *out, size_t size)
 {
 	if (!path[0]) return "Silent";                                                /* stock silent_ringtone_title */
-	for (unsigned tone = 1; tone <= FLIP_TONES; tone++) {
-		char licensed[48];
-		snprintf(licensed, sizeof licensed, "/usr/share/flip/ringtones/%u.wav", tone);
-		if (!strcmp(path, licensed)) return flip_tone_names[tone - 1];
-	}
+	int number = tone_of(path);
+	if (number) return tone_get(number, false, NULL, 0, out, size) ? out : "Default";       /* removed: the audio service's own tone */
 	const char *base = strrchr(path, '/');
 	snprintf(out, size, "%s", base ? base + 1 : path);
 	char *dot = strrchr(out, '.');
@@ -991,28 +991,33 @@ static void repeat_open(struct editor *e)
 	page_set_softkeys(p, "", "Change", "Back");
 }
 /* Sound: Silent, the licensed tones, the stock alarm sounds if extracted */
-struct sound_choice { struct editor *e; unsigned count; char path[24][160]; };
+struct sound_choice { struct editor *e; unsigned count; char path[TONES_MAX + 21][160]; };
 static bool sound_chosen(unsigned index, void *user)
 {
 	struct sound_choice *c = user;
 	if (index < c->count) snprintf(c->e->draft.sound, sizeof c->e->draft.sound, "%s", c->path[index]);
 	return true;
 }
+static void sound_added(int number, void *user)
+{
+	struct sound_choice *c = user;
+	tone_get(number, false, c->e->draft.sound, sizeof c->e->draft.sound, NULL, 0);
+	page_t *p = page_top();
+	if (p && p->ctx == c->e) editor_summaries(p);
+}
 static int by_name(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 static void sound_open(struct editor *e)
 {
 	static struct sound_choice c;
-	static char names[24][48];
-	struct page_sound sounds[24];
+	static char names[TONES_MAX + 21][48];
+	struct page_sound sounds[TONES_MAX + 21]; int numbers[TONES_MAX + 1];
 	c.e = e; c.count = 0;
 	sounds[c.count] = (struct page_sound){"Silent", NULL}; c.path[c.count++][0] = 0;
-	for (unsigned tone = 1; tone <= FLIP_TONES; tone++) {
-		snprintf(c.path[c.count], sizeof c.path[0], "/usr/share/flip/ringtones/%u.wav", tone);
-		sounds[c.count] = (struct page_sound){flip_tone_names[tone - 1], c.path[c.count]}; c.count++;
-	}
+	for (unsigned end = tone_rows(sounds, numbers, 1, 1, false); c.count < end; c.count++)
+		snprintf(c.path[c.count], sizeof c.path[0], "%s", sounds[c.count].path);
 	DIR *d = opendir(STOCK_ALARMS);
-	char *files[24]; unsigned found = 0;
-	for (struct dirent *f; d && (f = readdir(d)) && found < 24 - c.count;) {
+	char *files[20]; unsigned found = 0;
+	for (struct dirent *f; d && (f = readdir(d)) && found < 20;) {
 		size_t n = strlen(f->d_name);
 		char *copy = n > 4 && n < 40 && !strcmp(f->d_name + n - 4, ".wav") && f->d_name[0] != '.' ? strdup(f->d_name) : NULL;
 		if (copy) files[found++] = copy;
@@ -1028,6 +1033,7 @@ static void sound_open(struct editor *e)
 	unsigned selected = c.count;
 	for (unsigned i = 0; i < c.count; i++) if (!strcmp(c.path[i], e->draft.sound)) selected = i;
 	page_sound_picker("Sound", sounds, c.count, selected, sound_chosen, &c);       /* stock alarm_add_ringtone / sound */
+	page_sound_more("Select", sound_added);
 }
 /* Label */
 static void label_save(page_t *p)
@@ -1113,8 +1119,9 @@ static void setting_changed(lv_event_t *event, const char *name, const int *valu
 static void silence_changed(lv_event_t *event) { setting_changed(event, "alarm_silence", SILENCES, 6, silence_minutes()); arm(); }
 static void snooze_changed(lv_event_t *event) { setting_changed(event, "alarm_snooze", SNOOZES, 4, snooze_minutes()); }
 static void keys_changed(lv_event_t *event) { setting_changed(event, "alarm_volume_keys", KEYS, 3, volume_keys()); }
-static const int TONES[] = {0, 1, 2, 3}, SWITCH[] = {0, 1};
-static void tone_changed(lv_event_t *event) { setting_changed(event, "timer_sound", TONES, FLIP_TONES + 1, tone_choice()); }
+static int timer_tones[TONES_MAX + 1]; static unsigned timer_tone_count;       /* 0: Silent */
+static const int SWITCH[] = {0, 1};
+static void tone_changed(lv_event_t *event) { setting_changed(event, "timer_sound", timer_tones, timer_tone_count, tone_choice()); }
 static void vibrate_changed(lv_event_t *event) { setting_changed(event, "timer_vibrate", SWITCH, 2, timer_vibrate()); }
 static unsigned index_of(const int *values, unsigned count, int value)
 {
@@ -1131,9 +1138,11 @@ static void settings_page(void)
 	page_choice_row(p, "Snooze length", "5 minutes\n10 minutes\n15 minutes\n20 minutes",
 			index_of(SNOOZES, 4, snooze_minutes()), snooze_changed);              /* stock settings_snooze */
 	page_choice_row(p, "Volume buttons", "Silence\nSnooze\nStop", (unsigned)volume_keys(), keys_changed);
-	char tones[128] = "Silent";                                                  /* stock TIMER: Sound, Vibrate */
-	for (unsigned tone = 0; tone < FLIP_TONES; tone++) snprintf(tones + strlen(tones), sizeof tones - strlen(tones), "\n%s", flip_tone_names[tone]);
-	page_choice_row(p, "Timer sound", tones, (unsigned)tone_choice(), tone_changed);
+	struct page_sound rows[TONES_MAX + 1];
+	char tones[(TONES_MAX + 1) * TONE_NAME] = "Silent";                          /* stock TIMER: Sound, Vibrate */
+	timer_tone_count = tone_rows(rows, timer_tones, 1, 1, false);
+	for (unsigned i = 1; i < timer_tone_count; i++) snprintf(tones + strlen(tones), sizeof tones - strlen(tones), "\n%s", rows[i].name);
+	page_choice_row(p, "Timer sound", tones, index_of(timer_tones, timer_tone_count, tone_choice()), tone_changed);
 	page_choice_row(p, "Timer vibrate", "Off\nOn", timer_vibrate(), vibrate_changed);
 	page_set_softkeys(p, "", "", "Back");
 }

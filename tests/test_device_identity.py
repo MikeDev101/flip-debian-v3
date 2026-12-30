@@ -90,7 +90,8 @@ class OwnNumber(unittest.TestCase):
 
 class Status(unittest.TestCase):
     """The Status page's facts from the adapter's answers (fictional identities)."""
-    ANSWERS = {'AT+CGSN': '001010123456789\nOK\n', 'AT+ICCID?': '+ICCID: 8901000000000000019F\nOK\n', 'AT+CIREG?': '+CIREG: 2,1,7\nOK\n'}
+    ANSWERS = {'AT+CGSN': '001010123456789\nOK\n', 'AT+ICCID?': '+ICCID: 8901000000000000019F\nOK\n', 'AT+CIREG?': '+CIREG: 2,1,7\nOK\n',
+               'AT+CGMR': '+CGMR: MOLY.LR12A.R3.MP.V000.P0, 2024/01/02 03:04\nOK\n'}
 
     def facts(self, **changed):
         answers = dict(self.ANSWERS, **{'AT+' + key.replace('_Q', '?'): value for key, value in changed.items()})
@@ -105,8 +106,9 @@ class Status(unittest.TestCase):
 
     def test_imei_iccid_and_ims_state(self):
         facts, asked = self.facts()
-        self.assertEqual(facts, {'imei': '001010123456789', 'iccid': '8901000000000000019', 'ims': 'Registered'})
-        self.assertEqual(sorted(asked), ['AT+CGSN', 'AT+CIREG?', 'AT+ICCID?'])     # and nothing else is asked (no IMSI)
+        self.assertEqual(facts, {'imei': '001010123456789', 'iccid': '8901000000000000019', 'ims': 'Registered',
+                                 'baseband': 'MOLY.LR12A.R3.MP.V000.P0'})
+        self.assertEqual(sorted(asked), ['AT+CGMR', 'AT+CGSN', 'AT+CIREG?', 'AT+ICCID?'])     # and nothing else is asked (no IMSI)
         self.assertEqual(self.facts(CIREG_Q='+CIREG: 2,0\nOK\n')[0]['ims'], 'Not registered')
         self.assertEqual(self.facts(CGSN='+CGSN: "001010123456789"\nOK\n')[0]['imei'], '001010123456789')
 
@@ -117,6 +119,7 @@ class Status(unittest.TestCase):
         self.assertEqual((facts['imei'], facts['iccid']), ('001010123456789', ''))
         facts, _ = self.facts(CIREG_Q='OK\n', CGSN='12345\nOK\n')             # no state line; a number too short
         self.assertEqual((facts['imei'], facts['ims']), ('', ''))
+        self.assertEqual(self.facts(CGMR='ERROR\n')[0]['baseband'], '')
 
 
 class Label(unittest.TestCase):
@@ -126,10 +129,12 @@ class Label(unittest.TestCase):
 
     def facts(self, device='Gflip6_NA_OM', trace='ro.tct.trace.datahdt=5EJ\nro.tct.curef=4058G-2A9CUS1\n',
               cmdline='console=tty0 androidboot.serialno=SYNTHSERIAL0001 androidboot.bootreason=reboot\n',
-              cgsn='001010123456789\nOK\n'):
+              cgsn='001010123456789\nOK\n', proinfo=None):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
-            paths = {name: Path(tmp) / name for name in ('props', 'trace', 'cmdline')}
+            paths = {name: Path(tmp) / name for name in ('props', 'trace', 'cmdline', 'proinfo')}
+            if proinfo is not None:
+                paths['proinfo'].write_bytes(proinfo)
             for name, text in (('props', device and f'ro.product.model=4058X\nro.product.device={device}\n'),
                                ('trace', trace), ('cmdline', cmdline)):
                 if text is not None:
@@ -141,14 +146,16 @@ class Label(unittest.TestCase):
                 if isinstance(cgsn, Exception):
                     raise cgsn
                 return cgsn
-            facts = tool.label_facts(query, str(paths['props']), str(paths['trace']), str(self.TABLE), str(paths['cmdline']))
+            facts = tool.label_facts(query, str(paths['props']), str(paths['trace']), str(self.TABLE), str(paths['cmdline']),
+                                     str(paths['proinfo']))
         return facts, asked
 
     def test_the_rows_in_stock_order(self):
         facts, asked = self.facts()
         self.assertEqual(list(facts.items()), [
             ('model', '4058X'), ('manufactured', '20260105'), ('cu_reference', '4058G-2A9CUS1'), ('bt_declaration', 'D044937'),
-            ('fcc_id', '2ACCJN059'), ('serial', 'SYNTHSERIAL0001'), ('imei', '001010123456789'), ('canada_ic', '')])
+            ('fcc_id', '2ACCJN059'), ('serial', 'SYNTHSERIAL0001'), ('imei', '001010123456789'), ('canada_ic', ''),
+            ('hac', ''), ('sar_head', ''), ('sar_body', ''), ('part15', '')])
         self.assertEqual(asked, ['AT+CGSN'])                     # the IMEI only: no SIM identity is asked for
 
     def test_every_model_its_own_label(self):
@@ -157,6 +164,16 @@ class Label(unittest.TestCase):
         self.assertEqual(self.facts('Gflip6_CAN')[0]['canada_ic'], '9238A-0112')
         tracfone = self.facts('Gflip6_TF')[0]
         self.assertEqual(tracfone['serial'], tracfone['imei'])     # stock shows the IMEI as TracFone's serial number
+
+    def test_the_vortex_v3_has_its_own_fcc_filing_and_no_tcl_rows(self):
+        facts, asked = self.facts('V3', trace=None, cmdline='console=tty0\n', proinfo=b'SYNTH0000000001' + bytes(49))
+        self.assertEqual(list(facts.items()), [
+            ('model', '4058X'), ('fcc_id', '2ADLJ-V3'), ('serial', 'SYNTH0000000001'), ('imei', '001010123456789'), ('canada_ic', ''),
+            ('hac', 'M4/T3'), ('sar_head', '0.69 W/kg'), ('sar_body', '0.79 W/kg at 1.0 cm'), ('part15', tool.PART15)])
+        self.assertEqual(asked, ['AT+CGSN'])
+        self.assertLess(max(map(len, facts.values())), 288)       # settings.c's identity_fact.value holds each whole
+        for data in (None, b'', bytes(64), b'\xff' * 64, b'A' * 64, b'../etc\0' + bytes(57)):
+            self.assertEqual(self.facts('V3', proinfo=data)[0]['serial'], '', data)
 
     def test_what_cannot_be_read_is_empty(self):
         facts, _ = self.facts(device=None, trace=None, cmdline=None, cgsn=OSError('no adapter'))

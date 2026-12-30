@@ -1,0 +1,3 @@
+# Mounted by the boot image (initramfs/vortex-arm64-emmc) before systemd starts. x-systemd.growfs: the image is
+# smaller than the partition; systemd grows the mounted file system to the whole of it at the first boot.
+/dev/mmcblk0p45	/	ext4	rw,noatime,errors=remount-ro,x-systemd.growfs	0	1

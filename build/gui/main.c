@@ -38,6 +38,10 @@ int main(void)
 	shell_init();
 	apps_start();
 	first_boot_start();
+	startup_sound();
+	bt_receive_start();
+	visual_voicemail_start();
+	minimal_start();
 	if (plat_exit_code < 0) {
 		camera_recover();
 		shell_key(K_LID, plat_lid_closed() ? 1 : 0);

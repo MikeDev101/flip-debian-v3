@@ -1,0 +1,86 @@
+{
+  "date": "2026-12-14",
+  "kernel": "6.18.67-vortex-v3-debian+ #102",
+  "baseline_commit": "4944dfcf",
+  "playback_fix_commit": "91fe2c55",
+  "root_cause": "AUDIO_TOP_CON0 bit 14 (APB3_SEL) was cleared by a whole-register zero write. Restoring it permits AFE_CONN3/4 writes to latch.",
+  "operator_confirmed": {
+    "afe_output_tone_kernel98": "Clear tone",
+    "afe_input_tone_kernel98": "Only a click or blip",
+    "speaker_and_earpiece_owner_file_kernel102": "Both outputs clear",
+    "recorded_speech_kernel102": "Yes, recognizable speech"
+  },
+  "recording": {
+    "rate": 48000,
+    "channels": 1,
+    "frames": 288000,
+    "seconds": 6,
+    "ac_rms_s16": 193.2,
+    "dc_mean_s16": 113.2,
+    "peak_s16": 2095,
+    "temporary_audio_deleted": true
+  },
+  "duplex": {
+    "both_stop_orders": "passed",
+    "capture_continues_dac_con0": "0x00000009",
+    "playback_continues_dac_con0": "0x00000003",
+    "adda_ul_dl_when_other_stream_active": "0x00006001"
+  },
+  "interruption": {
+    "timeout_status": 124,
+    "mixer_sha256_before_equals_after": true,
+    "lock_released": true,
+    "sgen_con0": "0x0",
+    "sgen_con2": "0x3f"
+  },
+  "tests": {
+    "audio102-capture-speaker": {
+      "log": "artifacts/vortex-v3/charging-mode/audio102-capture-speaker.log",
+      "battery_before": 37,
+      "battery_after": 40
+    },
+    "audio102-duplex": {
+      "log": "artifacts/vortex-v3/charging-mode/audio102-duplex.log",
+      "battery_before": 41,
+      "battery_after": 41
+    },
+    "audio102-pcm-speaker": {
+      "log": "artifacts/vortex-v3/charging-mode/audio102-pcm-speaker.log",
+      "battery_before": 41,
+      "battery_after": 40
+    },
+    "audio102-pcm-earpiece": {
+      "log": "artifacts/vortex-v3/charging-mode/audio102-pcm-earpiece.log",
+      "battery_before": 40,
+      "battery_after": 40
+    },
+    "audio102-interrupted": {
+      "log": "artifacts/vortex-v3/charging-mode/audio102-interrupted.log",
+      "battery_before": 41,
+      "battery_after": 40
+    }
+  },
+  "charging": {
+    "charger_enabled": 0,
+    "blockers": "0x00000600",
+    "battery_final": 41,
+    "cutoff_percent": 25
+  },
+  "image": {
+    "path": "artifacts/vortex-v3/charging-mode/vortex-v3-audio-capture-v1.img",
+    "sha256": "8168d19f959bfefd89e277ff4b222c4c3f447f19a95a3db5778ab7e9fca02c81"
+  },
+  "remaining": [
+    "8/16 kHz and 44.1 kHz playback acoustic validation",
+    "Long-duration and cold-boot audio stability",
+    "Headset, modem and telephone call audio",
+    "Active native charging and electrical safety validation",
+    "Graphical recovery completion",
+    "Native modem and storage optimization"
+  ],
+  "capture_overwrite_guard": {
+    "existing_file": "/dev/null",
+    "result": "refused before opening device or changing mixers",
+    "exit_status": 2
+  }
+}

@@ -1,0 +1,30 @@
+#!/bin/sh
+# The processors' sleep states (cpu-off, cluster-off), turned on and off by vortex-cpu-watchdog.service only:
+#   vortex-cpu-sleep on    once the watchdog runs. After a hang, a panic or a loss of power they stay off until the next
+#                          orderly restart, so a fault of theirs cannot restart the phone again and again
+#   vortex-cpu-sleep off
+R=${VORTEX_ROOT:-}
+set_states() {
+	for state in "$R"/sys/devices/system/cpu/cpu[0-9]*/cpuidle/state*; do
+		case $(cat "$state/name" 2>/dev/null) in
+		cpu-off | cluster-off) echo "$1" > "$state/disable" || return 1 ;;
+		esac
+	done
+}
+case ${1:-} in
+on)
+	reason=$(cat "$R/sys/kernel/vortex_reset/reason" 2>/dev/null)
+	case $reason in
+	normal | power_loss_or_first_boot | long_press | forced_restart) ;;
+	*) echo "left off: the last restart was ${reason:-of an unknown kind}"; exit 0 ;;
+	esac
+	for try in 1 2 3 4 5; do
+		[ "$(cat "$R/sys/class/watchdog/watchdog0/state")" != active ] || { set_states 0 && echo on; exit; }
+		sleep 1
+	done
+	echo "left off: the watchdog is not running" >&2
+	exit 1
+	;;
+off) set_states 1 ;;
+*) sed -n '2,5s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+esac

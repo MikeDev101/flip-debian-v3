@@ -112,14 +112,14 @@ static void test_play_pause_release(void)
     music_toggle(&p);                                     /* pause asked: nothing changes before the answer */
     CHECK(p.state == MUSIC_PLAYING && pauses == 1 && p.control == MUSIC_CONTROL_PAUSE && !release_armed);
     music_toggle(&p); music_pause(&p); CHECK(pauses == 1);  /* keys while waiting are taken, never queued */
-    music_control_done(&p, MUSIC_ACK_OK);                 /* paused: the stream stays, a 60 s release timer */
+    music_control_done(&p, MUSIC_ACK_OK);                 /* paused: the stream stays, a release timer */
     CHECK(p.state == MUSIC_PAUSED && pauses == 1 && release_armed && p.stream_alive && music_position(&p) == 10000);
     clock_ms = 50000; CHECK(music_position(&p) == 10000);  /* a paused clock stands still */
     music_toggle(&p); CHECK(p.state == MUSIC_PAUSED && resumes == 1);   /* resume asked */
     clock_ms += 0; music_control_done(&p, MUSIC_ACK_OK);  /* resume in place: no new stream */
     CHECK(p.state == MUSIC_PLAYING && resumes == 1 && starts == 1 && !release_armed);
     clock_ms = 51000; CHECK(music_position(&p) == 11000);
-    music_pause(&p); music_control_done(&p, MUSIC_ACK_OK); music_release(&p);   /* after 60 s: the stream ends, the place is kept */
+    music_pause(&p); music_control_done(&p, MUSIC_ACK_OK); music_release(&p);   /* then the stream ends, the place is kept */
     CHECK(!p.stream_alive && stops == 1 && music_position(&p) == 11000);
     music_toggle(&p);                                     /* resume = a new stream from the place */
     CHECK(starts == 2 && started_offset == 11000 && p.state == MUSIC_STARTING);
@@ -346,6 +346,7 @@ static void test_removed_current_song(void)
     music_stream_playing(&p, clock_ms);
     music_song_removed(&p, "/m/short.mp3");                                   /* the last one: none left */
     CHECK(stops == 3 && p.state == MUSIC_STOPPED && !music_current(&p) && !music_active(&p) && p.count == 0);
+    music_stations_removed(&p); CHECK(stops == 3);                            /* no station in it */
     music_song_removed(&p, "/m/short.mp3"); CHECK(stops == 3);                /* nothing more to do */
     /* the end of the queue wraps to its first song */
     music_play(&p, Q, 4, 3); music_stream_playing(&p, clock_ms);
@@ -549,6 +550,86 @@ static void test_plays_are_counted(void)
     music_player_free(&p);
 }
 
+/* Stations (internet radio): addresses in the queue. */
+static const char *const LIVE[] = {"http://one.example/a", "https://two.example/b.m3u", "http://three.example/c"};
+static void test_live(void)
+{
+    struct music_player p; reset_world(); music_player_init(&p, &FX, 1);
+    CHECK(!music_path_live(NULL) && !music_path_live("") && !music_path_live("/m/one.mp3") && music_path_live(LIVE[0]));
+    CHECK(!music_live(&p));
+    p.mode = MUSIC_SHUFFLE;
+    CHECK(music_play(&p, LIVE, 3, 0) && music_live(&p) && started_offset == 0);
+    music_stream_playing(&p, clock_ms); clock_ms += 60000;
+    /* a pause lets the station go at once (no paused stream in the service), playing joins it as it is now */
+    music_toggle(&p); CHECK(p.state == MUSIC_PAUSED && stops == 1 && pauses == 0 && !p.stream_alive && !p.control);
+    music_toggle(&p); CHECK(starts == 2 && started_offset == 0 && resumes == 0 && p.state == MUSIC_STARTING);
+    music_stream_playing(&p, clock_ms); clock_ms += 60000;
+    /* no seeking, no "restart after 5 s"; the list's order also with Shuffle on */
+    music_seek(&p, 1000); CHECK(starts == 2);
+    music_next(&p); CHECK(!strcmp(started_path, LIVE[1]));
+    music_next(&p); CHECK(!strcmp(started_path, LIVE[2]));
+    music_next(&p); CHECK(!strcmp(started_path, LIVE[0]));
+    music_stream_playing(&p, clock_ms); clock_ms += 60000;
+    music_previous(&p); CHECK(!strcmp(started_path, LIVE[2]));
+    /* a library that changes does not take the stations away */
+    struct music_library l; CHECK(music_library_parse(&l, INDEX, sizeof INDEX - 1));
+    music_library_changed(&p, &l); CHECK(p.count == 3 && music_live(&p) && p.stream_alive); music_library_free(&l);
+    music_player_free(&p);
+}
+static void test_live_lost(void)
+{
+    static const unsigned wait[] = {1000, 2000, 4000, 8000, 15000, 15000};
+    struct music_player p; reset_world(); music_player_init(&p, &FX, 1);
+    /* never played: said at once, paused, not another station */
+    music_play(&p, LIVE, 3, 1); music_stream_ended(&p, MUSIC_END_UNDECODABLE);
+    CHECK(p.state == MUSIC_PAUSED && notices == 1 && starts == 1 && !p.retry_armed && strstr(log_text, "Station unavailable") && p.current == 1);
+    /* lost while it plays: the same station again, longer waits, then given up */
+    music_toggle(&p); music_stream_playing(&p, clock_ms); clock_ms += 60000; notices = 0;
+    for (unsigned i = 0; i < 6; i++) {
+        music_stream_ended(&p, i ? MUSIC_END_UNDECODABLE : MUSIC_END_DECODER_FAILED);
+        CHECK(p.state == MUSIC_STARTING && music_active(&p) && !p.stream_alive && p.retry_armed && retry_ms == wait[i] && notices == 0);
+        music_retry(&p); CHECK(p.stream_alive && !strcmp(started_path, LIVE[1]));
+    }
+    music_stream_ended(&p, MUSIC_END_UNDECODABLE);
+    CHECK(p.state == MUSIC_PAUSED && !p.retry_armed && notices == 1);
+    /* a station that plays a second and ends, over and over, is given up too; one that played on starts anew */
+    music_toggle(&p); music_stream_playing(&p, clock_ms); clock_ms += 60000; music_stream_ended(&p, MUSIC_END_FINISHED);
+    for (unsigned i = 1; i < 6; i++) { music_retry(&p); music_stream_playing(&p, clock_ms); clock_ms += 1000; music_stream_ended(&p, MUSIC_END_FINISHED); CHECK(retry_ms == wait[i]); }
+    music_retry(&p); music_stream_playing(&p, clock_ms); clock_ms += 30000; music_stream_ended(&p, MUSIC_END_FINISHED);
+    CHECK(p.state == MUSIC_STARTING && retry_ms == 1000);
+    /* paused while it waits: stays so; played again: at once */
+    unsigned before = starts, stopped = stops;
+    music_toggle(&p); CHECK(p.state == MUSIC_PAUSED && !p.retry_armed && stops == stopped);
+    music_retry(&p); CHECK(starts == before);
+    music_toggle(&p); CHECK(starts == before + 1);
+    /* a call while it waits: joined again when the call is over */
+    music_stream_playing(&p, clock_ms); clock_ms += 60000; music_stream_ended(&p, MUSIC_END_DECODER_FAILED);
+    music_call(&p, true); before = starts; if (p.retry_armed) music_retry(&p);
+    CHECK(starts == before && !p.stream_alive);
+    music_call(&p, false); CHECK(p.retry_armed); music_retry(&p); CHECK(starts == before + 1);
+    /* a call while it plays: let go, joined after */
+    music_stream_playing(&p, clock_ms); music_call(&p, true); CHECK(p.state == MUSIC_PAUSED);
+    music_call(&p, false); music_retry(&p); CHECK(p.state == MUSIC_STARTING || p.control == MUSIC_CONTROL_RESUME);
+    music_player_free(&p);
+}
+
+static void test_stop_and_what_end_may_stop(void)
+{
+    struct music_player p; reset_world(); music_player_init(&p, &FX, 7);
+    CHECK(!music_paused(&p));                             /* nothing there */
+    music_play(&p, Q, 4, 1); music_stream_playing(&p, clock_ms); CHECK(!music_paused(&p));
+    music_pause(&p); CHECK(!music_paused(&p));            /* asked, not answered */
+    music_control_done(&p, MUSIC_ACK_OK); CHECK(music_paused(&p));
+    music_call(&p, true); CHECK(!music_paused(&p)); music_call(&p, false); CHECK(music_paused(&p));
+    music_stop(&p);
+    CHECK(p.state == MUSIC_STOPPED && !music_current(&p) && !p.stream_alive && !release_armed && !music_paused(&p));
+    music_toggle(&p); music_stop(&p); CHECK(p.state == MUSIC_STOPPED);      /* nothing to play: nothing happens */
+    music_play(&p, Q, 4, 0); music_stream_playing(&p, clock_ms);
+    music_call(&p, true); CHECK(p.state == MUSIC_PAUSED && !music_paused(&p));   /* the call's pause: it goes on after it */
+    music_call(&p, false); CHECK(p.retry_armed && !music_paused(&p));
+    music_stop(&p); music_retry(&p); CHECK(p.state == MUSIC_STOPPED);
+    music_player_free(&p);
+}
 int main(void)
 {
     test_library(); test_play_pause_release(); test_next_previous_modes(); test_failures(); test_interruptions();
@@ -557,6 +638,7 @@ int main(void)
     test_acknowledged_controls(); test_outcomes();
     test_removed_current_song(); test_album_artist_and_pictures(); test_plays(); test_playlists();
     test_alarm_and_alert_resume(); test_plays_are_counted();
+    test_live(); test_live_lost(); test_stop_and_what_end_may_stop();
     printf("music_core: %d checks, %d failed\n", checks, failures);
     return failures != 0;
 }

@@ -205,6 +205,9 @@ class MockDevice(dbus.service.Object):
         self.mode = opts.get("mode", "confirm")
         self.expected_passkey = int(opts.get("passkey", 482910))
         self.expected_pin = str(opts.get("pin", "7392"))
+        self.uuids = list(opts.get("uuids", ["0000111e-0000-1000-8000-00805f9b34fb"]))
+        self.profile_error = opts.get("profile_error")          # ConnectProfile fails with this error name
+        self.profile_calls = []
         self.connect_after_pair = bool(opts.get("connect_after_pair", False))
         self.refuse_trust_write = bool(opts.get("refuse_trust_write", False))
         self.require_pairable = bool(opts.get("require_pairable", True))
@@ -233,7 +236,7 @@ class MockDevice(dbus.service.Object):
             "Trusted": dbus.Boolean(self.trusted, variant_level=1),
             "RSSI": dbus.Int16(-58, variant_level=1),
             "UUIDs": dbus.Array(
-                [dbus.String("0000111e-0000-1000-8000-00805f9b34fb")],
+                [dbus.String(uuid) for uuid in self.uuids],
                 signature="s",
                 variant_level=1,
             ),
@@ -556,6 +559,13 @@ class MockDevice(dbus.service.Object):
     def Connect(self):
         if not self.bonded:
             raise BluezDBusError("org.bluez.Error.Failed", "Not bonded")
+        self.connected = True
+
+    @dbus.service.method(DEVICE_IF, in_signature="s", out_signature="")
+    def ConnectProfile(self, uuid):
+        self.profile_calls.append(str(uuid))
+        if self.profile_error:
+            raise BluezDBusError(self.profile_error, "profile")
         self.connected = True
 
     @dbus.service.method(DEVICE_IF, in_signature="", out_signature="")

@@ -398,6 +398,37 @@ def fsync_directory(path):
     finally: os.close(fd)
 
 
+def publish(temporary, directory, name):
+    """Gives the finished file TEMPORARY of DIRECTORY the name NAME there, or "NAME (1)"...: never over another file."""
+    name = Path(name.replace('\\','/')).name.strip().lstrip(".")
+    name = "".join(c for c in name if ord(c) >= 32) or "Attachment"
+    suffix = Path(name).suffix
+    if len(suffix.encode('utf-8','replace')) > 16: suffix = ''
+    stem = name[:-len(suffix)] if suffix else name
+    name = stem.encode('utf-8','replace')[:180].decode('utf-8','ignore') + suffix
+    destination = directory / name
+    for index in range(1000):
+        candidate = destination if not index else directory / f"{destination.stem} ({index}){destination.suffix}"
+        try:
+            os.link(temporary, candidate)  # atomic publish; never overwrite
+            break
+        except FileExistsError:
+            continue
+    else: raise ValueError('Storage unavailable')
+    temporary.unlink(); fsync_directory(directory)
+    emit(str(candidate), 'saved', candidate.stat().st_size, candidate.name, '', '')
+
+
+def received(path, name):
+    """A file that came over Bluetooth: flip-bt-receive's hidden file in Downloads, whole, gets its name."""
+    directory = private_dir(ROOT / "Downloads")
+    path = Path(path)
+    if path.parent != directory or not path.name.startswith(".flip-bt-") or not stat.S_ISREG(path.lstat().st_mode):
+        raise ValueError("Invalid file")
+    with path.open("rb") as content: os.fsync(content.fileno())
+    publish(path, directory, name)
+
+
 def save(path, name, source_fd=None):
     if source_fd is None:
         path = regular(path)
@@ -409,29 +440,13 @@ def save(path, name, source_fd=None):
         if not stat.S_ISREG(info.st_mode) or info.st_size > 512*1024*1024:
             source.close(); raise ValueError('File unavailable')
     directory = private_dir(ROOT / "Downloads")
-    name = Path(name.replace('\\','/')).name.strip().lstrip(".") or Path(path).name
-    name = "".join(c for c in name if ord(c) >= 32) or "Attachment"
-    suffix = Path(name).suffix
-    if len(suffix.encode('utf-8','replace')) > 16: suffix = ''
-    stem = name[:-len(suffix)] if suffix else name
-    name = stem.encode('utf-8','replace')[:180].decode('utf-8','ignore') + suffix
-    destination = directory / name
     temporary = directory / ('.flip-save-' + str(os.getpid()) + '-' + secrets.token_hex(8))
     try:
         fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with source, os.fdopen(fd, 'wb') as output:
             shutil.copyfileobj(source, output, 65536)
             output.flush(); os.fsync(output.fileno())
-        for index in range(1000):
-            candidate = destination if not index else directory / f"{destination.stem} ({index}){destination.suffix}"
-            try:
-                os.link(temporary, candidate)  # atomic publish; never overwrite
-                break
-            except FileExistsError:
-                continue
-        else: raise ValueError('Storage unavailable')
-        temporary.unlink(); fsync_directory(directory)
-        emit(str(candidate), 'saved', candidate.stat().st_size, candidate.name, '', '')
+        publish(temporary, directory, name if name.strip().strip('.') else Path(path).name)
     finally:
         source.close()
         temporary.unlink(missing_ok=True)
@@ -514,6 +529,7 @@ def main():
     a = sub.add_parser("thumbnails"); a.add_argument("--side", type=int, default=THUMB_SIDE); a.add_argument("token"); a.add_argument("paths",nargs='+')
     a = sub.add_parser("prepare"); a.add_argument("path"); a.add_argument("token")
     a = sub.add_parser("save"); a.add_argument("--fd", type=int); a.add_argument("path"); a.add_argument("name")
+    a = sub.add_parser("received"); a.add_argument("path"); a.add_argument("name")
     a = sub.add_parser("record"); a.add_argument("--session"); a.add_argument("path")
     a = sub.add_parser("wallpaper"); a.add_argument("path")
     a = sub.add_parser("contact-photo"); a.add_argument("path"); a.add_argument("contact")
@@ -526,6 +542,7 @@ def main():
     elif a.cmd == "thumbnails": thumbnails(a.token, a.paths, a.side)
     elif a.cmd == "prepare": prepare(a.path, a.token)
     elif a.cmd == "save": save(a.path, a.name, a.fd)
+    elif a.cmd == "received": received(a.path, a.name)
     elif a.cmd == "wallpaper": return wallpaper(a.path)
     elif a.cmd == "contact-photo": return contact_photo(a.path, a.contact)
     else: record(a.path, a.session)

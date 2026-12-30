@@ -1,0 +1,9 @@
+[Unit]
+Description=Address for the computer on USB networking
+# flip-usb starts and stops it. Tethering has NetworkManager's own
+
+[Service]
+# No router and no DNS (options 3 and 6 empty): the computer keeps its own internet
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/dev/null --port=0 --interface=usb0 --bind-dynamic --dhcp-range=172.16.42.2,172.16.42.20,1h --dhcp-option=3 --dhcp-option=6 --dhcp-authoritative --leasefile-ro --log-facility=-
+Restart=on-failure
+RestartSec=2

@@ -1,0 +1,22 @@
+#!/bin/sh
+# Start the interface's browser:  flip-browser 3 4 WIDTH HEIGHT   (3: flip-ui's socket, 4: the picture; root, from flip-hookd)
+# Firefox runs as its own user, flip-web, who owns nothing but its profile, in a scope with a memory limit; when memory
+# runs out it goes before everything else. docs/ui/browser.md
+set -eu
+RUN=/run/flip-web DATA=/var/lib/flip-web/profile READY=/usr/share/flip/web-profile
+install -d -o flip-web -g flip-web -m 0700 "$RUN" "${DATA%/*}"
+if [ ! -d "$DATA" ]; then                       # a first start: from the prepared profile if there is one, whole or not at all
+	rm -rf "$DATA.new"
+	if [ -d "$READY" ]; then cp -a "$READY" "$DATA.new"; else mkdir "$DATA.new"; fi
+	mkdir -p "$DATA.new/chrome"; ln -sf /usr/share/flip/web/userChrome.css "$DATA.new/chrome/userChrome.css"
+	chown -R flip-web:flip-web "$DATA.new"
+	mv "$DATA.new" "$DATA"
+fi
+# --allow-downgrade: the prepared profile may come from a newer Firefox than an image holds
+echo 900 > /proc/self/oom_score_adj
+exec systemd-run --quiet --scope --collect --unit="flip-browser-$$" -p MemoryMax=1000M -p CPUWeight=50 -p TasksMax=400 \
+	setpriv --reuid=flip-web --regid=flip-web --clear-groups --no-new-privs --inh-caps=-all --bounding-set=-all \
+	env -i PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 HOME="${DATA%/*}" XDG_RUNTIME_DIR="$RUN" \
+	MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland GTK_IM_MODULE=wayland LIBGL_ALWAYS_SOFTWARE=1 NO_AT_BRIDGE=1 \
+	ALSA_CONFIG_PATH=/usr/share/alsa/alsa.conf:/usr/share/flip/web/asound.conf MOZ_CRASHREPORTER_DISABLE=1 \
+	dbus-run-session -- flip-web "$@" firefox-esr --allow-downgrade --profile "$DATA" --kiosk about:blank

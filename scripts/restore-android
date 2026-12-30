@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Restore the Vortex V3's original Android userdata (/dev/mmcblk0p45) and boot_a.
+# DESTRUCTIVE: overwrites /dev/mmcblk0p45 (Linux eMMC root) and boot_a.
+# Run from the host while the phone is booted into the SD-based Linux recovery environment.
+set -euo pipefail
+
+DUMP_DIR="firmware/v3-magisk-full-dump"
+BOOT_IMG="$DUMP_DIR/boot_a_stock.img"
+CONFIRM=no
+
+for arg in "$@"; do
+    case "$arg" in
+        --confirm-restore-android) CONFIRM=yes ;;
+        --magisk) BOOT_IMG="$DUMP_DIR/boot_a_magisk.img" ;;
+        *) echo "Usage: $0 --confirm-restore-android [--magisk]" >&2; exit 2 ;;
+    esac
+done
+
+if [ "$CONFIRM" != "yes" ]; then
+    echo "Refusing to run without --confirm-restore-android." >&2
+    exit 2
+fi
+
+USERDATA_IMG="$DUMP_DIR/userdata.img"
+MANIFEST="$DUMP_DIR/SHA256SUMS"
+EXPECTED_PARTUUID="3645e6a3-a7e3-19b2-4941-172c10190eef"
+EXPECTED_SECTORS="24207296"
+EXPECTED_BYTES="12394135552"
+
+for f in "$USERDATA_IMG" "$BOOT_IMG" "$MANIFEST"; do
+    [ -f "$f" ] || { echo "Missing required backup file: $f" >&2; exit 1; }
+done
+
+echo "=== 1. Verifying connected device ==="
+adb devices | grep -q 'VORTEXV3-LINUX[[:space:]]\+device' || {
+    echo "Expected VORTEXV3-LINUX connected via ADB (booted from SD Linux)." >&2
+    exit 1
+}
+
+echo "=== 2. Verifying /dev/mmcblk0p45 identity and mount state ==="
+adb shell "
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+set -e
+! grep -q '^/dev/mmcblk0p45 ' /proc/mounts
+partname=\$(sed -n 's/^PARTNAME=//p' /sys/block/mmcblk0/mmcblk0p45/uevent)
+sectors=\$(cat /sys/block/mmcblk0/mmcblk0p45/size)
+partuuid=\$(blkid -s PARTUUID -o value /dev/mmcblk0p45 || true)
+test \"\$partname\" = userdata
+test \"\$sectors\" = $EXPECTED_SECTORS
+test \"\$partuuid\" = $EXPECTED_PARTUUID
+"
+
+echo "=== 3. Verifying backup sizes and SHA-256 checksums ==="
+test "$(stat -c%s "$USERDATA_IMG")" -eq "$EXPECTED_BYTES"
+expected_ud_sha=$(grep '  userdata\.img$' "$MANIFEST" | awk '{print $1}')
+actual_ud_sha=$(sha256sum "$USERDATA_IMG" | awk '{print $1}')
+test -n "$expected_ud_sha" && test "$actual_ud_sha" = "$expected_ud_sha"
+
+boot_base=$(basename "$BOOT_IMG")
+expected_boot_sha=$(grep "  ${boot_base}\$" "$MANIFEST" | awk '{print $1}')
+actual_boot_sha=$(sha256sum "$BOOT_IMG" | awk '{print $1}')
+test -n "$expected_boot_sha" && test "$actual_boot_sha" = "$expected_boot_sha"
+
+echo "=== 4. Writing userdata.img to /dev/mmcblk0p45 ==="
+adb shell 'dd of=/dev/mmcblk0p45 bs=1M conv=fsync 2>/dev/null' < "$USERDATA_IMG"
+
+echo "=== 5. Post-write SHA-256 verification of /dev/mmcblk0p45 ==="
+dev_ud_sha=$(adb shell "sha256sum /dev/mmcblk0p45" | awk '{print $1}' | tr -d '\r\n')
+echo "Device userdata SHA-256: $dev_ud_sha"
+test "$dev_ud_sha" = "$actual_ud_sha"
+
+echo "=== 6. Rebooting to Fastboot and restoring boot_a ($boot_base) ==="
+adb shell "systemctl --no-block --reboot-argument=bootloader reboot" || true
+for i in $(seq 1 60); do
+    fastboot devices | grep -q fastboot && break
+    sleep 1
+done
+fastboot devices | grep -q fastboot
+fastboot flash boot_a "$BOOT_IMG"
+fastboot reboot
+echo "Android restoration complete. Wait for Android boot and verify userdata."

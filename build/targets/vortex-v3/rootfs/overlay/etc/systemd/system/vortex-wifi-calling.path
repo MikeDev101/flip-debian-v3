@@ -1,0 +1,15 @@
+[Unit]
+Description=Wi-Fi told to the modem when its command socket comes or an HD Calling option or roaming changes (Wi-Fi calling)
+
+# The plugin makes /run/flip-modem.sock when it has the modem (at boot and after ModemManager starts again); stock tells
+# the modem about Wi-Fi at each radio start. Later changes come from NetworkManager's dispatcher.
+[Path]
+PathChanged=/run/flip-modem.sock
+# the HD Calling options (Settings; tools/platform/calling/flip_calling.h) and roaming (the plugin's), which the mode follows
+PathChanged=/etc/flip/calling_automatic
+PathChanged=/etc/flip/calling_roaming
+PathChanged=/etc/flip/calling_connection
+PathChanged=/run/flip-device/roaming
+
+[Install]
+WantedBy=paths.target

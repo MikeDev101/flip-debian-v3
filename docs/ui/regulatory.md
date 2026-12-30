@@ -103,6 +103,23 @@ Where the values come from:
   page and white on the dark one, as stock's black marks would be on its light page. If the files are not there,
   nothing is drawn in their place.
 
+## The Vortex V3
+
+- **Stock**: its MtkSettings has AOSP's screen only, switched off (`config_show_regulatory_info` false, the 1 x 1 grey
+  picture, an empty `regulatory_info_text`), and `*#07#` in MtkDialer asks for that screen. Its label is printed, under
+  the battery. So the page here is the same E-Label with the phone's own row of `regulatory.tsv`.
+- **Source**: the FCC filing 2ADLJ-V3 (Xwireless LLC, granted 2023-12-01; <https://fccid.io/2ADLJ-V3>). Its label
+  exhibit reads "Vortex, Mobile Phone, Model Number: V3, FCC ID: 2ADLJ-V3". From the grant for the cellular
+  transmitters: "HAC Rating: M4T3-2011"; the highest reported SAR 0.69 W/kg at the head and 0.79 W/kg worn on the body
+  (measured at 1.0 cm). The higher 0.94 W/kg of several transmitters at once is in the grant and is not shown.
+- **Rows**: Model number (V3, as stock's `ro.product.model`), FCC ID, Serial number, IMEI, Hearing aid rating, SAR
+  head and body, and FCC part 15: the statement of 47 CFR 15.19(a)(3). The date of manufacture, the CU reference and the
+  Bluetooth declaration are TCL's: `flip-device-identity label` does not name them for this phone and the page leaves
+  their rows out. A tool that fails still shows stock's words. No pictograms: this phone's firmware and label have none.
+- **Serial number**: the start of proinfo (MediaTek's barcode), which the stock lk passes to Android as
+  `androidboot.serialno`; checked equal on the phone. Our kernel's command line does not carry it. Read only when the
+  page asks.
+
 ## Not built
 - **Legal info** as stock's: its entries open TCL's own texts (terms, privacy policy, warranty, RF exposure, HAC,
   FCC Part 15), which are not copied. In their place it lists this system's licences
@@ -122,7 +139,7 @@ Where the values come from:
   (`flip-model` publishes the date code and the CUREF, nothing around them; the read is the 23 bytes at `0xa3`:
   that test needs strace); `tests/gui_dial_device.c` (`*#07#` opens the page, nothing toward a network);
   `tests/test_about_phone.py` (the list ends with E-Label).
-- Captures: 1019 to 1024 (the page, scrolled to the pictograms, nothing readable; light and dark, synthetic
+- Captures: 1154 to 1157 (the Vortex V3's label, its start and end, light and dark); 1019 to 1024 (the page, scrolled to the pictograms, nothing readable; light and dark, synthetic
   pictograms drawn by `tools/ui-preview-fixtures.py`), 66 and 917 (About phone with E-Label).
 - On the phone: journey `elabel`: `*#07#` from Home opens the page at once; the model, CU reference and FCC ID are
   what `flip-device-identity label` answers on the phone; both pictograms are drawn at its end; OK returns to the

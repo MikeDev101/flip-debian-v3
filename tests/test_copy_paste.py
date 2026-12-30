@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,8 +22,9 @@ MESSAGE_OPTIONS = "30:600,28:1500,139:1500"                    # Messages, the c
 COMPOSER_OWN = ["Image", "Video", "File", "Voice note"]        # the composer's own entries, before the field's
 
 
-def run(keys, draft=None, message=None, seconds="9", extra_env=None, mocks=None):
-    """The screen at each MARK of KEYS (the state dump taken before that key), in order."""
+def run(keys, draft=None, message=None, seconds="9", extra_env=None, mocks=None, later=None):
+    """The screen at each MARK of KEYS (the state dump taken before that key), in order. LATER: (seconds, mocks), answers
+    that change while the interface runs."""
     with tempfile.TemporaryDirectory(prefix="copy-paste-") as tmp:
         work = Path(tmp)
         subprocess.run([sys.executable, "-I", str(ROOT / "tools/ui-preview-fixtures.py"), str(work)], check=True,
@@ -39,8 +41,14 @@ def run(keys, draft=None, message=None, seconds="9", extra_env=None, mocks=None)
                    FLIPUI_FAKEFB=str(work / "fb0"), FLIPUI_FAKEFB1=str(work / "fb1"), FLIPUI_EXIT_AFTER=seconds,
                    FLIPUI_KEYSCRIPT=keys + ",0:600", FLIPUI_STATE_DUMP=str(work / "dump"),
                    FLIP_CONTACTS=str(work / "contacts"), FLIP_LOCK_DIR=str(work / "lock"), **(extra_env or {}))
-        subprocess.run(["qemu-arm", str(BINARY)], env=env, timeout=120, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL)
+        after, changed = later or (0, {})
+        timer = threading.Timer(after, lambda: [(work / "mock" / name).write_text(text) for name, text in changed.items()])
+        timer.start()
+        try:
+            subprocess.run(["qemu-arm", str(BINARY)], env=env, timeout=120, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
+        finally:
+            timer.cancel()
         dumps = [json.loads(line) for line in (work / "dump").read_text().splitlines()]
     codes = [key.split(":")[0] for key in keys.split(",")]
     before = [dump for dump in dumps if dump["reason"] == "before-key"]

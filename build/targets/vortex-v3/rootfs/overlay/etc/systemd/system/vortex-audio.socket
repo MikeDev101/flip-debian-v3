@@ -1,0 +1,10 @@
+[Unit]
+Description=Native Vortex GUI audio socket
+[Socket]
+ListenStream=/run/flip-audio.sock
+SocketUser=flip-ui
+SocketGroup=flip-ui
+SocketMode=0600
+RemoveOnStop=yes
+[Install]
+WantedBy=sockets.target

@@ -22,7 +22,7 @@ MAX_JOBS = 12
 
 
 def execute(bench, journey):
-    status, raw_states, jobs = common.run_journey(None, journey.steps, bench=bench)
+    status, raw_states, jobs = common.run_journey(None, journey.steps, bench=bench, backlight=journey.backlight)
     if status != "ok":
         reason = "interface %s" % status
         ok = False

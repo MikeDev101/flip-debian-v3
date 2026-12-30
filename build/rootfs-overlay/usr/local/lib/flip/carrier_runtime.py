@@ -45,14 +45,19 @@ def write(sim,config,database,directory='/run/flip'):
         # An absent optional data bundle must neither block service nor retain
         # the previous SIM's thresholds. Empty input selects native defaults.
         settings={}
-    # read by the interface (flip-ui: Call settings rows, the composer's audio entry); stock's public carrier values
-    # only, nothing of the SIM's identity. Root's alone, the interface would read every key as absent.
-    atomic(directory/'carrier-config.json',json.dumps(settings,ensure_ascii=False,sort_keys=True)+'\n',0o644)
+    publish_settings(settings,directory)
     atomic(directory/'signal.conf',render(settings),0o640)
     publish_voicemail(settings,config,directory)
     publish_dial_policy(settings,directory)
     alert_channels(config,directory)
     return settings
+
+
+def publish_settings(settings,directory):
+    """The carrier's settings for every program: read by the interface too (flip-ui: Call settings rows, the composer's
+    audio entry); stock's public carrier values only, nothing of the SIM's identity. Root's alone, the interface would
+    read every key as absent."""
+    atomic(Path(directory)/'carrier-config.json',json.dumps(settings,ensure_ascii=False,sort_keys=True)+'\n',0o644)
 
 
 def publish_voicemail(settings, config, directory):

@@ -18,7 +18,7 @@ static void test_toast(const char *text);
 #undef shell_toast
 #undef shell_toast_outcome
 #include <assert.h>
-struct pending {job_cb cb;void *user;bool active,finish;char command[220];};
+struct pending {job_cb cb;void *user;bool active,finish;char command[600];};
 static struct pending pending[160];static unsigned count,cancel_all_count,cancel_count;
 static char last_toast[80];static bool preview;
 static void test_toast(const char *text){snprintf(last_toast,sizeof last_toast,"%s",text);if(preview)shell_toast(text);}
@@ -54,9 +54,19 @@ static void fixture_send(void)
  assert(pending[count-1].finish && c->sending);assert_bar("");
 }
 static const char peers_fixture[]=
- "02:00:00:00:00:01\tconnected\tTravel headphones\n"
- "02:00:00:00:00:02\tpaired\tPocket speaker\n"
+ "02:00:00:00:00:01\tconnected manual\tTravel headphones\n"
+ "02:00:00:00:00:02\tpaired auto\tPocket speaker\n"
  "02:00:00:00:00:03\tavailable\tCar stereo\n";
+static const char saved_fixture[]=
+ "02:00:00:00:00:01\tconnected auto\tTravel headphones\n"
+ "02:00:00:00:00:04\tpaired\tOffice phone\n"
+ "02:00:00:00:00:02\tpaired manual\tPocket speaker\n";
+static void fixture_saved(int status,const char *rows)
+{
+ apps_open_saved_bt();assert(!strcmp(pending[count-1].command,"flip-bt-peers saved"));   /* never turned on, never searched */
+ complete(count-1,status,rows);
+}
+static const char *option(unsigned i) {return lv_label_get_text(lv_obj_get_child(lv_group_get_obj_by_index(page_top()->group,i),1));}
 static void fixture_bluetooth(int status,const char *rows)
 {
  app_bt();complete(count-1,0,"");complete(count-1,0,"");
@@ -74,7 +84,7 @@ static void fixture_pair_outcome(const char *outcome,const char *toast,bool resc
  last_toast[0]=0;lv_obj_send_event(context->rows[0].object,LV_EVENT_CLICKED,NULL);
  for(int i=0;i<50 && bt_pair.op_id;i++){lv_timer_handler();plat_poll(20);}
  unlink(wanted);assert(!bt_pair.op_id && !strcmp(last_toast,toast?toast:""));
- assert(!strcmp(pending[count-1].command,rescan?"bluetoothctl --timeout 10 scan on":"flip-bt-peers list"));
+ assert(!strcmp(pending[count-1].command,rescan?"flip-bt-peers scan":"flip-bt-peers list"));
  assert(!strcmp(lv_label_get_text(sk_r),rescan?"Cancel":""));
 }
 int main(void)
@@ -86,6 +96,16 @@ int main(void)
   else if(!strcmp(scene,"bt-on"))app_bt();
   else if(!strcmp(scene,"scan-stopped")){app_bt();complete(count-1,0,"");key(K_SOFT_RIGHT);}
   else if(!strcmp(scene,"bt-list"))fixture_bluetooth(0,peers_fixture);
+  else if(!strcmp(scene,"bt-saved"))fixture_saved(0,saved_fixture);
+  else if(!strcmp(scene,"bt-saved-options")){fixture_saved(0,saved_fixture);key(K_SOFT_LEFT);}
+  else if(!strcmp(scene,"bt-saved-changed")){fixture_saved(0,saved_fixture);key(K_SOFT_LEFT);key(K_DOWN);key(K_DOWN);key(K_OK);complete(count-1,0,"auto-connect-off\n");
+   complete(count-1,0,"02:00:00:00:00:01\tconnected manual\tTravel headphones\n02:00:00:00:00:04\tpaired\tOffice phone\n02:00:00:00:00:02\tpaired manual\tPocket speaker\n");}
+  else if(!strcmp(scene,"bt-saved-empty"))fixture_saved(0,"");
+  else if(!strcmp(scene,"bt-share") || !strncmp(scene,"bt-send-to",10)){
+   char path[PATH_MAX];snprintf(path,sizeof path,"%s/flip-bt-receive",getenv("FLIPUI_MOCK"));   /* the driver's, in this scene's own mocks */
+   apps_share_file(path);
+   if(strcmp(scene,"bt-share")){key(K_DOWN);key(K_OK);complete(count-1,0,"");complete(count-1,0,strcmp(scene,"bt-send-to")?"":"02:00:00:00:00:04\tpaired\tOffice phone\n02:00:00:00:00:05\tpaired\tSam's laptop\n");}
+  }
   else if(!strcmp(scene,"bt-empty"))fixture_bluetooth(0,"");
   else if(!strcmp(scene,"bt-unavailable"))fixture_bluetooth(3,"");
   else if(!strcmp(scene,"bt-not-saved"))fixture_pair_outcome("not-saved","Pairing not saved",true);
@@ -122,6 +142,34 @@ int main(void)
   app_bt();up=count-1;home();assert(pending[up].active); /* Startup finishes, but must not start scanning after Home. */
   unsigned before_scan=count;complete(up,0,"");assert(count==before_scan);
   app_bt();complete(count-1,0,"");up=count-1;home();assert(!pending[up].active);
+  /* Saved devices: the choice to connect by itself only for a headset; an empty list offers nothing. */
+  fixture_saved(0,saved_fixture);struct bt_context *kept=page_top()->ctx;assert(kept->count==3);
+  assert(kept->rows[0].autoconnect==BT_AUTO_ON && kept->rows[1].autoconnect==BT_AUTO_NONE && kept->rows[2].autoconnect==BT_AUTO_OFF && kept->rows[2].state==BT_PAIRED);
+  key(K_SOFT_LEFT);assert(lv_group_get_obj_count(page_top()->group)==3 && !strcmp(option(2),"Turn off auto-connect"));
+  key(K_DOWN);key(K_DOWN);key(K_OK);assert(!strcmp(pending[count-1].command,"flip-bt-peers autoconnect 02:00:00:00:00:01 off") && pending[count-1].finish);
+  complete(count-1,1,"");assert(!strcmp(last_toast,"Could not change") && !strcmp(pending[count-1].command,"flip-bt-peers saved"));complete(count-1,0,saved_fixture);
+  key(K_DOWN);key(K_SOFT_LEFT);assert(lv_group_get_obj_count(page_top()->group)==1 && !strcmp(option(0),"Forget"));key(K_BACK);
+  key(K_DOWN);key(K_SOFT_LEFT);assert(lv_group_get_obj_count(page_top()->group)==2 && !strcmp(option(1),"Turn on auto-connect"));key(K_DOWN);key(K_OK);
+  assert(!strcmp(pending[count-1].command,"flip-bt-peers autoconnect 02:00:00:00:00:02 on"));complete(count-1,0,"auto-connect-on\n");assert(!strcmp(last_toast,"Auto-connect on"));complete(count-1,0,"");
+  page_t *empty=page_top();unsigned idle=count;key(K_SOFT_LEFT);key(K_OK);assert(page_top()==empty && count==idle);home();
+  /* Share: a phone without Bluetooth sending (no program) goes to a message; else it asks, and lists who takes files. */
+  char shared[2][PATH_MAX],program[PATH_MAX];
+  for(unsigned i=0;i<2;i++){snprintf(shared[i],sizeof shared[i],"%s/share-%u.txt",getenv("FLIPUI_MOCK"),i);FILE *f=fopen(shared[i],"w");assert(f);fputs("x",f);fclose(f);}
+  const char *both[]={shared[0],shared[1]};snprintf(program,sizeof program,"%s/flip-bt-receive",getenv("FLIPUI_MOCK"));
+  apps_share_files(both,2);assert(!strcmp(page_top()->title,"New message"));complete(count-1,0,"");home();
+  FILE *mock=fopen(program,"w");assert(mock);fclose(mock);
+  apps_share_file("/nowhere/x");assert(!page_top()->title[0]);
+  apps_share_files(both,2);assert(!strcmp(page_top()->title,"Share") && !strcmp(option(0),"Message") && !strcmp(option(1),"Bluetooth"));
+  key(K_OK);assert(!strcmp(page_top()->title,"New message"));complete(count-1,0,"");home();
+  apps_share_files(both,2);key(K_DOWN);key(K_OK);assert(!strcmp(page_top()->title,"Send to") && !strcmp(pending[count-1].command,"flip-bt up"));
+  complete(count-1,0,"");assert(!strcmp(pending[count-1].command,"flip-bt-peers targets"));complete(count-1,0,"");   /* nobody yet: pair one */
+  assert(!strcmp(lv_label_get_text(sk_m),"Pair"));key(K_OK);assert(!strcmp(page_top()->title,"Bluetooth"));complete(count-1,0,"");key(K_BACK);
+  if(!strcmp(page_top()->title,"Bluetooth"))key(K_BACK);
+  assert(!strcmp(page_top()->title,"Send to") && !strcmp(pending[count-1].command,"flip-bt up"));
+  complete(count-1,0,"");complete(count-1,0,"02:00:00:00:00:04\tpaired\tOffice phone\n");assert(!strcmp(lv_label_get_text(sk_m),"Send"));
+  key(K_OK);static char expected[2*PATH_MAX+64];snprintf(expected,sizeof expected,"flip-bt-receive send 02:00:00:00:00:04 %s %s",shared[0],shared[1]);
+  assert(!strcmp(pending[count-1].command,expected) && pending[count-1].finish && !page_top()->title[0]);
+  complete(count-1,1,"");assert(!strcmp(last_toast,"File not sent"));unlink(program);home();
   /* A submitted delete continues across Home. Its late callback cannot use a
    * dead view or hide another owner's progress, even with reused page memory. */
   for(unsigned leave=0;leave<2;leave++){

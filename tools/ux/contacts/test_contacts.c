@@ -1,6 +1,8 @@
 /* make -C tools/ux/contacts test   (host, ASan+UBSan; synthetic names and numbers only) */
 #define _POSIX_C_SOURCE 200809L
 #include "contacts.h"
+#include <fcntl.h>
+#include <time.h>
 
 #include <errno.h>
 #include <stdlib.h>
@@ -763,6 +765,57 @@ static void fuzz(void)
 	CHECK(1);
 }
 
+/* fc_screen with the settings FILTER ("who unknown restricted") and one blocked number */
+static int screened(const char *filter, const char *number)
+{
+	static const char *const names[] = {"call_filter", "call_filter_unknown", "call_filter_restricted"};
+	char file[300], emergency[300];
+	for (int i = 0; i < 3; i++) {
+		snprintf(file, sizeof file, "%s/%s", dir, names[i]);
+		FILE *f = fopen(file, "w");
+		fprintf(f, "%c\n", filter[i]);
+		fclose(f);
+	}
+	snprintf(file, sizeof file, "%s/contacts-screen", dir);
+	snprintf(emergency, sizeof emergency, "%s/emergency", dir);
+	fc_book *b = fc_open(file);
+	int result = fc_screen(b, dir, emergency, number);
+	fc_close(b);
+	return result;
+}
+static void test_screen(void)
+{
+	char file[300];
+	snprintf(file, sizeof file, "%s/contacts-screen", dir);
+	fc_book *b = fc_open(file);
+	fc_contact c = {.n_numbers = 1, .name = "Known", .numbers = {{'m', "+15550100001"}}};
+	CHECK(fc_add(b, &c));
+	snprintf(c.name, sizeof c.name, "Routed"); snprintf(c.numbers[0].number, sizeof c.numbers[0].number, "+15550100002");
+	uint32_t routed = fc_add(b, &c);
+	CHECK(!fc_voicemail_set(b, routed, 1) && !fc_save(b));
+	fc_close(b);
+	snprintf(file, sizeof file, "%s/missing", dir);
+	CHECK(fc_screen(NULL, file, file, "") == FC_RINGS && fc_screen(NULL, file, file, "5550100003") == FC_RINGS);
+	static const char *const who[] = {"000", "100", "110", "101", "111", "200", "x11"};
+	static const int unknown[] = {0, 0, 2, 0, 2, 2, 0}, withheld[] = {0, 0, 0, 2, 2, 2, 0};
+	for (int i = 0; i < 7; i++) {
+		CHECK(screened(who[i], "5550100001") == FC_RINGS && screened(who[i], "+15550100002") == FC_TO_VOICEMAIL);
+		CHECK(screened(who[i], "+15550100003") == unknown[i]);
+		CHECK(screened(who[i], "") == withheld[i] && screened(who[i], "anonymous") == withheld[i]);
+	}
+	snprintf(file, sizeof file, "%s/blocked_numbers", dir);
+	FILE *f = fopen(file, "w");
+	fputs("\n+15550100004\n5550100001", f);
+	fclose(f);
+	CHECK(screened("000", "5550100004") == FC_BLOCKED && screened("000", "+15550100001") == FC_BLOCKED);   /* a contact too */
+	CHECK(screened("000", "+15550100005") == FC_RINGS && screened("000", "") == FC_RINGS);
+	snprintf(file, sizeof file, "%s/emergency", dir);
+	fclose(fopen(file, "w"));
+	CHECK(screened("200", "+15550100004") == FC_RINGS && screened("200", "") == FC_RINGS && screened("200", "+15550100002") == FC_RINGS);
+	struct timespec old[2] = {{time(NULL) - 49 * 3600, 0}, {time(NULL) - 49 * 3600, 0}};
+	CHECK(!utimensat(AT_FDCWD, file, old, 0) && screened("200", "") == FC_BLOCKED);
+}
+
 int main(void)
 {
 	snprintf(dir, sizeof dir, "/tmp/fc-test-XXXXXX");
@@ -771,6 +824,7 @@ int main(void)
 	test_crud_and_storage();
 	test_ringtone();
 	test_voicemail();
+	test_screen();
 	test_corrupt_and_foreign_files();
 	test_number_equal();
 	test_search();

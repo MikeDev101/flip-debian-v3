@@ -37,14 +37,31 @@ static long test_ms(const char *name,long normal){const char *text=getenv(name);
 static unsigned supports_wanted(void){return 0;}
 #define SUPPORTS supports_wanted()
 #define PRIVILEGED 1
+#define PRODUCER_NAME "wmt_loader"
+#define ANDROID_ENVIRONMENT(preload) do{setenv("LD_PRELOAD",preload,1); \
+ setenv("LD_LIBRARY_PATH","/vendor/lib:/apex/com.android.vndk.current/lib:/system/lib",1);}while(0)
 #else
 #define LOCK_PATH "/run/flip-camera.lock"
 #define RESULT_PATH "/run/flip-camera.result"
-#define PRODUCER "/vendor/bin/wmt_loader"
 #define SHOT_WAIT SHOT_MS
 #define STOP_WAIT 7000
-#define SUPPORTS 2u
 #define PRIVILEGED (getuid()==0)
+#ifdef FLIP_CAMERA_V4L2    /* a Linux camera (V4L2, Vortex V3): its own producer, no Android services */
+#define PRODUCER "/usr/local/sbin/flip-camera-v4l2"
+static unsigned supports_wanted(void){return 0;}   /* a function, as in the tests: no "always false" loop */
+#define SUPPORTS supports_wanted()
+#else
+#define PRODUCER "/vendor/bin/wmt_loader"
+#define SUPPORTS 2u
+#endif
+#endif
+#ifdef FLIP_CAMERA_V4L2
+#define PRODUCER_NAME "flip-camera-v4l2"
+#define ANDROID_ENVIRONMENT(preload)
+#else
+#define PRODUCER_NAME "wmt_loader"
+#define ANDROID_ENVIRONMENT(preload) do{setenv("LD_PRELOAD",preload,1); \
+ setenv("LD_LIBRARY_PATH","/vendor/lib:/apex/com.android.vndk.current/lib:/system/lib",1);}while(0)
 #endif
 static const char *support_paths[]={
  "/vendor/bin/hw/android.hardware.graphics.allocator@4.0-service-mediatek",
@@ -82,8 +99,7 @@ static void child_environment(const sigset_t *mask)
  if(getppid()==1)_exit(1);
  int fd=open("/dev/null",O_RDWR|O_CLOEXEC);
  if(fd>=0){dup2(fd,0);dup2(fd,1);dup2(fd,2);if(fd>2)close(fd);}
- setenv("LD_PRELOAD","libpropshim.so:/apex/com.android.vndk.current/lib/libutils.so",1);
- setenv("LD_LIBRARY_PATH","/vendor/lib:/apex/com.android.vndk.current/lib:/system/lib",1);
+ ANDROID_ENVIRONMENT("libpropshim.so:/apex/com.android.vndk.current/lib/libutils.so");
 }
 static void camera_timezone(void)
 {
@@ -146,8 +162,8 @@ int main(int argc,char **argv)
    fcntl(pair[1],F_SETFD,0);fcntl(memory,F_SETFD,0);
    setenv("FLIP_CAMERA_CONTROL_FD",control,1);setenv("FLIP_CAMERA_PIXELS_FD",pixels,1);
    setenv("FLIP_CAMERA_SESSION","1",1);setenv("FLIP_CAMERA_CONFIG","1",1);setenv("FLIP_CAMERA_BUFFERS","1",1);
-   setenv("LD_PRELOAD","libpropshim.so:/apex/com.android.vndk.current/lib/libutils.so:/usr/local/lib/flip/libflip-camera-probe.so",1);
-   execl(PRODUCER,"wmt_loader",(char*)NULL);_exit(127);
+   ANDROID_ENVIRONMENT("libpropshim.so:/apex/com.android.vndk.current/lib/libutils.so:/usr/local/lib/flip/libflip-camera-probe.so");
+   execl(PRODUCER,PRODUCER_NAME,(char*)NULL);_exit(127);
   }
  }
  close(pair[1]);close(memory);

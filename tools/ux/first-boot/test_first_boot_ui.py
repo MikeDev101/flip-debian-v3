@@ -1,6 +1,6 @@
 """First boot's pages (docs/ui/first-boot.md), the real GUI under qemu: with setup pending (FLIP_SETTINGS_DIR's
 setup_pending = 1) the pages come over Home and Got it! writes 0; left alone midway the mark stays 1 (they come
-again at the next start); without the mark nothing is shown and nothing written; the Wi-Fi page's Set up opens the
+again at the next start); the Minimal mode page asks, Turn on takes it and Next does not; without the mark nothing is shown and nothing written; the Wi-Fi page's Set up opens the
 Wi-Fi page (its job, wpa_cli status, runs)."""
 import os
 from pathlib import Path
@@ -35,21 +35,36 @@ class FirstBoot(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr.decode())
             mark = settings / "setup_pending"
             jobs = (root / "jobs").read_text() if (root / "jobs").exists() else ""
+            minimal = settings / "minimal_mode"
+            self.minimal = minimal.read_text().strip() if minimal.exists() else None
             return (mark.read_text().strip() if mark.exists() else None), jobs
 
     def test_walking_the_pages_clears_the_mark(self):
-        # Wi-Fi: Next; Date & time (no network time here): Next; Ready to go!: Got it!
-        self.assertEqual(self.run_ui(f"0:1500,{LEFT}:800,{LEFT}:800,{OK}:800")[0], "0")
+        # Minimal mode: Next; Wi-Fi: Next; Date & time (no network time here): Next; Ready to go!: Got it!
+        self.assertEqual(self.run_ui(f"0:1500,{LEFT}:800,{LEFT}:800,{LEFT}:800,{OK}:800")[0], "0")
+        self.assertIsNone(self.minimal)
+
+    def test_minimal_mode_is_taken_and_given_back(self):
+        # Turn on asks; Turn on goes on to Wi-Fi; Next, Next, Got it!
+        self.assertEqual(self.run_ui(f"0:1500,{OK}:800,{OK}:800,{LEFT}:800,{LEFT}:800,{OK}:800", seconds=8)[0], "0")
+        self.assertEqual(self.minimal, "1")
+        self.run_ui(f"0:1500,{OK}:800,{OK}:800,{BACK}:800,{OK}:800", seconds=8)      # Back to it: Turn off
+        self.assertEqual(self.minimal, "0")
+
+    def test_minimal_mode_cancelled_stays_on_its_page(self):
+        # Turn on, Cancel: not taken, and Next still walks from the Minimal mode page
+        self.assertEqual(self.run_ui(f"0:1500,{OK}:800,{BACK}:800,{LEFT}:800,{LEFT}:800,{LEFT}:800,{OK}:800", seconds=8)[0], "0")
+        self.assertIsNone(self.minimal)
 
     def test_left_midway_it_stays_pending(self):
         self.assertEqual(self.run_ui(f"0:1500,{LEFT}:800")[0], "1")
 
     def test_back_goes_to_the_page_before(self):
-        # Next, Next, Back (the Date & time page again), Next, Got it!
-        self.assertEqual(self.run_ui(f"0:1500,{LEFT}:800,{LEFT}:800,{BACK}:800,{LEFT}:800,{OK}:800")[0], "0")
+        # Next, Next, Next, Back (the Date & time page again), Next, Got it!
+        self.assertEqual(self.run_ui(f"0:1500,{LEFT}:800,{LEFT}:800,{LEFT}:800,{BACK}:800,{LEFT}:800,{OK}:800", seconds=8)[0], "0")
 
     def test_set_up_opens_the_wifi_page(self):
-        mark, jobs = self.run_ui(f"0:1500,{OK}:1500")
+        mark, jobs = self.run_ui(f"0:1500,{LEFT}:800,{OK}:1500")
         self.assertEqual(mark, "1")
         self.assertIn("flip-wifi scan", jobs)                                  # only the Wi-Fi page scans
 

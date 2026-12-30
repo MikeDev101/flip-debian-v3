@@ -1,0 +1,436 @@
+#!/bin/busybox sh
+# Vortex V3 Unified Native Recovery authoritative backend (self-contained in initramfs).
+# Enforces atomic mkdir locking, read-only defaults, and strict mutual exclusion
+# between local mounts and USB mass-storage export for both eMMC and microSD.
+
+BB=/bin/busybox
+ROOT_DEV=/dev/mmcblk0p45
+MNT=/newroot
+SD_MNT=/sd
+LUN_DIR=/config/usb_gadget/vortexdiag/functions/mass_storage.0/lun.0
+LOCK_DIR=/run/vortex-recovery.lockdir
+
+$BB mkdir -p /run /tmp "$MNT" "$SD_MNT"
+lock_tries=0
+while ! $BB mkdir "$LOCK_DIR" 2>/dev/null; do
+	lock_tries=$((lock_tries + 1))
+	if [ "$lock_tries" -ge 50 ]; then
+		echo "ERROR: timed out waiting for recovery lock ($LOCK_DIR)"
+		exit 1
+	fi
+	$BB usleep 100000 2>/dev/null || $BB sleep 1
+done
+trap '$BB rmdir "$LOCK_DIR" 2>/dev/null' EXIT INT TERM
+
+find_sd_disk() {
+	for d in /sys/block/mmcblk*; do
+		[ -d "$d" ] || continue
+		if [ "$($BB cat "$d/device/type" 2>/dev/null)" = "SD" ]; then
+			echo "/dev/${d##*/}"
+			return 0
+		fi
+	done
+	return 1
+}
+
+find_sd_part() {
+	disk="$(find_sd_disk)" || return 1
+	if [ -b "${disk}p1" ]; then
+		echo "${disk}p1"
+	else
+		echo "$disk"
+	fi
+}
+
+is_mounted() { $BB grep -q " $1 " /proc/mounts; }
+lun_file() { [ -f "$LUN_DIR/file" ] && $BB cat "$LUN_DIR/file" 2>/dev/null; }
+is_exported() { [ -n "$(lun_file)" ]; }
+
+cmd_device_info() {
+	echo "=== DEVICE INFORMATION ==="
+	echo "Model: Vortex V3 (MT6739)"
+	echo "Kernel: $($BB uname -r)"
+	echo "Arch: $($BB uname -m) CPUs: $($BB grep -c '^processor' /proc/cpuinfo)"
+	$BB grep -E '^(MemTotal|MemAvailable):' /proc/meminfo
+	echo "Uptime: $($BB cut -d' ' -f1 /proc/uptime)s"
+	for d in /sys/block/mmcblk*; do
+		[ -d "$d" ] || continue
+		t="$($BB cat "$d/device/type" 2>/dev/null)"
+		n="$($BB cat "$d/device/name" 2>/dev/null)"
+		s="$($BB cat "$d/size" 2>/dev/null)"
+		[ -n "$t" ] && echo "${d##*/}: $t ($n) $((s / 2048)) MiB"
+	done
+	if $BB grep -qw 'vortex.recovery=1' /proc/cmdline; then
+		echo "Boot mode: explicit recovery"
+	else
+		echo "Boot mode: key/fallback recovery"
+	fi
+}
+
+cmd_battery_info() {
+	echo "=== BATTERY & CHARGING ==="
+	bat="/sys/class/power_supply/battery"
+	usb="/sys/class/power_supply/usb"
+	cap="$($BB cat "$bat/capacity" 2>/dev/null || echo -1)"
+	st="$($BB cat "$bat/status" 2>/dev/null || echo unknown)"
+	uv="$($BB cat "$bat/voltage_now" 2>/dev/null || echo 0)"
+	ua="$($BB cat "$bat/current_now" 2>/dev/null || echo 0)"
+	t10="$($BB cat "$bat/temp" 2>/dev/null || echo 0)"
+	pres="$($BB cat "$bat/present" 2>/dev/null || echo 0)"
+	mv=$((uv / 1000))
+	ma=$((ua / 1000))
+	mw=$(((mv * ma) / 1000))
+	if [ "$cap" -ge 0 ] 2>/dev/null && [ "$cap" -le 100 ] 2>/dev/null; then
+		echo "Battery: ${cap}% ($st) present=$pres"
+	else
+		echo "Battery: INVALID ($st) present=$pres"
+	fi
+	echo "Voltage: ${mv} mV  Temp: $((t10 / 10)).$(( (t10 < 0 ? -t10 : t10) % 10 )) C"
+	echo "Net I/P: ${ma} mA (${mw} mW)"
+	uon="$($BB cat "$usb/online" 2>/dev/null || echo 0)"
+	uuv="$($BB cat "$usb/voltage_now" 2>/dev/null || echo 0)"
+	echo "USB: online=$uon  VBUS=$((uuv / 1000)) mV"
+	dev="/sys/bus/platform/devices/mt6357-battery"
+	if [ -r "$dev/charger_hw" ]; then
+		$BB grep -E "^(charger_enabled|watchdog_enabled|configured_current_ua|hw_shutdown_fault)=" "$dev/charger_hw" 2>/dev/null
+	fi
+	if [ -r "$dev/vendor_linear_shadow" ]; then
+		$BB grep -E "^(state|jeita_zone|actual_hw_authorized)=" "$dev/vendor_linear_shadow" 2>/dev/null
+	fi
+	if [ -r "$dev/charge_blockers" ]; then
+		echo "Blockers: $($BB cat "$dev/charge_blockers" 2>/dev/null)"
+	fi
+}
+
+cmd_storage_status() {
+	echo "=== STORAGE MANAGEMENT ==="
+	echo "eMMC root: $ROOT_DEV"
+	echo "  present=$([ -b "$ROOT_DEV" ] && echo 1 || echo 0) ro=$($BB blockdev --getro "$ROOT_DEV" 2>/dev/null || echo ?)"
+	echo "  mounted=$(is_mounted "$MNT" && echo 1 || echo 0)"
+	sd="$(find_sd_part 2>/dev/null)"
+	if [ -n "$sd" ]; then
+		echo "microSD: $sd"
+		echo "  present=1 ro=$($BB blockdev --getro "$sd" 2>/dev/null || echo ?)"
+		echo "  mounted=$(is_mounted "$SD_MNT" && echo 1 || echo 0)"
+	else
+		echo "microSD: not detected"
+	fi
+	echo "USB LUN: $(lun_file | $BB sed 's/^$/detached/')"
+}
+
+cmd_adb_start() {
+	if [ ! -x /usr/sbin/adbd ] || [ ! -x /lib/ld-linux-armhf.so.3 ]; then
+		echo "ADB: unavailable (external recovery bundle absent)"
+		return 1
+	fi
+	if [ ! -c /dev/usb-ffs/adb/ep0 ]; then
+		echo "ADB: unavailable (/dev/usb-ffs/adb/ep0 not mounted)"
+		return 1
+	fi
+	if $BB pidof adbd >/dev/null 2>&1; then
+		echo "OK: recovery adbd already running"
+		return 0
+	fi
+	LD_LIBRARY_PATH="/lib/arm-linux-gnueabihf:/lib" \
+		ADB_VENDOR_KEYS="/adb_keys" \
+		/usr/sbin/adbd >/dev/kmsg 2>&1 &
+	echo "OK: recovery adbd started (authenticated)"
+}
+
+cmd_adb_stop() {
+	if $BB pidof adbd >/dev/null 2>&1; then
+		$BB killall adbd 2>/dev/null || true
+		echo "OK: recovery adbd stopped"
+	else
+		echo "OK: recovery adbd not running"
+	fi
+}
+
+cmd_ssh_start() {
+	if [ ! -x /usr/sbin/dropbear ] || [ ! -x /usr/bin/dropbearkey ]; then
+		echo "SSH: unavailable (external Dropbear bundle absent)"
+		return 1
+	fi
+	if [ ! -r /root/.ssh/authorized_keys ]; then
+		echo "SSH: refused (no /root/.ssh/authorized_keys)"
+		return 1
+	fi
+	if $BB ip link show usb0 >/dev/null 2>&1; then
+		$BB ip addr flush dev usb0 2>/dev/null || true
+		$BB ip addr add 172.16.42.1/24 dev usb0 2>/dev/null || true
+		$BB ip link set usb0 up 2>/dev/null || true
+	fi
+	if $BB pidof dropbear >/dev/null 2>&1; then
+		echo "OK: recovery dropbear already running (172.16.42.1:22)"
+		return 0
+	fi
+	[ -f /tmp/dropbear_ed25519_host_key ] || /usr/bin/dropbearkey -t ed25519 -f /tmp/dropbear_ed25519_host_key >/dev/null 2>&1
+	/usr/sbin/dropbear -s -g -r /tmp/dropbear_ed25519_host_key -p 172.16.42.1:22 >/dev/kmsg 2>&1
+	echo "OK: recovery dropbear started on 172.16.42.1:22 (pubkey-only)"
+}
+
+cmd_ssh_stop() {
+	if $BB pidof dropbear >/dev/null 2>&1; then
+		$BB killall dropbear 2>/dev/null || true
+		echo "OK: recovery dropbear stopped"
+	else
+		echo "OK: recovery dropbear not running"
+	fi
+}
+
+cmd_usb_status() {
+	echo "=== USB RECOVERY TOOLS ==="
+	for u in /sys/class/udc/*; do
+		[ -d "$u" ] || continue
+		echo "UDC ${u##*/}: $($BB cat "$u/state" 2>/dev/null)"
+	done
+	echo "Serial: $([ -c /dev/ttyGS0 ] && echo /dev/ttyGS0 || echo none)"
+	echo "USB Net: $($BB ip -4 addr show usb0 2>/dev/null | $BB grep -o 'inet [0-9./]*' || echo down)"
+	echo "SSH: $($BB pidof dropbear >/dev/null 2>&1 && echo running || echo stopped) (bin=$([ -x /usr/sbin/dropbear ] && echo 1 || echo 0), keys=$([ -r /root/.ssh/authorized_keys ] && echo 1 || echo 0))"
+	echo "LUN file: $(lun_file | $BB sed 's/^$/detached/')"
+	if [ -f "$LUN_DIR/ro" ]; then
+		echo "LUN ro: $($BB cat "$LUN_DIR/ro" 2>/dev/null)"
+	fi
+}
+
+cmd_export_dev_ro() {
+	dev="$1"
+	mnt="$2"
+	[ -b "$dev" ] || { echo "ERROR: $dev not present"; return 1; }
+	[ -d "$LUN_DIR" ] || { echo "ERROR: mass_storage gadget not active"; return 1; }
+	cur="$(lun_file)"
+	if [ "$cur" = "$dev" ]; then
+		echo "OK: $dev already exported read-only"
+		return 0
+	fi
+	if [ -n "$cur" ]; then
+		echo "ERROR: another device ($cur) is exported; detach first"
+		return 1
+	fi
+	if is_mounted "$mnt"; then
+		echo "ERROR: $dev is locally mounted at $mnt; unmount first"
+		return 1
+	fi
+	$BB blockdev --setro "$dev" || return 1
+	echo 1 > "$LUN_DIR/ro" || return 1
+	echo "$dev" > "$LUN_DIR/file" || return 1
+	echo "OK: exported $dev read-only via USB"
+}
+
+cmd_export_dev_rw() {
+	dev="$1"
+	mnt="$2"
+	parent="$3"
+	[ -b "$dev" ] || { echo "ERROR: $dev not present"; return 1; }
+	[ -d "$LUN_DIR" ] || { echo "ERROR: mass_storage gadget not active"; return 1; }
+	if is_mounted "$mnt"; then
+		echo "ERROR: $dev is locally mounted at $mnt; unmount first"
+		return 1
+	fi
+	# Detach first so f_mass_storage accepts ro=0 and host re-reads WP bit.
+	if is_exported; then
+		echo "" > "$LUN_DIR/file" || return 1
+		$BB usleep 200000 2>/dev/null || $BB sleep 1
+	fi
+	[ -n "$parent" ] && [ -b "$parent" ] && $BB blockdev --setrw "$parent"
+	$BB blockdev --setrw "$dev" || return 1
+	echo 0 > "$LUN_DIR/ro" || return 1
+	echo "$dev" > "$LUN_DIR/file" || return 1
+	echo "OK: exported $dev READ-WRITE via USB"
+}
+
+cmd_detach() {
+	[ -d "$LUN_DIR" ] || { echo "OK: no mass_storage gadget"; return 0; }
+	echo "" > "$LUN_DIR/file" || return 1
+	echo 1 > "$LUN_DIR/ro" 2>/dev/null || true
+	for d in /dev/mmcblk*; do
+		[ -b "$d" ] && $BB blockdev --setro "$d" 2>/dev/null || true
+	done
+	if is_exported; then
+		echo "ERROR: LUN still attached"
+		return 1
+	fi
+	echo "OK: USB mass-storage LUN detached (RO restored)"
+}
+
+cmd_mount_dev_ro() {
+	dev="$1"
+	mnt="$2"
+	[ -b "$dev" ] || { echo "ERROR: $dev not present"; return 1; }
+	if [ "$(lun_file)" = "$dev" ]; then
+		echo "ERROR: $dev is exported via USB; detach first"
+		return 1
+	fi
+	if is_mounted "$mnt"; then
+		echo "OK: already mounted at $mnt"
+		return 0
+	fi
+	$BB blockdev --setro "$dev" || return 1
+	$BB mount -t ext4 -o ro,noload "$dev" "$mnt" || return 1
+	echo "OK: mounted $dev ro,noload at $mnt"
+}
+
+cmd_umount_dir() {
+	mnt="$1"
+	if is_mounted "$mnt"; then
+		$BB umount "$mnt" || return 1
+		echo "OK: unmounted $mnt"
+	else
+		echo "OK: $mnt not mounted"
+	fi
+}
+
+run_ro_fsck() {
+	dev="$1"
+	mnt="$2"
+	label="$3"
+	if [ ! -b "$dev" ]; then
+		echo "$label: device not present ($dev)"
+		return 0
+	fi
+	echo "$label $dev: ro=$($BB blockdev --getro "$dev" 2>/dev/null) mounted=$(is_mounted "$mnt" && echo 1 || echo 0)"
+	if is_exported; then
+		echo "  SKIPPED: USB LUN active ($(lun_file)); detach before fsck."
+		return 0
+	fi
+	if is_mounted "$mnt"; then
+		echo "  SKIPPED: $dev is mounted at $mnt; unmount before fsck."
+		return 0
+	fi
+	if [ ! -x /sbin/e2fsck ]; then
+		echo "  NOTE: /sbin/e2fsck not bundled in initramfs (metadata check only)."
+		return 0
+	fi
+	echo "  Running read-only e2fsck -n -f $dev..."
+	/sbin/e2fsck -n -f "$dev" >/tmp/vortex-fsck.tmp 2>&1
+	rc=$?
+	$BB cat /tmp/vortex-fsck.tmp
+	$BB cat /tmp/vortex-fsck.tmp >> /tmp/vortex-fsck.log
+	$BB rm -f /tmp/vortex-fsck.tmp
+	case "$rc" in
+		0) echo "  RESULT: CLEAN (exit 0)" ;;
+		4) echo "  RESULT: ERRORS DETECTED (exit 4, read-only / not modified)" ;;
+		*) echo "  RESULT: OPERATIONAL ERROR (exit $rc)" ;;
+	esac
+}
+
+acquire_lock() {
+	if ! $BB mkdir /tmp/vortex-recovery.lock 2>/dev/null; then
+		echo "ERROR: another recovery operation is in progress"
+		return 1
+	fi
+	return 0
+}
+
+release_lock() {
+	$BB rmdir /tmp/vortex-recovery.lock 2>/dev/null || true
+}
+
+cmd_fs_diag() {
+	acquire_lock || return 1
+	trap 'release_lock' EXIT INT TERM
+	$BB rm -f /tmp/vortex-fsck.log
+	echo "=== FILESYSTEM DIAGNOSTICS ==="
+	echo "Policy: read-only e2fsck -n only (no auto-repair)."
+	run_ro_fsck "$ROOT_DEV" "$MNT" "eMMC"
+	sd="$(find_sd_part 2>/dev/null)"
+	if [ -n "$sd" ]; then
+		run_ro_fsck "$sd" "$SD_MNT" "microSD"
+	else
+		echo "microSD: not installed"
+	fi
+	release_lock
+	trap - EXIT INT TERM
+}
+
+cmd_export_logs() {
+	out="/tmp/vortex-recovery-diag.txt"
+	{
+		cmd_device_info
+		cmd_battery_info
+		cmd_storage_status
+		echo "=== CMDLINE ==="
+		$BB cat /proc/cmdline
+		echo "=== MOUNTS ==="
+		$BB cat /proc/mounts
+		echo "=== INTERRUPTS ==="
+		$BB cat /proc/interrupts
+		echo "=== DMESG (last 80) ==="
+		$BB dmesg | $BB tail -n 80
+	} > "$out" 2>&1
+	echo "Saved diagnostics: $out ($($BB wc -c < "$out") bytes)"
+	sd="$(find_sd_part 2>/dev/null)"
+	if [ -z "$sd" ]; then
+		echo "microSD not present; retrieve $out via serial."
+		return 0
+	fi
+	if [ "$(lun_file)" = "$sd" ] || is_mounted "$SD_MNT"; then
+		echo "microSD busy (exported or mounted); left at $out."
+		return 0
+	fi
+	disk="$(find_sd_disk)"
+	$BB blockdev --setrw "$disk" 2>/dev/null
+	$BB blockdev --setrw "$sd" 2>/dev/null
+	if $BB mount -t ext4 -o rw "$sd" "$SD_MNT" 2>/dev/null; then
+		$BB cp "$out" "$SD_MNT/vortex-recovery-diag.txt" && $BB sync
+		$BB umount "$SD_MNT"
+		$BB blockdev --setro "$sd" 2>/dev/null
+		echo "OK: exported to microSD:/vortex-recovery-diag.txt"
+	else
+		echo "WARN: could not mount $sd RW; log kept at $out"
+	fi
+}
+
+cmd_safe_exit() {
+	cmd_detach || return 1
+	cmd_umount_dir "$MNT" || return 1
+	cmd_umount_dir "$SD_MNT" || return 1
+	$BB sync
+	if [ "$1" = "poweroff" ]; then
+		exec $BB poweroff -f
+	elif [ "$1" = "bootloader" ]; then
+		[ -x /bin/vortex-restart2 ] || { echo "ERROR: /bin/vortex-restart2 missing"; return 1; }
+		exec /bin/vortex-restart2 bootloader
+	else
+		exec $BB reboot -f
+	fi
+}
+
+case "$1" in
+	status) cmd_device_info; cmd_battery_info; cmd_storage_status ;;
+	device-info) cmd_device_info ;;
+	battery-info) cmd_battery_info ;;
+	storage-status) cmd_storage_status ;;
+	usb-status) cmd_usb_status ;;
+	ssh-start) cmd_ssh_start ;;
+	ssh-stop) cmd_ssh_stop ;;
+	adb-start) cmd_adb_start ;;
+	adb-stop) cmd_adb_stop ;;
+	export-ro) cmd_export_dev_ro "$ROOT_DEV" "$MNT" ;;
+	export-rw) cmd_export_dev_rw "$ROOT_DEV" "$MNT" /dev/mmcblk0 ;;
+	sd-export-ro)
+		sd="$(find_sd_part 2>/dev/null)" || { echo "ERROR: microSD not present"; exit 1; }
+		cmd_export_dev_ro "$sd" "$SD_MNT"
+		;;
+	sd-export-rw)
+		sd="$(find_sd_part 2>/dev/null)" || { echo "ERROR: microSD not present"; exit 1; }
+		cmd_export_dev_rw "$sd" "$SD_MNT" /dev/mmcblk1
+		;;
+	detach) cmd_detach ;;
+	mount-ro) cmd_mount_dev_ro "$ROOT_DEV" "$MNT" ;;
+	umount) cmd_umount_dir "$MNT" ;;
+	sd-mount-ro)
+		sd="$(find_sd_part 2>/dev/null)" || { echo "ERROR: microSD not present"; exit 1; }
+		cmd_mount_dev_ro "$sd" "$SD_MNT"
+		;;
+	sd-umount) cmd_umount_dir "$SD_MNT" ;;
+	fs-diag) cmd_fs_diag ;;
+	export-logs) cmd_export_logs ;;
+	reboot) cmd_safe_exit reboot ;;
+	reboot-bootloader) cmd_safe_exit bootloader ;;
+	poweroff) cmd_safe_exit poweroff ;;
+	*)
+		echo "Usage: vortex-recovery {status|device-info|battery-info|storage-status|usb-status|export-ro|sd-export-ro|detach|mount-ro|umount|sd-mount-ro|sd-umount|fs-diag|export-logs|reboot|poweroff}"
+		exit 1
+		;;
+esac

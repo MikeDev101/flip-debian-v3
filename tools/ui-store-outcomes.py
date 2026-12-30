@@ -50,7 +50,7 @@ def main():
    if (before.st_size,before.st_mtime_ns)!=(after.st_size,after.st_mtime_ns):raise RuntimeError('GUI object changed during snapshot: '+str(source))
   receipt['objects']={x.name:sha(x) for x in sorted(objects.iterdir())}
   includes=[gui,gui/'lvgl',tree/'build/input',tree/'tools/ux/contacts',tree/'tools/ux/clock-alarm',tree/'tools/ux/clock-timer',tree/'tools/ux/music',tree/'tools/ux/calculator',tree/'tools/ux/nanp',gui/'vterm/include']
-  binary=work/'fixture';command=['arm-linux-gnueabihf-gcc','-static','-O2','-Wall','-Wextra','-Werror','-Wno-unused-parameter','-DLV_CONF_INCLUDE_SIMPLE',*['-I'+str(x) for x in includes],'-DAPPS_SOURCE="'+str(gui/'apps.c')+'"','-DNOTICES_SOURCE="'+str(gui/'message_notifications.c')+'"',str(tree/fixture),*[str(x) for x in sorted(objects.glob('*.o'))],str(objects/'liblvgl.a'),str(objects/'libvterm.a'),'-lutil','-lm','-Wl,--wrap=job_run_argv','-Wl,--wrap=job_run_argv_global_read','-o',str(binary)]
+  binary=work/'fixture';command=['arm-linux-gnueabihf-gcc','-static','-O2','-Wall','-Wextra','-Werror','-Wno-unused-parameter','-Wno-missing-field-initializers','-DLV_CONF_INCLUDE_SIMPLE',*['-I'+str(x) for x in includes],'-DAPPS_SOURCE="'+str(gui/'apps.c')+'"','-DNOTICES_SOURCE="'+str(gui/'message_notifications.c')+'"',str(tree/fixture),*[str(x) for x in sorted(objects.glob('*.o'))],str(objects/'liblvgl.a'),str(objects/'libvterm.a'),'-lutil','-lm','-Wl,--wrap=job_run_argv','-Wl,--wrap=job_run_argv_global_read','-o',str(binary)]
   subprocess.run(command,check=True);receipt['fixture_binary_sha256']=sha(binary)
   rendered={}
   for theme in themes:

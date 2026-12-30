@@ -51,6 +51,7 @@
 #include <unistd.h>
 #include "flip-person.h"
 #include "flip-ui-hook.h"
+#include "../../tools/platform/settings/flip_read_setting.h"
 
 #define MAX_ARGS 8
 #define MAX_MESSAGE 1024
@@ -152,6 +153,9 @@ static int run(const char *program, char **argv, pid_t caller, int connection, c
 			unprivileged ? "HOME=/" : stdio ? "HOME=/root" : NULL, NULL, NULL};
 		if (!strcmp(program, "/usr/local/sbin/flip-radio-restore")) environment[2] = owner;
 		int at = 3;
+		/* one malloc arena: on a 64-bit phone each thread's arena reserves 64 MiB of address space, so the parser's
+		 * few threads (ffmpeg encoding a voice note) spent the RLIMIT_AS bound below on reservations, not use */
+		if (unprivileged) environment[at++] = "GLIBC_TUNABLES=glibc.malloc.arena_max=1";
 		if (stdio && stdio[3] >= 0 && !strcmp(program, "/usr/local/sbin/flip-bt-pair")) environment[at++] = "FLIP_BT_PAIR_FD=3";
 		for (int e = 0; ui && ui->env && ui->env[e] && at < 12; e++) environment[at++] = ui->env[e];
 		environment[at] = NULL;
@@ -207,6 +211,18 @@ static int run(const char *program, char **argv, pid_t caller, int connection, c
 	return hung_up ? -1 : status;
 }
 
+/* 1 when Minimal mode (docs/ui/minimal-mode.md; the interface's setting) is on and leaves this request out: turning on
+ * the hotspot or the USB network, a root shell, a station, the browser. Turning them off and asking about them go on. */
+static int minimal_refuses(const struct ui_hook_program *entry, int argc, char *const *argv)
+{
+	const char *prefix = getenv("FLIP_HOOKD_PREFIX"), *name = entry->name;
+	char path[512]; snprintf(path, sizeof path, "%s/etc/flip/minimal_mode", prefix ? prefix : "");
+	if (flip_read_setting_int(path, 0) != 1) return 0;
+	if (entry->terminal || !strcmp(name, "flip-ffmpeg-live") || !strcmp(name, "flip-browser")) return 1;
+	if (!strcmp(name, "flip-hotspot")) return argc > 1 && !strcmp(argv[1], "start");
+	return !strcmp(name, "flip-usb") && !(argc == 4 && (!strcmp(argv[2], "file-transfer") || !strcmp(argv[3], "off")));
+}
+
 /* 1 when PID's executable is one served on the GUI's socket (FLIP_HOOKD_UI_EXES, else the GUI's) */
 static int gui_executable(pid_t pid)
 {
@@ -259,7 +275,7 @@ static void serve_ui(int connection)
 		argv[argc] = NULL; env[envc] = NULL;
 		/* three descriptors and exactly the extra ones its entry names */
 		if (argc && p == message + n && (entry = ui_hook_allowed(argc, argv, envc, env)) && count == 3 + entry->descriptors &&
-		    (gui || entry->uid)) {
+		    (gui || entry->uid) && !minimal_refuses(entry, argc, argv)) {
 			struct ui_run ui = {entry, env};
 			status = run(entry->path, argv, peer.pid, connection, fds, &ui, NULL, &(size_t){0});
 		}

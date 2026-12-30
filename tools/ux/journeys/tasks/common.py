@@ -17,13 +17,14 @@ CONTENT_TOP = 40         # shell.c STATUS_H (18) + TITLE_H (22)
 CONTENT_BOTTOM = 290     # shell.c SCR_H (320) - SOFT_H (30)
 PROBE = "0=0:0"          # no-op release so the final step is dumped right after its wait, before toasts expire
 KEYS = harness.KEYS
-Journey = namedtuple("Journey", ("app", "name", "steps", "verify", "expected_fail"), defaults=(None,))
+# backlight: levels of a mainline kernel's backlight for the run; the level it was left at ends the job log
+Journey = namedtuple("Journey", ("app", "name", "steps", "verify", "expected_fail", "backlight"), defaults=(None, 0))
 
 
 class Bench(harness.Bench):
     """Subclass of harness.Bench that also returns FLIPUI_JOB_LOG lines and mounts /etc/flip."""
 
-    def journey(self, keys):
+    def journey(self, keys, backlight=0):
         work = self.base / ("run%d" % next(self.serial))
         shutil.copytree(self.fixtures, work, symlinks=True, copy_function=harness.share_or_copy)
         seconds = math.ceil(1 + harness.duration_ms(keys) / 1000 + 2.5)
@@ -35,6 +36,12 @@ class Bench(harness.Bench):
             "FLIPUI_JOB_LOG": work / "jobs.log", "FLIPUI_STATE_DUMP": work / "state.jsonl",
             "FLIPUI_KEYSCRIPT": keys, "FLIPUI_EXIT_AFTER": seconds,
         }
+        light = work / "backlight"
+        if backlight:
+            light.mkdir()
+            (light / "max_brightness").write_text("%d\n" % backlight)
+            (light / "brightness").write_text("")
+            values["FLIPUI_BACKLIGHT"] = light
         command = harness.SANDBOX + ["--dir", "/etc/flip", "--bind", str(work), str(work),
                                      "--ro-bind", str(self.dictionary), str(self.dictionary)]
         for name, value in values.items():
@@ -55,6 +62,8 @@ class Bench(harness.Bench):
             jobs = (work / "jobs.log").read_text().splitlines()
         except OSError:
             pass
+        if backlight:
+            jobs.append("backlight " + (light / "brightness").read_text())
         if status == "exit 10":
             status = "ok" if states and states[-1].get("reason") == "terminal" else "unverified: exit 10 without the terminal marker"
         elif status.startswith("exit"):
@@ -63,10 +72,10 @@ class Bench(harness.Bench):
         return status, states, jobs
 
 
-def run_journey(binary, steps, bench=None):
+def run_journey(binary, steps, bench=None, backlight=0):
     own = bench or Bench(binary)
     keys = ",".join(list(steps) + [PROBE]) if isinstance(steps, (list, tuple)) else steps
-    return own.journey(keys)
+    return own.journey(keys, backlight)
 
 
 def tap(name, wait=400):

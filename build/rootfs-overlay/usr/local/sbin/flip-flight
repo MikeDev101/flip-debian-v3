@@ -40,7 +40,7 @@ HOTSPOT_OWNER=${0%/*}/../lib/flip/hotspot-owner
 [ -r "$HOTSPOT_OWNER" ] || HOTSPOT_OWNER=/usr/local/lib/flip/hotspot-owner
 . "$HOTSPOT_OWNER"
 
-saved() { [ "$(tr -d '[:space:]' < "$ETC/flight_mode" 2>/dev/null)" = 1 ] && echo 1 || echo 0; }
+saved() { [ "$(tr -d '[:space:]' 2>/dev/null < "$ETC/flight_mode")" = 1 ] && echo 1 || echo 0; }
 
 # Durable, all or nothing: staging file synced, renamed over the choice, directory synced.
 save() {
@@ -56,13 +56,26 @@ save() {
 }
 
 # One request to the radio adapter; its reply on stdout. 0 only for a final OK.
-radio() { out=$(flip-modem at "$1" 2>&1); printf '%s\n' "$out"; printf '%s\n' "$out" | tail -n 1 | grep -qx OK; }
+# A phone without a radio adapter answers as an adapter that is not there yet.
+radio() {
+	command -v flip-modem >/dev/null || { echo "ERROR radio backend unavailable"; return 1; }
+	out=$(flip-modem at "$1" 2>&1); printf '%s\n' "$out"; printf '%s\n' "$out" | tail -n 1 | grep -qx OK; }
 
 # The legacy AT frontend (bootstrap order, or a failed stock radio start) has no adapter state: stock EFUN.
 legacy() { read -r pid rest < "$STATUS" 2>/dev/null && [ "$(cat "$PROC/$pid/comm" 2>/dev/null)" = flip-modemd ]; }
 
+# The Vortex V3 has no radio adapter: ModemManager runs its modem, and vortex-modem switches it. Its flip-modem only
+# carries the call helpers' commands to ModemManager's plugin, which refuses the adapter's AT+FLIPRADIO.
+own_modem() { command -v vortex-modem >/dev/null; }
+
 # cellular: off, on, unavailable (no adapter, or no radio to switch yet), refused-emergency, refused-callback, failed
 cellular() {   # cellular 0|1 [--leave-callback-mode]
+	if own_modem; then
+		word=$([ "$1" = 1 ] && echo on || echo off)
+		vortex-modem radio "$word" >&2
+		case $? in 0) echo "$word" ;; 3) echo unavailable ;; *) echo failed ;; esac
+		return
+	fi
 	request="AT+FLIPRADIO=$1"
 	[ "$1" = 1 ] || [ "${2:-}" != --leave-callback-mode ] || request="AT+FLIPRADIO=0,1"
 	! legacy || request="AT+EFUN=$1"
@@ -113,9 +126,12 @@ apply() {
 
 status() {
 	cell=unavailable
-	case $(radio "AT+FLIPRADIO?" 2>/dev/null | sed -n 's/^+FLIPRADIO: \([0-9]\),.*/\1/p') in 1) cell=on ;; 0) cell=off ;; esac
+	if own_modem; then cell=$(vortex-modem radio 2>/dev/null) || cell=unavailable
+	else case $(radio "AT+FLIPRADIO?" 2>/dev/null | sed -n 's/^+FLIPRADIO: \([0-9]\),.*/\1/p') in 1) cell=on ;; 0) cell=off ;; esac; fi
 	wifi=off; [ $(( $(cat "$SYS/class/net/wlan0/flags" 2>/dev/null || echo 0) & 1 )) = 0 ] || wifi=on
+	# off: no controller (the TCL phone removes it), or one that rfkill blocks (the Vortex V3 keeps it)
 	bt=off; [ ! -d "$SYS/class/bluetooth/hci0" ] || bt=on
+	for soft in "$SYS"/class/bluetooth/hci0/rfkill*/soft; do [ "$(cat "$soft" 2>/dev/null)" != 1 ] || bt=off; done
 	echo "airplane=$(saved) cellular=$cell wifi=$wifi bluetooth=$bt"
 }
 

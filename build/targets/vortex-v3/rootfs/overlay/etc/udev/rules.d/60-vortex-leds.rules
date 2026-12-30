@@ -1,0 +1,6 @@
+# The interface (group flip-ui) drives the vibration motor through the transient trigger set in the device tree, and
+# the keypad light, as stock's system user did (build/rootfs-overlay/usr/share/flip/stock-owners). The trigger stays
+# root's: rewriting it would make its files again, as root's. state 1: the motor runs during the timer and stops when it
+# ends (with 0 the trigger inverts: still while timing, then on for good), so the kernel's timer always ends a buzz.
+SUBSYSTEM=="leds", KERNEL=="vibrator", ACTION=="add", RUN+="/bin/sh -c 'echo 1 > /sys%p/state'", RUN+="/bin/chgrp flip-ui /sys%p/activate /sys%p/duration /sys%p/state", RUN+="/bin/chmod g+w /sys%p/activate /sys%p/duration /sys%p/state"
+SUBSYSTEM=="leds", KERNEL=="button-backlight", ACTION=="add", RUN+="/bin/chgrp flip-ui /sys%p/brightness", RUN+="/bin/chmod g+w /sys%p/brightness"

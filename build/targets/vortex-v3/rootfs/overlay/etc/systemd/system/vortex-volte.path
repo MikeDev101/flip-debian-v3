@@ -1,0 +1,9 @@
+[Unit]
+Description=The HD Calling switch (Settings, Mobile network)
+
+# /etc/flip/volte, written by the interface; at boot the modem's start and the plugin read it themselves
+[Path]
+PathChanged=/etc/flip/volte
+
+[Install]
+WantedBy=paths.target

@@ -174,5 +174,13 @@
   "calculator-dark-sign": "20261124-005624-calculator-dark-sign",
   "calculator-dark-sign-restored": "20261124-005624-calculator-dark-sign-restored",
   "calculator-dark-erase-operand": "20261124-005624-calculator-dark-erase-operand",
-  "calculator-dark-cleared": "20261124-005624-calculator-dark-cleared"
+  "calculator-dark-cleared": "20261124-005624-calculator-dark-cleared",
+  "vortex-settings-display": "20261223-005957-settings-display-brightness",
+  "vortex-settings-wifi-calling": "20261223-013243-settings-wifi-calling-preference",
+  "vortex-status-vowifi": "20261224-001530-vortex-status-vowifi-wifi-bars",
+  "vortex-dialer-service-code": "20261224-050240-vortex-dialer-service-code-not-supported",
+  "vortex-call-settings": "20261229-170030-vortex-call-settings",
+  "vortex-call-forwarding-reading": "20261229-170010-vortex-call-forwarding-reading",
+  "vortex-call-forwarding": "20261229-170012-vortex-call-forwarding",
+  "vortex-call-waiting": "20261229-170040-vortex-call-waiting"
 }

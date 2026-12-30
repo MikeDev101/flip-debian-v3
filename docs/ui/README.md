@@ -167,3 +167,18 @@ The shared single-line fitting covers the operator, the negative sign, grouping 
 | Result | [View](815-calculator-result.png) | [View](816-calculator-result-dark.png) |
 | Division by zero | [View](817-calculator-error.png) | [View](818-calculator-error-dark.png) |
 | Full negative operands and operator | [View](1006-calculator-longest-input.png) | [View](1007-calculator-longest-input-dark.png) |
+
+## Browser
+
+The pages are drawn by a stand-in for Firefox. [Design](browser.md).
+
+| State | Light | Dark |
+| --- | --- | --- |
+| In the Menu | [View](1158-menu-browser.png) | [View](1159-menu-browser-dark.png) |
+| Start page with bookmarks | [View](1160-browser-start.png) | [View](1161-browser-start-dark.png) |
+| A page | [View](1162-browser-page.png) | [View](1163-browser-page-dark.png) |
+| Options | [View](1164-browser-options.png) | [View](1165-browser-options-dark.png) |
+| Typing a password | [View](1166-browser-password.png) | [View](1167-browser-password-dark.png) |
+| Loading | [View](1168-browser-loading.png) | [View](1169-browser-loading-dark.png) |
+| Starting | [View](1170-browser-starting.png) | [View](1171-browser-starting-dark.png) |
+| Stopped | [View](1172-browser-stopped.png) | [View](1173-browser-stopped-dark.png) |

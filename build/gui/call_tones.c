@@ -23,6 +23,19 @@ static lv_obj_t *digit_label;
 static bool visible;
 static char digits[17];
 static void pump(void);
+static int local_key;       /* the key whose tone the person hears, from its press to its release; 0: none */
+
+/* The person's own copy of the tone, while the key is held (stock Telecom DtmfLocalTonePlayer, under "Dial pad
+ * tones"): the modem sends it to the far end only. */
+static void local_tone(int key,char digit)
+{
+    if (key) {
+        if (key_tone(digit)) local_key=key;
+    } else if (local_key) {
+        local_key=0;
+        plat_audio_control("key off\n");
+    }
+}
 
 static void draw_digits(void)
 {
@@ -98,6 +111,7 @@ static void pump(void)
 
 void call_tones_interrupt(void)
 {
+    local_tone(0,0);
     if (phase==IDLE) count=0;
     else {
         /* Retain the owner's in-flight item. EVEN if release beat its start
@@ -138,6 +152,7 @@ bool call_tones_key(int key,bool pressed)
     char digit=key>=K_1 && key<K_0?'1'+key-K_1:key==K_0?'0':key==K_STAR?'*':key==K_POUND?'#':0;
     if (!digit) return false;
     if (!pressed) {
+        if (key==local_key) local_tone(0,0);
         for (unsigned i=0;i<count;i++)
             if (queue[i].key==key && !queue[i].released) {queue[i].released=true;break;}
         pump();
@@ -158,6 +173,7 @@ bool call_tones_key(int key,bool pressed)
     }
     digits[length]=digit;digits[length+1]=0;
     draw_digits();
+    local_tone(key,digit);
     pump();
     return true;
 }

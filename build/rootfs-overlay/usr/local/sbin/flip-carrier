@@ -487,6 +487,28 @@ def prepare_pack(coordinator, config, owner):
         raise SystemExit(78)
 
 
+def save(config, path="/etc/flip/carrier.json", group=1001):
+    """The selected configuration, for the interface and the data services. GROUP reads it: flip-mobiled reads the SIM
+    fingerprint as stock's radio user (1001)."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    temporary = f"{path}.{os.getpid()}"
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    if os.geteuid() == 0:
+        os.fchown(fd, -1, group); os.fchmod(fd, 0o640)
+    with os.fdopen(fd, "w") as f:
+        json.dump(config, f, ensure_ascii=False, indent=2); f.write("\n")
+    os.replace(temporary, path)
+
+
+def databases():
+    with open(DATA) as source:
+        database = json.load(source)
+    if not os.path.exists(OVERRIDES):
+        return database, {}
+    with open(OVERRIDES) as source:
+        return database, json.load(source)
+
+
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "auto"
     coordinator=None;owner=None
@@ -497,12 +519,7 @@ def main():
         except Exception:
             print('Radio owner is unavailable for carrier setup',file=sys.stderr)
             raise SystemExit(78)
-    with open(DATA) as source:
-        database = json.load(source)
-    overrides = {}
-    if os.path.exists(OVERRIDES):
-        with open(OVERRIDES) as source:
-            overrides = json.load(source)
+    database, overrides = databases()
     if mode == "select":
         sim = json.load(open(sys.argv[2]))
     else:
@@ -527,15 +544,7 @@ def main():
     if mode == "auto":
         prepare_pack(coordinator,config,owner)
         apply(config)
-        path = "/etc/flip/carrier.json"
-        os.makedirs("/etc/flip", exist_ok=True)
-        temporary = path + f".{os.getpid()}"
-        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        if os.geteuid() == 0:                       # flip-mobiled reads the SIM fingerprint as stock's radio user
-            os.fchown(fd, -1, 1001); os.fchmod(fd, 0o640)
-        with os.fdopen(fd, "w") as f:
-            json.dump(config, f, ensure_ascii=False, indent=2); f.write("\n")
-        os.replace(temporary, path)
+        save(config)
         runtime_settings(sim,config,database)
         try:
             publish_line1()

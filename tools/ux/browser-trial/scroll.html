@@ -1,0 +1,4 @@
+<!doctype html><meta name=viewport content="width=device-width"><title>s</title><style>body{font:16px sans-serif;margin:8px}#r{position:fixed;top:0;left:0;background:#ff0;font:bold 18px sans-serif;z-index:9;padding:4px}</style><div id=r>...</div><div id=b></div><script>
+let h='';for(let i=0;i<250;i++)h+='<h3>Heading '+i+'</h3><p style="background:hsl('+i*7+',60%,85%)">'+'The quick brown fox jumps over the lazy dog. '.repeat(6)+'</p>';b.innerHTML=h;
+let t=performance.now(),x=0;for(let i=0;i<2e7;i++)x=(x*31+i)|0;let js=Math.round(performance.now()-t);
+setTimeout(()=>{let n=0,s=performance.now(),y=0,w=0,l=s;function f(){let q=performance.now();w=Math.max(w,q-l);l=q;n++;y+=6;scrollTo(0,y);if(q-s<8000)requestAnimationFrame(f);else r.textContent='fps '+(n*1000/(q-s)).toFixed(1)+' worst '+Math.round(w)+'ms js '+js+'ms '+x}requestAnimationFrame(f)},20000)</script>

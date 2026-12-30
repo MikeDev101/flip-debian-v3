@@ -1,0 +1,10 @@
+# Shell library of vortex-volte and vortex-wifi-calling; R is the root (tests only, else empty).
+# HD Calling's switch: on unless 0 (the default)
+volte_on() { [ "$(tr -d '[:space:]' 2>/dev/null <"$R/etc/flip/volte")" != 0 ]; }
+# publish KEY NUMBER in /run/flip-device, written as flip-device-state.h does (one number, a newline, renamed into place)
+publish() {
+	local d=$R/run/flip-device t
+	[ -d "$d" ] || return 0
+	t=$(mktemp "$d/.state-XXXXXX") || return 0
+	printf '%s\n' "$2" >"$t" && chmod 0640 "$t" && mv -f "$t" "$d/$1" || rm -f "$t"
+}

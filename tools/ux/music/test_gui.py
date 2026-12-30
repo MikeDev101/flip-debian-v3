@@ -131,7 +131,7 @@ class Gui(unittest.TestCase):
     # ---- the journey asked for: library -> play -> pause -> next -> back while playing -> lid closed card
     def test_journey_play_pause_next_back_lid(self):
         work = self.fresh()
-        keys = SONGS + ",108,28:1200,28:700,28:700,106:1000,158:700,158:700,116=1:60,116=0:900,252=1:1500"
+        keys = SONGS + ",108,28:1200,28:200,28:700,106:1000,158:700,158:700,116=1:60,116=0:900,252=1:1500"
         run = self.run_ui(work, keys)
         self.assertEqual(run.status, 0)
         k = len(MUSIC.split(","))                  # dump index before key i is i; exit dump last
@@ -214,7 +214,7 @@ class Gui(unittest.TestCase):
         self.assertEqual(run.role("soft-middle", n + 1), "Pause")              # plugged in: still playing
         self.assertEqual(run.role("soft-middle", n + 2), "Play")               # unplugged: paused
         self.assertEqual(run.role("soft-middle", -1), "Play")
-        self.assertEqual([c for _, c in run.controls()], ["stream-pause"])
+        self.assertEqual([c for _, c in run.controls()], ["stream-pause", "stream-stop"])
         self.assertEqual(len(run.plays()), 1)
 
     # ---- keys of Now playing (stock MediaPlaybackActivity)
@@ -233,9 +233,35 @@ class Gui(unittest.TestCase):
         self.assertEqual(plays[1][1], plays[0][1])                            # restart the song
         self.assertTrue(plays[2][1].endswith("Copper Sky.mp3"), plays)        # then the one before
 
+    def test_a_pause_lets_the_sound_output_go(self):
+        """The owner, on the phone: while a song was paused, key sounds stayed silent (and message tones, up to a minute)."""
+        run = self.run_ui(self.fresh(), NOW + ",0:1500,28:900,28:900")
+        self.assertEqual([c for _, c in run.controls()], ["stream-pause", "stream-stop"])
+        plays = run.plays()
+        self.assertEqual((len(plays), plays[0][1]), (2, plays[1][1]))
+        self.assertGreater(plays[1][0], 1000)                                  # from its place
+
+    def test_stop(self):
+        work = self.fresh()
+        run = self.run_ui(work, NOW + ",139:800,28:900")
+        self.assertEqual([c for _, c in run.controls()], ["stream-stop"])
+        self.assertScreen(run, -1, "Songs")                                    # Now playing closed
+        self.assertNotIn("First Light", self.run_ui(work, MUSIC).texts(-1))    # nor after a restart
+
+    def test_end_stops_what_is_paused_and_only_that(self):
+        end = ",116=1:200,116=0:700,"
+        run = self.run_ui(self.fresh(), NOW + ",28:900" + end + MUSIC)
+        self.assertNotIn("First Light", run.texts(-1))
+        work = self.fresh()
+        run = self.run_ui(work, NOW + end + MUSIC)                             # playing: it goes on
+        self.assertIn("First Light", run.texts(-1))
+        self.assertEqual(run.controls(), [])
+        run = self.run_ui(work, end[1:] + MUSIC)                               # put back at the start: its place stays
+        self.assertIn("First Light", run.texts(-1))
+
     def test_play_mode_shuffle_is_kept(self):
         work = self.fresh()
-        run = self.run_ui(work, NOW + ",139:800,28:800,103,103,28:900,139:800,28:800")
+        run = self.run_ui(work, NOW + ",139:800,108,28:800,103,103,28:900,139:800,108,28:800")
         self.assertScreen(run, -1, "Play mode", "Shuffle", "Repeat one song", "Repeat all songs")
         shown = [i for i in run.states[-1]["items"] if i.get("text") == "Shuffle"]
         self.assertTrue(shown and shown[0].get("focused"), run.states[-1])   # the mode in force is the one focused
@@ -268,14 +294,14 @@ class Gui(unittest.TestCase):
 
     # ---- Options: Details and Delete through the shared components
     def test_details_show_tags_and_file(self):
-        run = self.run_ui(self.fresh(), NOW + ",139:800,108,108,108,28:800")   # Play mode, Add to playlist, Share, Details
+        run = self.run_ui(self.fresh(), NOW + ",139:800,108,108,108,108,28:800")   # Stop, Play mode, Add to playlist, Share, Details
         self.assertScreen(run, -1, "Details", "Title", "First Light", "Artist", "Cedar Echo", "Album", "Field Notes", "Length", "5:06",
                           "Name", "03 First Light.mp3")
 
     def test_delete_the_playing_song_moves_on(self):
         work = self.fresh()
         target = next((work / "files/Music").rglob("03 First Light.mp3"))
-        run = self.run_ui(work, NOW + ",139:800,108,108,108,108,28:800,139:1200")
+        run = self.run_ui(work, NOW + ",139:800,108,108,108,108,108,28:800,139:1200")
         self.assertFalse(target.exists())
         plays = run.plays()
         self.assertEqual(len(plays), 2, run.log)
@@ -284,7 +310,7 @@ class Gui(unittest.TestCase):
 
     # ---- Found on the phone: deleting the current song while paused left Now playing, the daemon's
     # paused stream and the helper on the deleted file. Its stream ends at once; the queue goes on in the same state.
-    DELETE = ",139:800,108,108,108,108,28:800,139:1200"     # Now playing: Options, the fifth entry, confirm
+    DELETE = ",139:800,108,108,108,108,108,28:800,139:1200"     # Now playing: Options, the sixth entry, confirm
 
     def test_delete_the_paused_current_song_releases_it_and_stays_paused(self):
         work = self.fresh()
@@ -693,7 +719,7 @@ class Gui(unittest.TestCase):
         self.assertEqual(run.role("soft-middle", n + 1), "Pause")             # asked, not answered: unchanged
         self.assertEqual(run.role("soft-middle", n + 3), "Pause")
         self.assertEqual(run.role("soft-middle", -1), "Play")                  # answered: paused
-        self.assertEqual([c for _, c in run.controls()], ["stream-pause"])    # keys while waiting: taken, not sent
+        self.assertEqual([c for _, c in run.controls()], ["stream-pause", "stream-stop"])    # keys while waiting: taken, not sent
 
     def test_a_stale_answer_means_the_stream_had_ended(self):
         work = self.fresh(); (work / "mock/flip-audio-control").write_text("SKIPPED stale\n")
@@ -765,24 +791,10 @@ class Gui(unittest.TestCase):
                                events=[(base + 1.5, lambda: ask("playing")), (base + 4.6, lambda: ask("paused")),
                                        (base + 10.8, lambda: ask("resumed"))])
         self.assertIn(b"paused=0", status["playing"]); self.assertNotIn(b"generation=0", status["playing"])
-        self.assertIn(b"paused=1", status["paused"])
-        self.assertIn(b"paused=0", status["resumed"])
+        self.assertIn(b"generation=0", status["paused"])                      # a paused song does not hold the output
+        self.assertNotIn(b"generation=0", status["resumed"]); self.assertIn(b"paused=0", status["resumed"])
         self.assertEqual(run.role("soft-middle", n + 2), "Play")
         self.assertEqual(run.role("soft-middle", -1), "Pause")
-
-    def test_real_deleting_the_paused_song_releases_the_daemon_stream(self):
-        """As seen on the phone: after the delete the daemon still held the paused stream (paused=1, same
-        generation). Now the stream is gone at once (no generation), long before the daemon's pause bound."""
-        status = {}
-        def ask(name):
-            status[name] = self.daemon.request("status")
-        keys = NOW + ",0:2000,28:2000" + self.DELETE
-        base = 1.0 + harness.duration_ms(NOW + ",0:2000,28:2000") / 1000
-        run, work = self.real_run(keys + ",0:3000", events=[(base - 0.5, lambda: ask("paused")),
-                                                          (1.0 + harness.duration_ms(keys) / 1000 + 1.5, lambda: ask("deleted"))])
-        self.assertIn(b"paused=1", status["paused"]); self.assertNotIn(b"generation=0", status["paused"])
-        self.assertIn(b"generation=0", status["deleted"], status)
-        self.assertEqual(run.role("soft-middle", -1), "Play")                 # the next song, still paused
 
     def test_real_an_alert_keeps_the_speaker_and_music_waits(self):
         wav = self.store.name + "/alert.wav"

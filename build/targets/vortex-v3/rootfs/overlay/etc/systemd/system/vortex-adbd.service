@@ -1,0 +1,20 @@
+[Unit]
+Description=ADB beside the serial console on USB
+# Early, so that a boot that stops later can still be looked at
+DefaultDependencies=no
+After=local-fs.target
+Conflicts=shutdown.target
+Before=shutdown.target
+ConditionPathExists=/config/usb_gadget/vortexdiag/UDC
+ConditionPathExists=/adb_keys
+
+[Service]
+Type=exec
+ExecStart=/usr/local/sbin/vortex-adb-gadget
+# Programs started through ADB go on when it is restarted, as with ssh
+KillMode=process
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

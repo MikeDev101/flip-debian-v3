@@ -256,6 +256,40 @@ class Coordinator(unittest.TestCase):
         self.stop_adapter()
         self.assertEqual(self.status(), "airplane=1 cellular=unavailable wifi=off bluetooth=off")
 
+    def test_status_counts_a_blocked_controller_as_off_and_a_missing_file_says_nothing(self):
+        self.turn_on("bt")                     # the Vortex V3 keeps hci0 and blocks it with rfkill instead
+        rfkill = self.root / "sys/class/bluetooth/hci0/rfkill3"
+        rfkill.mkdir()
+        (rfkill / "soft").write_text("1\n")
+        result = self.flight("status")
+        self.assertTrue(result.stdout.strip().endswith("bluetooth=off"), result.stdout)
+        self.assertEqual(result.stderr, "")    # no saved choice yet: not an error
+        (rfkill / "soft").write_text("0\n")
+        self.assertTrue(self.status().endswith("bluetooth=on"))
+
+    def test_without_an_adapter_the_phones_own_modem_service_switches_the_radio(self):
+        # the Vortex V3: ModemManager, through vortex-modem; its flip-modem (the call helpers' path to the plugin) is
+        # there too and is not asked to switch the radio (it once was: airplane mode left the cellular radio on)
+        own = self.root / "bin/vortex-modem"
+        own.write_text("""#!/bin/sh
+cd "$FLIGHT_TEST_ROOT"; [ $# = 1 ] || echo "[\\"vortex-modem\\", \\"$1\\", \\"$2\\"]" >> calls
+[ ! -e own-exit ] || exit "$(cat own-exit)"
+[ $# = 1 ] && cat own-state || echo "$2" > own-state
+"""); own.chmod(0o755)
+        self.turn_on("wifi")
+        self.assertEqual(self.flight("on").returncode, 0)
+        self.assertEqual(self.status(), "airplane=1 cellular=off wifi=off bluetooth=off")
+        self.assertEqual(self.flight("off").returncode, 0)
+        self.assertEqual(self.status(), "airplane=0 cellular=on wifi=on bluetooth=off")
+        self.assertEqual([c for c in self.calls() if c[0] == "vortex-modem"],
+                         [["vortex-modem", "radio", "off"], ["vortex-modem", "radio", "on"]])
+        self.assertEqual([c for c in self.calls() if c[0] == "flip-modem" and "AT+FLIPRADIO=" in " ".join(c)], [])
+        for code, result, cellular in ((1, 1, "failed"), (3, 0, "unavailable")):
+            (self.root / "own-exit").write_text(str(code))
+            self.assertEqual(self.flight("on").returncode, result)
+            self.assertIn("airplane=1 cellular=%s result=%d" % (cellular, result), (self.root / "flight.log").read_text())
+            self.assertEqual(self.status(), "airplane=1 cellular=unavailable wifi=off bluetooth=off")
+
     # ------------------------------------------------------------------ refusals
     def test_refused_during_an_emergency_call_changes_nothing(self):
         self.turn_on("wifi")

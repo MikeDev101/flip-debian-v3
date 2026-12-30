@@ -71,7 +71,23 @@ file 0644 tools/platform/atomic-file/flip_atomic.py tools/telephony/voicemail-di
 file 0755 tools/platform/hotspot/flip_hotspot.py /usr/local/sbin/flip-hotspot
 file 0755 tools/platform/screen-lock/flip_lock.py /usr/local/sbin/flip-lock
 file 0755 tools/platform/power-provenance/install-power-provenance.py /usr/local/sbin/flip-power-provenance
-file 0755 tools/ux/music/flip-music-index tools/telephony/flip-carrier-pack /usr/local/sbin/
+file 0755 tools/ux/tones/flip-tone tools/ux/music/flip-music-index tools/telephony/flip-carrier-pack /usr/local/sbin/
+# This system's own sounds: message tones, and those of the phone itself (tools/ux/tones; docs/ui/sounds.md)
+gen 0644 /usr/share/flip/sounds/notifications/Chime.wav tools/ux/tones/make-tones.py notifications Chime
+gen 0644 /usr/share/flip/sounds/notifications/Bell.wav tools/ux/tones/make-tones.py notifications Bell
+gen 0644 /usr/share/flip/sounds/notifications/Glass.wav tools/ux/tones/make-tones.py notifications Glass
+gen 0644 /usr/share/flip/sounds/notifications/Marimba.wav tools/ux/tones/make-tones.py notifications Marimba
+gen 0644 /usr/share/flip/sounds/notifications/Pebble.wav tools/ux/tones/make-tones.py notifications Pebble
+gen 0644 /usr/share/flip/sounds/notifications/Drop.wav tools/ux/tones/make-tones.py notifications Drop
+gen 0644 /usr/share/flip/sounds/notifications/Bubble.wav tools/ux/tones/make-tones.py notifications Bubble
+gen 0644 /usr/share/flip/sounds/notifications/Spark.wav tools/ux/tones/make-tones.py notifications Spark
+gen 0644 /usr/share/flip/sounds/notifications/Signal.wav tools/ux/tones/make-tones.py notifications Signal
+gen 0644 /usr/share/flip/sounds/notifications/Evening.wav tools/ux/tones/make-tones.py notifications Evening
+gen 0644 /usr/share/flip/sounds/system/startup.wav tools/ux/tones/make-tones.py system startup
+gen 0644 /usr/share/flip/sounds/system/shutdown.wav tools/ux/tones/make-tones.py system shutdown
+gen 0644 /usr/share/flip/sounds/system/lock.wav tools/ux/tones/make-tones.py system lock
+gen 0644 /usr/share/flip/sounds/system/unlock.wav tools/ux/tones/make-tones.py system unlock
+gen 0644 /usr/share/flip/sounds/system/low_battery.wav tools/ux/tones/make-tones.py system low_battery
 file 0755 tools/platform/wifi/flip-wifi-config tools/platform/wifi/flip-wifi-event /usr/local/sbin/
 file 0644 tools/telephony/nitz/mcc_iso.h /usr/share/flip/
 file 0644 tools/ux/nanp/nanp.bin /usr/share/flip/
@@ -133,7 +149,7 @@ bringup /usr/local/sbin/(busybox|reboot2|android-shim|flip-commit|flip-deadman|f
 bringup /usr/local/bin/android-as /usr/share/flip/(stock-identities|our-identities|extra-groups|stock-owners)
 
 # --- written by the phone itself ----------------------------------------------------------------------------------
-state /etc/flip/(brightness|theme|time_format|screen_timeout|volume|shortcuts|call_sound|message_tone|call_vibration|message_vibration|message_preview|mms_auto_retrieve|mms_roaming_retrieve|predictive_text|alert_[a-z_]+|alarms|alarm_(silence|snooze|volume_keys)|timer|timer_sound|timer_vibrate|stopwatch|lock_notifications|lock_sensitive|menu|ringer_mode) flip-ui Settings, Clock, Menu (build/gui: settings_write_*, plat_write_file)
+state /etc/flip/(brightness|theme|time_format|screen_timeout|volume|shortcuts|call_sound|message_tone|call_vibration|message_vibration|message_preview|mms_auto_retrieve|mms_roaming_retrieve|predictive_text|alert_[a-z_]+|alarms|alarm_(silence|snooze|volume_keys)|timer|timer_sound|timer_vibrate|stopwatch|lock_notifications|lock_sensitive|menu|minimal_mode|ringer_mode) flip-ui Settings, Clock, Menu (build/gui: settings_write_*, plat_write_file)
 state /etc/flip/(auto_time|auto_time_zone) flip-ui Settings (build/gui/settings.c), read by flip-nitz
 state /etc/flip/setup_pending flip-firstboot marks first setup; flip-ui first_boot.c clears it on completion
 state /etc/flip/(flip_open_to_answer_call|any_key_to_answer_call|auto_answer_with_handsfree) flip-ui Call settings (build/gui/call_settings.c), read by the call screen

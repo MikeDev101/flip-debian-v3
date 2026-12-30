@@ -93,6 +93,16 @@ int fc_voicemail_set(fc_book *b, uint32_t id, int on);
 const fc_contact *fc_lookup_number(const fc_book *b, const char *number, int *which);
 int fc_number_equal(const char *a, const char *b);
 
+/* What happens to an incoming call from NUMBER ("" when it is withheld), decided here for the ring hook and the interface
+ * alike. FOLDER holds the person's settings: "call_filter" (0 anyone, 1 anyone except the kinds switched on in
+ * "call_filter_unknown" (in no contact) and "call_filter_restricted" (withheld), 2 contacts only) and "blocked_numbers"
+ * (one a line). A blocked number is blocked whatever else holds. For 48 hours after an emergency call (EMERGENCY, a file
+ * touched when one is dialled) nobody is, as in stock: its operator may call back. What cannot be read blocks nobody. */
+enum fc_screened { FC_RINGS, FC_TO_VOICEMAIL, FC_BLOCKED };
+#define FC_CALL_FILTER_FOLDER "/etc/flip"
+#define FC_EMERGENCY_CALL "/var/lib/flip/emergency-call"
+enum fc_screened fc_screen(const fc_book *b, const char *folder, const char *emergency, const char *number);
+
 /* smart dial: digits typed on the keypad -> up to max matches, best first. Returns count. */
 int fc_search_digits(const fc_book *b, const char *digits, fc_match *out, int max);
 char fc_t9(uint32_t codepoint); /* '2'..'9', or 0 if the character has no key */

@@ -290,8 +290,28 @@ static int open_port(const char *path)
 #ifndef FLIP_MODEM_CLIENT_TIMEOUT_MS
 #define FLIP_MODEM_CLIENT_TIMEOUT_MS 250000
 #endif
+#ifndef FLIP_UT
+#define FLIP_UT "/usr/local/sbin/flip-ut"
+#endif
+/* Call settings (AT+FLIPSS): on a phone with this program it keeps them with the carrier over LTE or Wi-Fi, or passes the
+ * line on to the modem's socket itself when the carrier has no such service. It answers as the modem's side does. The
+ * line goes in on standard input: it can hold a phone number. Returns only when there is no such program. */
+static void call_settings_client(const char *req)
+{
+	int in[2];
+	if (strncmp(req, "AT+FLIPSS=", 10) || access(FLIP_UT, X_OK) || pipe2(in, O_CLOEXEC)) return;
+	/* a pipe holds the whole line (at most 4095 bytes), so nobody has to read while it is written */
+	if (!flip_write_all(in[1], req, strlen(req)) && dup2(in[0], STDIN_FILENO) == STDIN_FILENO) {
+		close(in[1]);
+		execl(FLIP_UT, "flip-ut", "-c-", (char *)NULL);
+	}
+	perror("flip-ut");
+	exit(2);
+}
+
 static int client_main(const char *req)
 {
+	call_settings_client(req);
 	int fd = socket(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC, 0);
 	if(fd<0)return 2;
 	struct timeval timeout = { .tv_sec = 250 };

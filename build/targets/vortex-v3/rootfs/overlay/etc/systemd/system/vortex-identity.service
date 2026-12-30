@@ -1,0 +1,12 @@
+[Unit]
+Description=What this phone is (model and stock build)
+Before=vortex-radios.service flip-hookd.service flip-ui.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/vortex-identity
+TimeoutStartSec=10
+
+[Install]
+WantedBy=multi-user.target

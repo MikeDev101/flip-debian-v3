@@ -1,0 +1,14 @@
+# Only the native Vortex modem's AT ports and its network links; never probe console or vendor FS/RPC ports.
+# And only once its SIM is ready (vortex-modem): ModemManager asks about SIM locks even when the SIM is not, and the
+# modem's firmware crashes on that. Until then the whole device is ignored; vortex-modem then sends a change event.
+ACTION!="add|change|move|bind", GOTO="vortex_mm_end"
+SUBSYSTEM!="wwan|net", GOTO="vortex_mm_end"
+# not KERNELS!=: that is true for every device, by its own name
+KERNELS=="10014000.modem", GOTO="vortex_mm_modem"
+GOTO="vortex_mm_end"
+LABEL="vortex_mm_modem"
+SUBSYSTEM=="wwan", KERNEL!="wwan*at*", GOTO="vortex_mm_end"
+TEST!="/run/vortex-modem/ready", ENV{ID_MM_DEVICE_IGNORE}="1", ENV{ID_MM_PORT_IGNORE}="1", GOTO="vortex_mm_end"
+ENV{ID_MM_DEVICE_PROCESS}="1", ENV{ID_MM_PHYSDEV_UID}="vortex-md1"
+SUBSYSTEM=="wwan", ENV{ID_MM_PORT_TYPE_AT_PRIMARY}="1"
+LABEL="vortex_mm_end"

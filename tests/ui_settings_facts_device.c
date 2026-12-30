@@ -5,16 +5,28 @@
 #include <stdlib.h>
 #include <string.h>
 
-static unsigned collections(void)
+static unsigned logged(const char *command)
 {
     FILE *log = fopen(getenv("FLIPUI_JOB_LOG"), "r");
     assert(log);
     unsigned count = 0;
     char line[256];
     while (fgets(line, sizeof line, log))
-        if (!strcmp(line, "flip-settings-info\n")) count++;
+        if (!strncmp(line, command, strlen(command)) && line[strlen(command)] == '\n') count++;
     fclose(log);
     return count;
+}
+
+static unsigned collections(void) { return logged("flip-settings-info"); }
+
+static void bluetooth(const char *enabled, const char *visible)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%s/flip-settings-info", getenv("FLIPUI_MOCK"));
+    FILE *mock = fopen(path, "w");
+    assert(mock);
+    fprintf(mock, "bluetooth_enabled\t%s\nbluetooth_visible\t%s\n", enabled, visible);
+    fclose(mock);
 }
 
 static void key(int symbol)
@@ -74,8 +86,30 @@ int main(void)
     assert(!strcmp(page_top()->title, "Notifications"));
     settings_tick();
     assert(collections() == 3);
+    /* Connected devices: visibility and the saved devices wait for Bluetooth; the switch follows what the phone says. */
+    key(K_BACK);
+    key(K_UP);
+    bluetooth("0", "0");
+    key(K_OK);
+    drain_for(200);
+    assert(!strcmp(page_top()->title, "Connected devices"));
+    lv_obj_t *visible = lv_group_get_obj_by_index(page_top()->group, 1), *saved = lv_group_get_obj_by_index(page_top()->group, 2);
+    assert(lv_obj_has_state(visible, LV_STATE_DISABLED) && lv_obj_has_state(saved, LV_STATE_DISABLED));
+    lv_obj_send_event(visible, LV_EVENT_CLICKED, NULL);
+    assert(!logged("flip-bt-peers visible on"));
+    for (int on = 0; on < 2; on++) {
+        bluetooth("1", on ? "1" : "0");
+        page_top()->on_show(page_top());
+        settings_tick();
+        drain_for(200);
+        assert(!lv_obj_has_state(visible, LV_STATE_DISABLED) && !lv_obj_has_state(saved, LV_STATE_DISABLED));
+        lv_obj_send_event(visible, LV_EVENT_CLICKED, NULL);
+        lv_obj_send_event(visible, LV_EVENT_CLICKED, NULL);         /* once at a time */
+        assert(logged("flip-bt-peers visible on") == 1 && logged("flip-bt-peers visible off") == (unsigned)on);
+        drain_for(200);
+    }
     shell_shutdown();
     plat_shutdown();
-    puts("Settings facts: Battery and Notifications skip collection, Network refreshes only while lit");
+    puts("Settings facts: Battery and Notifications skip collection, Network refreshes only while lit; Bluetooth visibility follows the phone");
     return 0;
 }

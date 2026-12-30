@@ -61,7 +61,13 @@ for process in Path('/proc').glob('[0-9]*/comm'):
             break
     except OSError:
         pass
-emit('bluetooth_enabled', int(bluetooth_running and 'Powered: yes' in command('bluetoothctl', 'show')))
+adapter = command('bluetoothctl', 'show') if bluetooth_running else ''
+emit('bluetooth_enabled', int('Powered: yes' in adapter))
+emit('bluetooth_visible', int('Powered: yes' in adapter and 'Discoverable: yes' in adapter))
+for line in command('flip-usb', 'status').splitlines() if shutil.which('flip-usb') else ():      # Settings > USB, where the phone has it
+    name, _, value = line.partition('\t')
+    if name in ('file-transfer', 'networking', 'tethering'):
+        emit('usb_' + name.replace('-', '_'), value)
 space = shutil.disk_usage('/')
 emit('storage_free', f'{space.free / (1024**3):.1f} GB free')
 emit('storage_used', f'{space.used / (1024**3):.1f} GB')
@@ -78,7 +84,8 @@ def about(root=Path(os.environ.get('FLIP_FACTS_ROOT', '/'))):
             return ''
     props = dict(line.split('=', 1) for line in text('run/android-props').splitlines() if '=' in line)
     emit('model', props.get('ro.product.model', ''))
-    emit('firmware', props.get('ro.build.version.incremental', ''))        # the stock build the vendor parts are from
+    # the stock build the vendor parts are from: the build number where the phone's has a name of its own (Vortex V3)
+    emit('firmware', props.get('ro.build.display.id') or props.get('ro.build.version.incremental', ''))
     debian = text('etc/debian_version')
     emit('os_version', 'Debian ' + debian if debian else '')
     emit('kernel', os.uname().release)
@@ -89,14 +96,14 @@ def about(root=Path(os.environ.get('FLIP_FACTS_ROOT', '/'))):
         emit('uptime', '')
     address = text('sys/class/net/wlan0/address')
     emit('wifi_mac', address if re.fullmatch('(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}', address) else '')
-    shown = re.search(r'^Controller ((?:[0-9A-F]{2}:){5}[0-9A-F]{2})', command('bluetoothctl', 'show'), re.M) if bluetooth_running else None
+    shown = re.search(r'^Controller ((?:[0-9A-F]{2}:){5}[0-9A-F]{2})', adapter, re.M)
     emit('bt_address', shown.group(1) if shown else '')
 
 
 about()
 try:
     state = Path('/run/flip-modem.sock.status').read_text().split()
-    valid = Path('/proc/' + str(int(state[0])) + '/comm').read_text().strip() in ('flip-rild', 'flip-modemd')
+    valid = Path('/proc/' + str(int(state[0])) + '/comm').read_text().strip() in ('flip-rild', 'flip-modemd', 'flip-mm-status')
     sim = int(state[1]) if valid else -1
 except (OSError, ValueError, IndexError):
     sim = -1

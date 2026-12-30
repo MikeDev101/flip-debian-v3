@@ -38,7 +38,7 @@ def deliver(text="Synthetic test text", when=None, sender=SENDER, pid=0, binary=
             port=None, dcs=0x00):
     """One SMS-DELIVER PDU (hex). TEXT is GSM 7-bit (letters, digits, space; DCS: a 7-bit coding group, such as a
     message waiting one) unless UCS2; BINARY: 8-bit user data. CONCAT: (reference, total, sequence) in a user data
-    header (UCS-2 text); PORT: a 16-bit destination port."""
+    header (then UCS-2 text); PORT: a 16-bit destination port."""
     when = time.time() if when is None else when
     header = b""
     if concat:
@@ -53,10 +53,9 @@ def deliver(text="Synthetic test text", when=None, sender=SENDER, pid=0, binary=
         dcs, data = 0x08, udh + text.encode("utf-16-be")
         length = len(data)
     else:
-        if header:
-            raise ValueError("a 7-bit text with a header is not built here")
-        data = pack7([ord(c) for c in text])
-        length = len(text)
+        skip = -(-len(udh) * 8 // 7)                    # the text starts on a whole septet after the header
+        data = udh + pack7([0] * skip + [ord(c) for c in text])[len(udh):]
+        length = skip + len(text)
     first = 0x44 if header else 0x04
     return (f"00{first:02X}{address(sender)}{pid:02X}{dcs:02X}{scts(when)}{length:02X}" + data.hex()).upper()
 

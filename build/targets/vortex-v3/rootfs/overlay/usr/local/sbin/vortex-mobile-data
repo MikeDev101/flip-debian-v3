@@ -1,0 +1,160 @@
+#!/usr/bin/python3 -IB
+"""The interface's Mobile data and Roaming switches, and the SIM's APN, as a NetworkManager connection.
+
+Run by vortex-mobile-data.path when a switch (/etc/flip/mobile_data, data_roaming) moved or the modem's SIM became ready. The SIM's carrier and APN are chosen by flip-carrier's own selection (carriers.json, all operators) from what
+ModemManager read from the SIM, saved as /etc/flip/carrier.json, and kept until the SIM or the database is another one.
+NetworkManager then connects by itself, also after a loss of service and airplane mode. When a switch was turned on and
+the connection failed, /run/flip-mobile-data says so to the Settings page until one succeeds (flip-mm-status).
+Nothing about the subscriber is printed."""
+import importlib.machinery
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+ROOT = Path(os.environ.get("VORTEX_ROOT", "/"))         # tests only, with the next
+CARRIER = os.environ.get("VORTEX_CARRIER", "/usr/local/sbin/flip-carrier")
+SETTINGS, RUN = ROOT / "etc/flip", ROOT / "run"
+SAVED = SETTINGS / "carrier.json"
+UUID = "6d1b7c52-3f0e-4c0b-9a43-6739a0d47a01"           # ours, whatever the person calls theirs
+SIM_S = 60
+
+
+def setting(name, default):
+    try:
+        return int((SETTINGS / name).read_text().strip()) == 1
+    except (OSError, ValueError):
+        return default
+
+
+def run(*args, timeout=20):
+    done = subprocess.run(args, capture_output=True, text=True, timeout=timeout, env={**os.environ, "LC_ALL": "C"})
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def read_sim():
+    """The SIM as ModemManager read it, in flip-carrier's terms; None: not there yet."""
+    try:
+        p = json.loads(run("mmcli", "-i", "any", "-J") or "")["sim"]["properties"]
+    except (ValueError, KeyError):
+        return None
+    value = {k: "" if v == "--" else v for k, v in p.items() if isinstance(v, str)}
+    if not value.get("imsi"):
+        return None
+    # the first 10 bytes of the group identifiers, as flip-carrier reads them
+    return dict(imsi=value["imsi"], iccid=value.get("iccid", ""), spn=value.get("operator-name", ""),
+                mnc_digits=len(value.get("operator-code", "")) - 3,
+                gid1=value.get("gid1", "")[:20].upper(), gid2=value.get("gid2", "")[:20].upper())
+
+
+def flip_carrier():
+    loader = importlib.machinery.SourceFileLoader("flip_carrier", CARRIER)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("flip_carrier", loader))
+    loader.exec_module(module)
+    return module
+
+
+def carrier_of(module, sim):
+    newest = max(os.stat(p).st_mtime for p in (module.DATA, module.OVERRIDES, CARRIER) if os.path.exists(p))
+    try:
+        saved = json.loads(SAVED.read_text())
+        if saved["sim_fingerprint"] == module.fingerprint(sim["imsi"], sim["iccid"]) and SAVED.stat().st_mtime >= newest:
+            return saved
+    except (OSError, ValueError, KeyError):
+        pass
+    config = module.select(sim, *module.databases())
+    module.save(config, str(SAVED), SETTINGS.stat().st_gid)     # the interface's group reads the carrier's name
+    return config
+
+
+def forget_carrier():
+    """No SIM, or nothing known of its carrier: every reader takes a missing file as the framework's defaults."""
+    (RUN / "flip/carrier-config.json").unlink(missing_ok=True)
+
+
+def publish_carrier(module, sim, config):
+    """The carrier's rules for this SIM, as flip-carrier publishes them on the TCL phones (/run/flip is root:radio 2775):
+    its settings (carrier-config.json: flip-ut, the interface, the call log); the dialer's two lists of
+    tools/ux/mmi/dial_policy.h (without them it sends no service code, USSD), read by the interface's group, radio; and
+    the voicemail policy flip-voicemail-number (root) resolves "1" with, beside the SIM's own mailbox number. One that
+    cannot be made is removed: the dialer then says the code or voicemail is unavailable, never another SIM's rules.
+    Mobile data goes on whatever happens here."""
+    path = RUN / "flip/dial-policy"
+    try:
+        import carrier_runtime                           # on flip-carrier's path, which loading it set
+        try:
+            settings = carrier_runtime.resolve(sim, config, module.databases()[0])
+        except Exception as e:                           # no carrier configuration, or a damaged one: the defaults
+            settings = {}
+            print(f"no carrier configuration: {type(e).__name__}", file=sys.stderr)
+        carrier_runtime.publish_voicemail(settings, config, RUN / "flip")   # removes its own file when it cannot
+        try:
+            carrier_runtime.publish_settings(settings, RUN / "flip")
+        except OSError:
+            forget_carrier()
+            print("the carrier's settings were not published", file=sys.stderr)
+        carrier_runtime.atomic(path, carrier_runtime.dial_policy(settings), 0o640)
+    except (ImportError, OSError, ValueError):
+        path.unlink(missing_ok=True)
+        (RUN / "flip/voicemail-config.json").unlink(missing_ok=True)
+        print("the dial policies were not published", file=sys.stderr)
+
+
+def apply(on, roaming, apn):
+    """Make NetworkManager's connection what the switches say. True: as asked."""
+    wanted = {"connection.autoconnect": "yes" if on else "no", "gsm.apn": apn, "gsm.home-only": "no" if roaming else "yes"}
+    have = run("nmcli", "-g", ",".join(wanted), "connection", "show", UUID)
+    changed = have != "\n".join(wanted.values())
+    arguments = [word for pair in wanted.items() for word in pair]
+    if have is None:
+        made = run("nmcli", "connection", "add", "type", "gsm", "con-name", "Mobile data", "ifname", "*",
+                   "connection.uuid", UUID, "ipv4.method", "auto", "ipv6.method", "disabled", *arguments)
+    else:
+        made = run("nmcli", "connection", "modify", UUID, *arguments) if changed else ""
+    if made is None:
+        print("NetworkManager did not take the connection", file=sys.stderr)
+        return False
+    active = run("nmcli", "-g", "GENERAL.STATE", "connection", "show", UUID) == "activated"
+    if not on:
+        return not active or run("nmcli", "connection", "down", UUID) is not None
+    if setting("flight_mode", False) or active and not changed:
+        return True                                      # with the radio back, NetworkManager connects by itself
+    return run("nmcli", "--wait", "45", "connection", "up", UUID, timeout=60) is not None
+
+
+def main():
+    # first, so that a switch moved from here on starts this once more
+    (RUN / "vortex-modem/data-changed").unlink(missing_ok=True)
+    if not (RUN / "vortex-modem/ready").exists():
+        forget_carrier()
+        return 0                                         # no modem yet: its SIM starts this again
+    problem = RUN / "flip-mobile-data"
+    on, roaming = setting("mobile_data", True), setting("data_roaming", False)
+    end = time.monotonic() + SIM_S
+    while (sim := read_sim()) is None:
+        forget_carrier()
+        if time.monotonic() > end:
+            print("ModemManager has no SIM", file=sys.stderr)
+            return 1
+        time.sleep(1)
+    module = flip_carrier()
+    config = carrier_of(module, sim)
+    publish_carrier(module, sim, config)
+    apn = config["profiles"]["default"]["apn"]
+    if on and not apn:
+        print("no APN is known for this SIM", file=sys.stderr)
+    good = apply(on and bool(apn), roaming, apn) and (bool(apn) or not on)
+    if good:
+        problem.unlink(missing_ok=True)
+    else:
+        problem.write_text("unavailable\n")
+        problem.chmod(0o644)
+    print(f"mobile data {'on' if on else 'off'}, roaming {'on' if roaming else 'off'}{'' if good else ': failed'}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

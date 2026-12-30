@@ -170,15 +170,15 @@ alarms and suspend holds). Verified on the phone with every journey that could r
   status, which the child exits with. The GUI's timeouts and cancels still kill the child; the broker sees the
   connection close and ends the program (a signalfd for SIGCHLD: this kernel has no pidfd). flip-bt-pair gets its
   pairing socket as descriptor 3 (`FLIP_BT_PAIR_FD=3`).
-  - Through the broker (system state): flip-wifi, flip-hotspot, flip-bt, flip-bt-peers, flip-bt-pair, bluetoothctl
-    (the scan), wpa_cli (`-i wlan0`), flip-flight apply, flip-nitz --apply, flip-alarm, flip-modemd, flip-call (dial,
+  - Through the broker (system state): flip-wifi, flip-hotspot, flip-bt, flip-bt-peers, flip-bt-pair,
+    wpa_cli (`-i wlan0`), flip-flight apply, flip-nitz --apply, flip-alarm, flip-modemd, flip-call (dial,
     answer, hangup, receiver, speaker, hold), flip-sms delete (the SIM's copy), flip-device-identity, flip-voicemail-number,
     flip-settings-info, reboot, poweroff, and flip-message send, resend and download (they reach the modem).
   - As the GUI's user (the person's data): the rest of flip-message, flip-media, flip-call-log, flip-contacts,
     flip-alert, flip-lock, flip-music, flip-music-index, flip-camera-frame, flip-audio-native (flip-audiod starts at
     boot).
   - Rules: our helpers parse and refuse their own arguments, and each takes only the verbs the GUI starts it with (its
-    first argument: flip-sms delete, not ingest; flip-flight apply, not emergency-off); bluetoothctl and wpa_cli only the
+    first argument: flip-sms delete, not ingest; flip-flight apply, not emergency-off); wpa_cli only the
     GUI's one use; reboot, poweroff, flip-bt-pair, flip-voicemail-number and flip-settings-info no arguments. The request
     carries its argument count, so an empty argument (a picture message without text) is passed through.
     `tests/test_hookd.py` scans build/gui for every literal helper and verb and fails when one is not in the table.
@@ -202,6 +202,10 @@ ffmpeg's fd protocol, with the JPEG, PNG and BMP probes a file without its name 
 (build/gui/media.c), flip-media (tiles, viewer, wallpaper, contact photos, voice notes), Music (flip-music) and the
 music index, through one C helper (`ui_hook_parse`) and one Python module (`media_parser.py`). An unprivileged entry
 may be requested by any process of the person's user.
+
+flip-ffmpeg-live (internet radio, `flip-music live`) receives and decodes what a station's server sends, as the same user with the
+same limits; it is given no file. Its 30 CPU minutes are about 10 hours of radio, after which the station is joined
+again. Checked on the Vortex V3: user, groups, capabilities, no-new-privileges, limits.
 
 Verified on the phone: the Gallery journey records every parser that runs (uid, groups, no-new-privileges,
 capabilities, limit), and the access check holds any running flip-ffmpeg to flip-parse. Not covered: parsers share

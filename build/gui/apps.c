@@ -79,12 +79,16 @@ static void voicemail_number_refresh(void)
 	voicemail_reading = true;
 	job_run_argv(command, voicemail_number_read, NULL, false);
 }
+static char call_number[64];
+static char call_network_name[64];    /* the network's name for the shown caller (CNAP), "" when none */
 static const char *call_name(const char *number)
 {
 	if (!number || !number[0]) return "Unknown number";
 	voicemail_number_refresh();
 	if (voicemail_number[0] && history_same_number(number, voicemail_number)) return "Voicemail";
-	return contacts_name(number);
+	const char *name = contacts_name(number);
+	/* no contact: the network's name for the caller on screen (stock's dialer: CNAP), the number then under it */
+	return name == number && call_network_name[0] && !strcmp(number, call_number) ? call_network_name : name;
 }
 static void missed_text(char *title, size_t title_size, char *text, size_t text_size)
 {
@@ -141,9 +145,10 @@ static void sms_unread_refresh(void)
 /* UNREAD_OWNER_END */
 static void call_history_open(bool missed);
 static void dial_number(const char *number,bool call);
+static void dial_tone(char symbol);
 static void missed_calls_seen(void);
 /* Opening the lid shows, once, on the shared notice, the newest of what came while it was closed (D25). */
-static void missed_chosen(bool open)
+static void missed_chosen(bool open, unsigned tag)
 {
 	if (open) call_history_open(true);
 	else { missed_calls_seen(); apps_notifications_changed(); outer_draw(); }
@@ -154,23 +159,24 @@ static void lid_opened_notice(void)
 	bool missed = missed_unseen && missed_calls, message = message_notifications_unseen();
 	missed_unseen = false;
 	if (notice_blocked() || (!missed && !message)) { message_notifications_reveal(false); return; }
-	if (missed && !(message && message_newer())) {
+	bool last = message && message_newer();                /* the newer one comes in after, in front */
+	if (!last) message_notifications_reveal(true);
+	if (missed) {
 		char title[160], text[48]; missed_text(title, sizeof title, text, sizeof text);
-		message_notifications_reveal(false);
-		shell_notice_show(title, text, missed_chosen);
-	} else message_notifications_reveal(true);
+		shell_notice_show(title, text, missed_chosen, 0);
+	}
+	if (last) message_notifications_reveal(true);
 }
 
 static bool idle_key(page_t *p, int code)
 {
 	if ((code >= K_1 && code <= K_0)) { apps_open_dialer(code == K_0 ? 0 : code - K_1 + 1); return true; }
-	if (code == K_STAR || code == K_POUND) { dial_number(code == K_STAR ? "*" : "#",false); return true; }
+	if (code == K_STAR || code == K_POUND) { char symbol[] = {code == K_STAR ? '*' : '#', 0}; dial_tone(symbol[0]); dial_number(symbol, false); return true; }
 	if (code == K_OK) { open_apps(p); return true; }
 	if (code == K_BACK || code == K_UP || code == K_DOWN) return true;
 	return false;
 }
 
-static void wifi_icon(bool connected) {shell_set_status_extra(connected?LV_SYMBOL_WIFI:"");}
 static bool net_connected(int status,const char *out)
 {
  if(status)return false;
@@ -185,7 +191,7 @@ static bool net_connected(int status,const char *out)
 }
 static void net_status_cb(int st, const char *out, void *u)
 {
- (void)u;wifi_icon(net_connected(st,out));
+ (void)u;shell_set_wifi(net_connected(st,out));
 }
 
 /* ------------------------------------------------- modem events (flip-modemd) */
@@ -211,7 +217,6 @@ static char call_origin[32];
 static char call_identities[33][32];        /* by call index: the identity named by the latest +FLIPCALLID record */
 static const char *event_origin;           /* the identity of the line modem_events is passing to call_event */
 static void missed_refresh(void);
-static char call_number[64];
 static long long call_connected_at, call_answer_until;
 static bool call_ringing(void) { return call_state == 4 || call_state == 5; }
 /* Two calls. The screen is about one call, the shown one, chosen from every call the adapter lists now as
@@ -219,7 +224,7 @@ static bool call_ringing(void) { return call_state == 4 || call_state == 5; }
  * list is the adapter's snapshot, read again on each call record (the journal has one record per call and no list
  * boundary). Each index keeps the identity its last +FLIPCALLID named, its number and its own connected time; the
  * other call is named under the shown one. Without a snapshot the adapter wrote, the record is the list (one call). */
-struct listed_call { int index, state, direction; char number[64]; };
+struct listed_call { int index, state, direction; char number[64], name[64]; };
 static struct { char identity[32], number[64]; long long since; } call_slots[33];
 static struct listed_call call_list[8], call_other;     /* call_other.index 0: no other call */
 static int call_count, call_shown_index;                /* call_shown_index 0: a call dialled, not listed yet */
@@ -270,6 +275,18 @@ bool apps_ringer_vibrates(const char *setting)
 {
 	int mode = apps_ringer_mode();
 	return mode == RINGER_VIBRATE || (mode == RINGER_NORMAL && settings_read_int(setting, 1));
+}
+void apps_when_short(char *out, size_t size, time_t when)
+{
+	time_t now = time(NULL); struct tm tm, today; localtime_r(&when, &tm); localtime_r(&now, &today);
+	if (tm.tm_year == today.tm_year && tm.tm_yday == today.tm_yday) shell_format_time(out, (unsigned)size, &tm, true);
+	else strftime(out, size, "%b %d", &tm);
+}
+void apps_message_alert(void)               /* stock: the message tone, and vibration if it is on */
+{
+	char tone[512];
+	if (apps_ringer_sounds() && message_tone_path(tone, sizeof tone)) sound_notify(tone);
+	if (apps_ringer_vibrates("message_vibration")) vibrate(400);
 }
 static void call_back(page_t *p) { (void)p; page_pop(); }
 static void call_answer(page_t *p);
@@ -358,7 +375,9 @@ static void call_action(const char *const argv[], int action)       /* an argume
 {
 	if (call_pending) { shell_toast("Busy"); return; }
 	call_pending = action;
-	job_run_argv(argv, call_action_done, (void *)call_generation, false);
+	/* must finish: Home's job_cancel_all would drop it unanswered, and call_pending would then refuse every later
+	 * call action ("Busy") until a restart. End stops a dial on purpose (call_dial_cancel). */
+	job_run_argv(argv, call_action_done, (void *)call_generation, true);
 }
 static void call_answer(page_t *p)
 {
@@ -570,19 +589,19 @@ static void show_call(void)
 	call_photo_refresh();
 	call_softkeys();
 }
-static void update_call(int state, const char *number)
+static void update_call(int state, const char *number, const char *network_name)
 {
 	if (state < 0) { if (call_active) call_finished(); return; }
 	bt_pair_interrupt(BT_CANCEL_INCOMING_CALL);
 	bool was_idle = call_state < 0;
 	if (was_idle) {
-		media_interrupt();
+		media_interrupt(); web_call();
 		music_call_changed(true);       /* stock: Telecom takes transient audio focus; music resumes after */
 		call_connected_at = 0; call_speaker = call_muted = call_ending = ring_silenced = false;
 		unlink("/run/flip-ui/call-silenced");
 		call_session++;
 		call_answer_until = 0;
-		call_number[0] = 0; call_generation++; call_pending = 0; call_origin[0] = 0;
+		call_number[0] = call_network_name[0] = 0; call_generation++; call_pending = 0; call_origin[0] = 0;
 	}
 	if (state != 0) call_tones_index(0);
 	if (state == 0 && call_state != 0 && !call_connected_at) {
@@ -595,7 +614,11 @@ static void update_call(int state, const char *number)
 	if (state != call_options_state) call_options_close();
 	call_state = state; call_active = true; call_close_stop();volume_show();
 	if (!call_ringing()) call_answer_until = 0;
-	if (number && number[0]) snprintf(call_number, sizeof call_number, "%s", number);
+	if (number && number[0]) {
+		if (strcmp(number, call_number)) call_network_name[0] = 0;   /* another caller */
+		snprintf(call_number, sizeof call_number, "%s", number);
+	}
+	if (network_name && network_name[0]) snprintf(call_network_name, sizeof call_network_name, "%s", network_name);
 	clock_call_state(state);           /* a ringing alarm snoozes before the call page comes */
 	if (was_idle || !call_page) show_call();
 	if(call_page)snprintf(call_page->title,sizeof call_page->title,"%s",state==4 || state==5?"Incoming call":"Call");
@@ -612,9 +635,9 @@ static void update_call(int state, const char *number)
 static void show_incoming(const char *number)
 {
 	if (call_state != 4 && call_state != 5) call_number[0] = 0;
-	update_call(4, number);
+	update_call(4, number, NULL);
 }
-static bool call_routed;               /* a call routed to voicemail rang unseen: the missed count is read at idle */
+static bool call_routed;               /* a screened call rang unseen: the missed count is read at idle */
 /* The adapter's whole call list (its snapshot: the producer's pid, then one +FLIPCALL line per call, or "idle"):
  * how many calls, or -1 when there is none the running adapter wrote. FLIPUI_CALLS: a fixture, any producer. */
 static int calls_snapshot_read(struct listed_call *list, int max)
@@ -627,11 +650,12 @@ static int calls_snapshot_read(struct listed_call *list, int max)
 		snprintf(path, sizeof path, "/proc/%ld/comm", pid);
 		FILE *process = fixture ? NULL : fopen(path, "r");
 		if (process) { if (!fgets(comm, sizeof comm, process)) comm[0] = 0; fclose(process); }
-		if (fixture || !strcmp(comm, "flip-rild\n")) {
+		/* ModemManager: the Vortex V3's plugin publishes the same list (vortex-service.c) */
+		if (fixture || !strcmp(comm, "flip-rild\n") || !strcmp(comm, "ModemManager\n")) {
 			n = 0;
 			while (fgets(line, sizeof line, f) && n < max) {
 				struct listed_call c = {0};
-				if (sscanf(line, "+FLIPCALL: %d,%d,%d,\"%63[^\"]\"", &c.state, &c.direction, &c.index, c.number) >= 3 &&
+				if (sscanf(line, "+FLIPCALL: %d,%d,%d,\"%63[^\"]\",\"%63[^\"]\"", &c.state, &c.direction, &c.index, c.number, c.name) >= 3 &&
 				    c.state >= 0 && c.state <= 5 && c.direction >= 0 && c.direction <= 1 && c.index >= 1 && c.index <= 32)
 					list[n++] = c;
 			}
@@ -646,10 +670,10 @@ static void calls_show(const struct listed_call *list, int n)
 	struct listed_call kept[8]; int count = 0;
 	for (int i = 0; i < n && count < 8; i++) {
 		const struct listed_call *c = &list[i];
-		/* stock "Route to voicemail": the ring hook ends this call unanswered; no screen, no ring. Only a call it can
+		/* A caller routed to voicemail or blocked: the ring hook ends this call unanswered; no screen, no ring. Only a call it can
 		 * name (its identity known, as the hook needs): one it cannot name rings, so it is shown. */
 		if ((c->state == 4 || c->state == 5) && c->direction == 1 && call_slots[c->index].identity[0] &&
-		    contacts_routes_to_voicemail(c->number)) { call_routed = true; continue; }
+		    contacts_call_screened(c->number)) { call_routed = true; continue; }
 		if (c->state == 0 && !call_slots[c->index].since) call_slots[c->index].since = plat_now_ms();
 		kept[count++] = *c;
 	}
@@ -675,7 +699,7 @@ static void calls_show(const struct listed_call *list, int n)
 		if (rang) missed_refresh();                    /* the ringing call left: the call log says if it was missed */
 	}
 	if (s->state == 0) call_tones_index((unsigned)s->index);
-	update_call(s->state, s->number);
+	update_call(s->state, s->number, s->name);
 	if (!call_active) return;
 	snprintf(call_origin, sizeof call_origin, "%s", call_slots[s->index].identity);
 	if (call_connected_at) call_slots[s->index].since = call_connected_at;
@@ -688,10 +712,10 @@ static void call_event(const char *event)
 		if (call_routed && !call_active) missed_refresh();
 		call_routed = false;
 		memset(call_slots, 0, sizeof call_slots);
-		update_call(-1, NULL); return;
+		update_call(-1, NULL, NULL); return;
 	}
 	struct listed_call line = {0};
-	if (sscanf(event, "+FLIPCALL: %d,%d,%d,\"%63[^\"]\"", &line.state, &line.direction, &line.index, line.number) < 3 ||
+	if (sscanf(event, "+FLIPCALL: %d,%d,%d,\"%63[^\"]\",\"%63[^\"]\"", &line.state, &line.direction, &line.index, line.number, line.name) < 3 ||
 	    line.state < 0 || line.state > 5 || line.index < 1 || line.index > 32) return;
 	char *identity = call_slots[line.index].identity;
 	if (event_origin ? strcmp(identity, event_origin) != 0 : strcmp(call_slots[line.index].number, line.number) != 0) {
@@ -763,9 +787,7 @@ static long modem_events_read(FILE *f, long pos, bool *discard_line)
 		} else if (!strcmp(ev, "+FLIPSMS: received")) {
 			sms_unread_refresh();
 			shell_wake_for_notice();
-			char tone[512];                          /* stock: the message tone, and vibration if it is on */
-			if (apps_ringer_sounds() && message_tone_path(tone, sizeof tone)) sound_notify(tone);
-			if (apps_ringer_vibrates("message_vibration")) vibrate(400);
+			apps_message_alert();
 			message_notifications_refresh(true);
 			sms_update_visible();
 		} else if (call_active && call_state >= 0 && call_state <= 3 &&
@@ -912,6 +934,10 @@ void outer_draw(void)
   char level[24];low_battery_text(level,sizeof level);
   outer_card(LV_SYMBOL_BATTERY_EMPTY,"Battery is low",level,full);return;
  }
+ const char *heading,*told;char detail[300];
+ if(!hidden && bt_receive_unseen(&heading,detail,sizeof detail)){outer_card(LV_SYMBOL_BLUETOOTH,heading,detail,full);return;}
+ if(!hidden && web_notice_unseen(&heading,&told)){outer_card(LV_SYMBOL_BELL,heading,told,full);return;}
+ if(!hidden && visual_voicemail_unseen()){outer_card(LV_SYMBOL_CALL,"New voicemail",visual_voicemail_newest(),full);return;}
  if(!hidden && missed_calls && (!message_notifications_count() || !message_newer())){
   char title[160],text[48];missed_text(title,sizeof title,text,sizeof text);outer_card(LV_SYMBOL_CALL,title,text,full);return;
  }
@@ -921,6 +947,10 @@ void outer_draw(void)
  if(!hidden){
   if(missed_calls)snprintf(counters,sizeof counters,"%s %u",LV_SYMBOL_CALL,missed_calls);
   if(new_messages){size_t used=strlen(counters);snprintf(counters+used,sizeof counters-used,"%s%s %u",used?"   ":"",LV_SYMBOL_ENVELOPE,new_messages);}
+ }
+ {                                    /* the ringer mode, as the main display's status bar shows it */
+  int mode=apps_ringer_mode();size_t used=strlen(counters);
+  if(mode!=RINGER_NORMAL)snprintf(counters+used,sizeof counters-used,"%s%s",used?"   ":"",mode==RINGER_VIBRATE?"Vibrate":"Silent");
  }
  shell_battery_text(power,sizeof power,plat_battery(),plat_battery_status());
  outer_clock(hm,ampm,date,counters,power);
@@ -988,7 +1018,7 @@ void apps_start(void)
 	if(getenv("FLIPUI_MOCK")) {
 		const char *argv[]={"wpa_cli","-i","wlan0","status",NULL};
 		job_run_argv(argv,net_status_cb,NULL,false);
-	} else plat_watch_wifi(wifi_icon);
+	} else plat_watch_wifi(shell_set_wifi);
 	alerts_refresh();
 	clock_start();
 	apps_tick();
@@ -1001,17 +1031,18 @@ static void app_phone(void) { apps_open_dialer(-1); }
 static void app_messages(void) { apps_open_messages(); }
 static void app_wifi(void);
 static void app_bt(void);
+static void bt_open(bool saved,char *files);
 static void app_settings(void) { settings_open(); }
 static void app_terminal(void) {terminal_open();}
 static void app_files(void);
 static void app_power(void);
 static void app_clock(void) { clock_open(); }
 
-static const struct { const char *icon, *name; app_fn fn; } APPS[] = {
+static const struct { const char *icon, *name; app_fn fn; bool advanced; } APPS[] = {      /* advanced: not in Minimal mode */
 	{ LV_SYMBOL_CALL, "Phone", app_phone },
 	{ LV_SYMBOL_ENVELOPE, "Messages", app_messages },
 	{ FLIP_SYMBOL_PERSON, "Contacts", contacts_open },
-	{ LV_SYMBOL_KEYBOARD, "Terminal", app_terminal },
+	{ LV_SYMBOL_KEYBOARD, "Terminal", app_terminal, true },
 	{ LV_SYMBOL_DIRECTORY, "Files", app_files },
 	{ LV_SYMBOL_SETTINGS, "Settings", app_settings },
 	{ FLIP_SYMBOL_CAMERA, "Camera", camera_open },
@@ -1021,14 +1052,29 @@ static const struct { const char *icon, *name; app_fn fn; } APPS[] = {
 	{ LV_SYMBOL_PLUS, "Calculator", calculator_open },    /* stock apps; last, so the others keep their digit keys */
 	{ LV_SYMBOL_EDIT, "Note", note_open },
 	{ FLIP_SYMBOL_MIC, "Recorder", media_recorder },
+	{ FLIP_SYMBOL_RADIO, "Radio", radio_open, true },     /* internet radio */
+	{ FLIP_SYMBOL_GLOBE, "Browser", web_open, true },
+	{ FLIP_SYMBOL_VOICEMAIL, "Voicemail", visual_voicemail_open },
 };
 
 static void app_clicked(lv_event_t *e) { ((app_fn)lv_event_get_user_data(e))(); }
-/* The app table for the Menu (menu.c): how many, and each one's name, icon and launch. */
+/* The app table for the Menu (menu.c): how many, whether this phone offers one now, each one's name, icon and launch. */
 unsigned apps_count(void) { return sizeof APPS / sizeof APPS[0]; }
+bool apps_offered(unsigned app)
+{
+	static int radio = -1, browser = -1, voicemail = -1;
+	if (voicemail < 0) voicemail = plat_file_exists("FLIPUI_MOCK", "/usr/local/sbin", "flip-vvm");
+	if (browser < 0) browser = plat_file_exists("FLIPUI_MOCK", "/usr/local/sbin", "flip-browser");
+	if (radio < 0) radio = plat_file_exists("FLIPUI_MOCK", "/usr/local/bin", "flip-ffmpeg-live");
+	if (app >= apps_count() || (APPS[app].advanced && minimal_mode())) return false;
+	if (APPS[app].fn == web_open) return browser;       /* these only on a phone with their programs */
+	if (APPS[app].fn == visual_voicemail_open) return voicemail;
+	return radio || APPS[app].fn != radio_open;
+}
 const char *apps_name(unsigned app) { return app < apps_count() ? APPS[app].name : ""; }
 const char *apps_icon(unsigned app) { return app < apps_count() ? APPS[app].icon : ""; }
-void apps_launch(unsigned app) { if (app < apps_count()) APPS[app].fn(); }
+void apps_launch(unsigned app) { if (apps_offered(app)) APPS[app].fn(); }
+void apps_open_browser(void) { for (unsigned app = 0; app < apps_count(); app++) if (APPS[app].fn == web_open) apps_launch(app); }     /* its key */
 
 static void notification_calls(lv_event_t *e) { (void)e; call_history_open(true); }
 static void notification_alerts(lv_event_t *e) { (void)e; alerts_open(); }
@@ -1038,7 +1084,7 @@ static void notifications_clear(page_t *p)
 	message_notifications_clear();
 	alerts_clear();
 	clock_notifications_clear();
-	voicemail_notice_clear(); low_battery_row_clear();
+	voicemail_notice_clear(); low_battery_row_clear(); bt_receive_row_clear(); web_notice_clear();
 	page_pop();
 	open_notifications(page_top());
 }
@@ -1050,22 +1096,19 @@ static void notifications_clear(page_t *p)
  * question, and asks the radio; the mode ends on the radio's word. */
 struct callback_mode {
 	const char *flag, *ends, *title, *entered, *stopped, *question, *exiting, *request;
-	void (*notice)(bool open);
 	int was;                                       /* -1 until first seen: the state at start gets no notice */
 };
-static void ecbm_notice_chosen(bool open);
-static void scbm_notice_chosen(bool open);
 static struct callback_mode callback_modes[] = {
 	{"ecbm", "ecbm-ends", "Emergency Callback Mode", "Entered Emergency Callback Mode",
 	 "The phone is in emergency callback mode",
 	 "The phone will be in emergency callback mode for %ld:%02ld minute%s.\nDo you want to exit now?",
-	 "Exiting Emergency Callback mode", "AT+FLIPECBM=0\n", ecbm_notice_chosen, -1},
+	 "Exiting Emergency Callback mode", "AT+FLIPECBM=0\n", -1},
 	/* stock's title, "Emergency SMS Callback Mode", is cut on this screen, and its question runs past the three lines
 	 * a confirmation shows: the same words, shortened */
 	{"scbm", "scbm-ends", "SMS Callback Mode", "Entered Emergency SMS Callback Mode",
 	 "Emergency SMS Callback Mode",
 	 "In Emergency SMS Callback mode for %ld:%02ld minute%s.\nDo you want to exit now?",
-	 "Exiting Emergency SMS Callback mode", "AT+FLIPSCBM=0\n", scbm_notice_chosen, -1},
+	 "Exiting Emergency SMS Callback mode", "AT+FLIPSCBM=0\n", -1},
 };
 #define CALLBACK_MODES (sizeof callback_modes / sizeof callback_modes[0])
 #define CALLBACK_FULL_S 300                       /* stock's 5 minutes (ecm_exit_timer, Op12SCBMService) */
@@ -1102,8 +1145,7 @@ static void callback_mode_open(struct callback_mode *m)
 	snprintf(text, sizeof text, m->question, left / 60, left % 60, left / 60 == 1 ? "" : "s");
 	page_confirm_choice(m->title, text, "Exit", callback_mode_exit, NULL, m, false);
 }
-static void ecbm_notice_chosen(bool open) { if (open) callback_mode_open(&callback_modes[0]); }
-static void scbm_notice_chosen(bool open) { if (open) callback_mode_open(&callback_modes[1]); }
+static void callback_mode_chosen(bool open, unsigned mode) { if (open) callback_mode_open(&callback_modes[mode]); }
 static void callback_mode_clicked(lv_event_t *e) { callback_mode_open(lv_event_get_user_data(e)); }
 static void ecbm_rows(page_t *p, lv_obj_t *list)
 {
@@ -1127,12 +1169,19 @@ static void ecbm_tick(void)
 		struct callback_mode *m = &callback_modes[i];
 		int on = callback_mode_on(m);
 		if (m->was < 0) { m->was = on; changed |= on; continue; }
-		if (on && !m->was) { shell_wake_for_notice(); shell_notice_show("Callback mode", m->entered, m->notice); }
-		if (!on && m->was) shell_notice_dismiss(m->notice);
+		if (on && !m->was) { shell_wake_for_notice(); shell_notice_show("Callback mode", m->entered, callback_mode_chosen, (unsigned)i); }
+		if (!on && m->was) shell_notice_dismiss(callback_mode_chosen, (unsigned)i);
 		changed |= on || m->was;
 		m->was = on;
 	}
 	if (changed) apps_notifications_changed();
+}
+/* Everything Notifications has a row for; a row that stands for several (missed calls, alerts, voicemails) as many. */
+unsigned apps_notifications_count(void)
+{
+	int voicemails = voicemail_notice_shown() ? voicemail_waiting() : 0;
+	return message_notifications_count() + missed_calls + alerts_unread() + clock_missed_count() + web_notice_count() +
+	       (voicemails < 0 ? 1 : (unsigned)voicemails) + ecbm_on() + low_battery_row_shown() + bt_receive_row_shown();
 }
 static void notifications_refresh(page_t *p)
 {
@@ -1140,15 +1189,15 @@ static void notifications_refresh(page_t *p)
 	struct page_place place = page_place_note(p);
 	lv_obj_clean(p->root); p->list = NULL;
 	p->sk_left = ""; p->on_left = NULL; p->sk_mid = "";
-	if (!message_notifications_count() && !missed_calls && !alerts_unread() && !clock_missed_count() && !ecbm_on() &&
-	    !voicemail_notice_shown() && !low_battery_row_shown()) page_empty(p->root,message_notifications_state()<0?"Notifications unavailable":message_notifications_state()==0?"Loading":"No notifications");
+	if (!apps_notifications_count()) page_empty(p->root,message_notifications_state()<0?"Notifications unavailable":message_notifications_state()==0?"Loading":"No notifications");
 	else {
 		bool clearable = message_notifications_count() || missed_calls || alerts_unread() || clock_missed_count() ||
-		                 voicemail_notice_shown() || low_battery_row_shown();
+		                 voicemail_notice_shown() || low_battery_row_shown() || bt_receive_row_clearable() || web_notice_count();
 		p->sk_left = clearable ? "Clear all" : ""; p->sk_mid = "Open";
 		p->on_left = clearable ? notifications_clear : NULL;
 		lv_obj_t *list = page_list(p);
 		ecbm_rows(p, list);                              /* ongoing: first, and Clear all leaves them */
+		bt_receive_row(p, list);
         if(message_notifications_state()<0)page_info_row(list,"Messages","Unavailable");
 		char label[64];
 		if (alerts_unread()) {
@@ -1156,16 +1205,13 @@ static void notifications_refresh(page_t *p)
 			list_item(p, list, LV_SYMBOL_BELL, label, notification_alerts, NULL);
 		}
         message_notifications_rows(p,list);
+		web_notice_rows(p, list);
 		if (missed_calls) {              /* who and when, as a message row: one call by name, several by count */
 			char title[160], when[16] = "";
 			const char *who = call_name(missed_number);
 			if (missed_calls > 1) snprintf(title, sizeof title, "%u missed calls", missed_calls);
 			else snprintf(title, sizeof title, "%s", missed_id[0] ? who : "Missed call");
-			if (missed_at) {
-				time_t now = time(NULL); struct tm tm, today; localtime_r(&missed_at, &tm); localtime_r(&now, &today);
-				if (tm.tm_year == today.tm_year && tm.tm_yday == today.tm_yday) shell_format_time(when, sizeof when, &tm, true);
-				else strftime(when, sizeof when, "%b %d", &tm);
-			}
+			if (missed_at) apps_when_short(when, sizeof when, missed_at);
 			lv_obj_t *item = page_notice_row(p, list, LV_SYMBOL_CALL, title,
 			                                 missed_calls > 1 && missed_id[0] ? who : "Missed call", when, true, NULL, notification_calls, NULL);
 			page_text_role(lv_obj_get_child(item, 0), PAGE_TEXT_ALERT);
@@ -1182,12 +1228,15 @@ static void notifications_shown(page_t *p){notifications_refresh(p);message_noti
 /* The notification centre, known by identity: Settings > Notifications has the same title, and a late snapshot
  * must never rebuild that page (queue 47: it freed the focused setting row). */
 static page_t *notifications_page;
+static page_t *inbox;
+static void inbox_shown(page_t *p);
 static void notifications_destroyed(page_t *p) { if (notifications_page == p) notifications_page = NULL; }
 static void open_notifications(page_t *parent)
 {
 	(void)parent;
 	page_t *p = page_push("Notifications");
 	if (!p) return;
+	p->rises = true;
 	notifications_page = p;
 	p->on_show = notifications_shown;
 	p->on_destroy = notifications_destroyed;
@@ -1196,11 +1245,19 @@ static void open_notifications(page_t *parent)
 void apps_notifications_changed(void)
 {
 	if (notifications_page && page_top() == notifications_page) notifications_refresh(notifications_page);
+	else if (inbox && page_top() == inbox) inbox_shown(inbox);
+	else page_refresh_softkeys();                   /* the count at Home's bell */
 }
 
+static const char *shortcuts_path(void)
+{
+	static char path[512];
+	snprintf(path, sizeof path, "%s/shortcuts", settings_directory());
+	return path;
+}
 static unsigned shortcut_mask(void)
 {
-	FILE *f = fopen("/etc/flip/shortcuts", "r");
+	FILE *f = fopen(shortcuts_path(), "r");
 	unsigned mask = 0;
 	char line[64];
 	while (f && fgets(line, sizeof line, f)) {
@@ -1212,19 +1269,32 @@ static unsigned shortcut_mask(void)
 	return mask;
 }
 static void shortcuts_add(page_t *p);
-static void shortcut_added(lv_event_t *e)
+static bool shortcuts_save(unsigned mask)
 {
-	unsigned index = (unsigned)(uintptr_t)lv_event_get_user_data(e);
-	unsigned mask = shortcut_mask() | (1u << index);
 	char value[1024]="";size_t used=0;
 	for (unsigned i = 0; i < sizeof APPS / sizeof APPS[0]; i++)
 		if(mask & (1u << i)) {
 			int n=snprintf(value+used,sizeof value-used,"%s\n",APPS[i].name);
-			if(n<0 || (size_t)n>=sizeof value-used){shell_toast("Could not save");return;}used+=(size_t)n;
+			if(n<0 || (size_t)n>=sizeof value-used){shell_toast("Could not save");return false;}used+=(size_t)n;
 		}
-	if(!plat_write_file("/etc/flip/shortcuts",value))return;
+	return plat_write_file(shortcuts_path(),value);
+}
+static void shortcut_added(lv_event_t *e)
+{
+	if (!shortcuts_save(shortcut_mask() | 1u << (uintptr_t)lv_event_get_user_data(e))) return;
 	page_pop(); page_pop(); open_shortcuts(page_top());
 }
+static void shortcut_add(void *unused) { (void)unused; shortcuts_add(page_top()); }
+static void shortcut_remove(void *index)
+{
+	if (!shortcuts_save(shortcut_mask() & ~(1u << (uintptr_t)index))) return;
+	page_pop(); open_shortcuts(page_top());
+}
+static void shortcut_options(void *index)
+{
+	page_options((const struct page_option[]){{LV_SYMBOL_PLUS, "Add", shortcut_add}, {LV_SYMBOL_TRASH, "Remove", shortcut_remove}}, 2, index);
+}
+static const struct page_row_keys shortcut_keys = {.options = shortcut_options};
 static void shortcuts_add(page_t *parent)
 {
 	page_t *p = page_push("Add shortcuts");
@@ -1232,7 +1302,7 @@ static void shortcuts_add(page_t *parent)
 	lv_obj_t *list = page_list(p);
 	unsigned mask = shortcut_mask();
 	for (unsigned i = 0; i < sizeof APPS / sizeof APPS[0]; i++)
-		if (!(mask & (1u << i))) list_item(p, list, APPS[i].icon, APPS[i].name,
+		if (!(mask & (1u << i)) && apps_offered(i)) list_item(p, list, APPS[i].icon, APPS[i].name,
 			shortcut_added, (void *)(uintptr_t)i);
 	if (lv_obj_get_child_count(list) == 0) { page_label(p->root, "All apps added", NULL); p->sk_mid = ""; }
 	page_refresh_softkeys();
@@ -1246,19 +1316,20 @@ static void open_shortcuts(page_t *parent)
 {
 	page_t *p = page_push("Shortcuts");
 	if (!p) return;
+	p->rises = true;
 	unsigned mask = shortcut_mask();
-	p->sk_left = "Add"; p->on_left = shortcuts_add;
+	for (unsigned i = 0; i < apps_count(); i++) if (!apps_offered(i)) mask &= ~(1u << i);   /* kept in the file, not shown */
 	p->sk_mid = "Open";
 	if (!mask) {
 		/* empty: the only action goes on the centre key, and the state is centred like Gallery's */
-		p->sk_left = ""; p->on_left = NULL; p->sk_mid = "Add"; p->on_key = shortcuts_empty_key;
+		p->sk_mid = "Add"; p->on_key = shortcuts_empty_key;
 		lv_obj_set_flex_align(p->root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 		page_empty(p->root, "No shortcuts");
 	} else {
 		lv_obj_t *list = page_list(p);
 		for (unsigned i = 0; i < sizeof APPS / sizeof APPS[0]; i++)
-			if (mask & (1u << i)) list_item(p, list, APPS[i].icon, APPS[i].name,
-				app_clicked, (void *)APPS[i].fn);
+			if (mask & (1u << i)) page_row_keys(list_item(p, list, APPS[i].icon, APPS[i].name, app_clicked, (void *)APPS[i].fn),
+			                                    &shortcut_keys, (void *)(uintptr_t)i);
 	}
 	page_refresh_softkeys();
 }
@@ -1301,7 +1372,7 @@ static void dial_voice(const char *num)
   call_shown_index=0;call_origin[0]=0;call_connected_at=0;call_answer_until=0;
  }
  snprintf(call_number,sizeof call_number,"%s",num);
- update_call(2,num);
+ update_call(2,num,NULL);
  if(hold || call_other.index) {call_other_refresh();show_call();}
  const char *argv[]={"flip-call","dial",num,hold?"--hold":NULL,hold,NULL};
  call_action(argv,1);
@@ -1311,7 +1382,8 @@ static void dial_classified(struct dial_context *c,bool emergency)
 {
  if(emergency) { dial_voice(c->number); return; }      /* the radio leaves airplane mode for it (stock RadioOnHelper) */
  if(sim_lock_restricted()) {shell_toast(DIAL_NOT_EMERGENCY);return;}   /* stock EmergencyDialer while the SIM is locked */
- if(settings_read_int("flight_mode",0)==1) {shell_toast("Airplane mode is on");return;}
+ /* with Wi-Fi calling registered the call goes over Wi-Fi, airplane mode or not (stock) */
+ if(settings_read_int("flight_mode",0)==1 && !plat_device_flag("vowifi")) {shell_toast("Airplane mode is on");return;}
  if(!strcmp(c->number,"1")) {dial_voicemail(c->page);return;}
  if(!strcmp(c->number,"*#07#")) {settings_open_elabel();return;}   /* a local page: never sent to a network */
  struct dial_policy policy;
@@ -1427,8 +1499,15 @@ static void dial_zero_elapsed(lv_timer_t *timer)
  dial_zero_replace(c);
 }
 
+/* Stock's dial pad tones: while the ringer is on Normal and their switch is on; the audio service keeps the rest of the
+ * rules (a call, music). */
+static void dial_tone(char symbol)
+{
+ if(apps_ringer_sounds())key_tone(symbol);
+}
 static void dial_digit(page_t *p,int digit)
 {
+ dial_tone((char)('0'+digit));
  struct dial_context *c=p->ctx;
  bool empty=!lv_textarea_get_text(c->input)[0];
  uint32_t cursor=lv_textarea_get_cursor_pos(c->input);
@@ -1504,6 +1583,7 @@ static bool dial_key(page_t *p,int code)
  struct dial_context *c=p->ctx;
  dial_hold_cancel(p);
  if(code>=K_1 && code<=K_0){dial_digit(p,code==K_0?0:code-K_1+1);return true;}
+ if(code==K_STAR || code==K_POUND)dial_tone(code==K_STAR?'*':'#');      /* the field types them */
  if(code==K_CALL || code==K_OK) {
   int match=dial_focused_match(c);
   if(match>=0) {char number[sizeof c->found[0].number];snprintf(number,sizeof number,"%s",c->found[match].number);lv_textarea_set_text(c->input,number);}
@@ -1751,7 +1831,12 @@ static void history_reload(uintptr_t generation)
 }
 static void history_option_call(void *user) { struct history_pick *h = user; if (call_active) show_call(); else dial_number(h->number, true); }
 static void history_option_message(void *user) { apps_message_number(((struct history_pick *)user)->number); }
+static void history_option_block(void *user) { const char *number = ((struct history_pick *)user)->number; call_filter_block(number, !call_filter_blocked(number)); }
 static void history_option_contact(void *user) { contacts_new_number(((struct history_pick *)user)->number); }
+static const char *history_kind(const char *status, const char *direction)
+{
+	return !strcmp(status, "Missed") || !strcmp(status, "Blocked") ? status : !strcmp(direction, "outgoing") ? "Outgoing" : "Incoming";
+}
 static void history_option_details(void *user)
 {
 	struct history_pick *h = user;
@@ -1765,12 +1850,12 @@ static void history_option_details(void *user)
 			const struct history_call *k = &h->call[i]; char when[64]; long seconds = strtol(k->seconds, NULL, 10);
 			if (seconds > 0) snprintf(when, sizeof when, "%s \xc2\xb7 %ld:%02ld", k->date, seconds / 60, seconds % 60);
 			else snprintf(when, sizeof when, "%s", k->date);
-			page_info(p, !strcmp(k->status, "Missed") ? "Missed" : !strcmp(k->direction, "outgoing") ? "Outgoing" : "Incoming", when);
+			page_info(p, history_kind(k->status, k->direction), when);
 		}
 		page_set_softkeys(p, "", "", "Back");
 		return;
 	}
-	page_info(p, "Type", !strcmp(h->status, "Missed") ? "Missed" : !strcmp(h->direction, "outgoing") ? "Outgoing" : "Incoming");
+	page_info(p, "Type", history_kind(h->status, h->direction));
 	page_info(p, "Time", h->date);
 	long seconds = strtol(h->seconds, NULL, 10); char duration[24];
 	if (seconds > 0) { snprintf(duration, sizeof duration, "%ld:%02ld", seconds / 60, seconds % 60); page_info(p, "Duration", duration); }
@@ -1923,7 +2008,7 @@ static void history_options(void *user)
 		snprintf(call->status, sizeof call->status, "%s", one->field[2]); snprintf(call->date, sizeof call->date, "%s", one->field[3]);
 		snprintf(call->seconds, sizeof call->seconds, "%s", one->field[5]);
 	}
-	struct page_option items[7]; unsigned n = 0;
+	struct page_option items[8]; unsigned n = 0;
 	bool dialable = history_dialable(h->number);
 	if (dialable) {
 		items[n++] = (struct page_option){LV_SYMBOL_CALL, "Call", history_option_call};
@@ -1933,6 +2018,8 @@ static void history_options(void *user)
 	}
 	items[n++] = (struct page_option){LV_SYMBOL_LIST, "Details", history_option_details};
 	items[n++] = (struct page_option){LV_SYMBOL_OK, "Select", history_select_begin};
+	if (dialable)
+		items[n++] = (struct page_option){LV_SYMBOL_CLOSE, call_filter_blocked(h->number) ? "Unblock number" : "Block number", history_option_block};
 	items[n++] = (struct page_option){LV_SYMBOL_TRASH, "Delete", history_option_delete};
 	items[n++] = (struct page_option){LV_SYMBOL_TRASH, "Delete all", history_option_delete_all};
 	page_options_owned(items, n, h, free);
@@ -2003,7 +2090,7 @@ static void history_loaded(int status, const char *output, void *user)
 		 * cut with "..." and must not take the count with it */
 		char when[48];
 		if (c->group[i] > 1) snprintf(when, sizeof when, "(%u)  %s", c->group[i], item->field[3]); else snprintf(when, sizeof when, "%s", item->field[3]);
-		item->button = list_item(c->page,c->list,!strcmp(item->field[1],"outgoing")?LV_SYMBOL_UP:LV_SYMBOL_DOWN,name,history_selected,item);
+		item->button = list_item(c->page,c->list,!strcmp(item->field[2],"Blocked")?LV_SYMBOL_CLOSE:!strcmp(item->field[1],"outgoing")?LV_SYMBOL_UP:LV_SYMBOL_DOWN,name,history_selected,item);
 		if(!strcmp(item->field[2],"Missed"))page_text_role(lv_obj_get_child(item->button,0),PAGE_TEXT_ALERT);
 		lv_obj_set_user_data(item->button, item);page_row_keys(item->button,&history_keys,item);
 		page_row_time(item->button,when,c->group[i] > 1 ? 136 : 112);
@@ -3279,13 +3366,26 @@ static struct sms_compose_context *sms_share_draft(void)
  for(struct sms_compose_context *c=composers;c;c=c->next)if(c->page==page_top())return c;
  return NULL;
 }
-/* One file, or a selection (Gallery's and Files' select modes): each becomes an attachment of a new message. More
- * than a message holds is said and nothing is opened. */
+/* One file, or a selection (Gallery's and Files' select modes). In a message each becomes an attachment; more than it
+ * holds is said and nothing is opened. */
+static void share_message(void *user)
+{
+ unsigned count=1;for(const char *c=user;*c;c++)count+=*c=='\n';
+ if(count>SHARE_MAX){shell_toast("8 attachments at most");return;}
+ char *paths=strdup(user);if(!paths){shell_toast("Memory unavailable");return;}
+ struct sms_compose_context *c=sms_share_draft();if(!c){free(paths);return;}
+ free(c->share_path);c->share_path=paths;sms_apply_share(c);
+}
+static void share_bluetooth(void *user)
+{
+ if(bt_files_moving()){shell_toast("Bluetooth busy");return;}
+ char *paths=strdup(user);
+ if(paths)bt_open(false,paths);else shell_toast("Memory unavailable");
+}
 void apps_share_files(const char *const *paths,unsigned count)
 {
  struct stat info;size_t size=1;
  if (!count) return;
- if (count>SHARE_MAX) {shell_toast("8 attachments at most");return;}
  for (unsigned i=0;i<count;i++) {
   const char *path=paths[i];
   if (!path || path[0]!='/' || strlen(path)>=512 || strchr(path,'\n') || stat(path,&info) || !S_ISREG(info.st_mode)) {shell_toast("File unavailable");return;}
@@ -3294,8 +3394,13 @@ void apps_share_files(const char *const *paths,unsigned count)
  char *joined=malloc(size);if(!joined){shell_toast("Memory unavailable");return;}
  joined[0]=0;
  for (unsigned i=0;i<count;i++) {if(i)strcat(joined,"\n");strcat(joined,paths[i]);}
- struct sms_compose_context *c=sms_share_draft();if(!c){free(joined);return;}
- free(c->share_path);c->share_path=joined;sms_apply_share(c);
+ /* a phone that cannot send over Bluetooth (a test says it can with a mock of the program) has nothing to ask, nor has
+  * Minimal mode, where only contact cards go over Bluetooth */
+ if(!plat_file_exists("FLIPUI_MOCK","/usr/local/sbin","flip-bt-receive") || !minimal_shares(paths,count)){share_message(joined);free(joined);return;}
+ static const struct page_option where[]={{LV_SYMBOL_ENVELOPE,"Message",share_message},{LV_SYMBOL_BLUETOOTH,"Bluetooth",share_bluetooth}};
+ page_t *before=page_top();
+ page_options_owned(where,2,joined,free);
+ if(page_top()!=before)page_set_title(page_top(),"Share");
 }
 void apps_share_file(const char *path) {apps_share_files(&path,1);}
 void apps_share_text(const char *text)
@@ -3309,6 +3414,32 @@ void apps_share_text(const char *text)
 void apps_open_messages(void) {
  for (struct sms_list_context *c = message_lists; c; c = c->next) if (!c->thread) { page_reveal(c->page); sms_refresh(c->page); return; }
  sms_list_open(NULL, NULL);
+}
+
+/* The Messages key of a phone that has one key for both (Vortex V3): what is new, and the way there. */
+static void inbox_texts(lv_event_t *e) { (void)e; apps_open_messages(); }
+static void inbox_voicemail(lv_event_t *e) { (void)e; visual_voicemail_open(); }
+static void inbox_row(page_t *p, const char *icon, const char *title, int fresh, lv_event_cb_t open)     /* -1: some, not how many */
+{
+	char text[32] = "Nothing new";
+	if (fresh > 0) snprintf(text, sizeof text, "%d new", fresh); else if (fresh) snprintf(text, sizeof text, "New");
+	page_notice_row(p, p->list, icon, title, text, "", fresh != 0, NULL, open, NULL);
+}
+static void inbox_shown(page_t *p)
+{
+	struct page_place place = page_place_note(p);
+	lv_obj_clean(p->list);
+	inbox_row(p, LV_SYMBOL_ENVELOPE, "Text messages", (int)new_messages, inbox_texts);
+	inbox_row(p, FLIP_SYMBOL_VOICEMAIL, "Voicemail", voicemail_waiting(), inbox_voicemail);
+	page_place_restore(p, place, NULL);
+	page_refresh_softkeys();
+}
+static void inbox_closed(page_t *p) { (void)p; inbox = NULL; }
+void apps_open_inbox(void)
+{
+	if (!page_home_open(&inbox, "Messages", inbox_closed)) return;
+	inbox->on_show = inbox_shown; inbox->sk_mid = "Open";
+	inbox_shown(inbox); sms_unread_refresh();
 }
 
 /* ================================================================ wifi */
@@ -3563,7 +3694,7 @@ static void app_wifi(void)
 }
 
 /* =========================================================== bluetooth */
-enum { BT_UP, BT_SCAN, BT_LIST, BT_PAIR, BT_CONNECT, BT_DISCONNECT, BT_FORGET, BT_DOWN };
+enum { BT_UP, BT_SCAN, BT_LIST, BT_PAIR, BT_CONNECT, BT_DISCONNECT, BT_FORGET, BT_AUTO, BT_DOWN };
 enum bt_state { BT_AVAILABLE, BT_PAIRED, BT_CONNECTED, BT_CONNECTED_UNPAIRED };
 struct bt_context;
 struct bt_row {
@@ -3571,6 +3702,7 @@ struct bt_row {
  lv_obj_t *object;
  char address[18], name[97];
  enum bt_state state;
+ enum { BT_AUTO_NONE, BT_AUTO_ON, BT_AUTO_OFF } autoconnect;   /* only a saved headset or speaker has the choice */
 };
 struct bt_context {
  page_t *page;
@@ -3578,6 +3710,10 @@ struct bt_context {
  struct bt_row rows[32];
  unsigned count, stage;
  char address[18];
+ bool saved;          /* the saved devices alone, without a search */
+ char *files;         /* Share > Bluetooth: what to send, one path a line, to one of the devices that take files */
+ bool away;           /* the Bluetooth page is open over it, to pair one */
+ bool autoconnect;    /* the choice BT_AUTO stores */
 };
 struct bt_prompt_ctx {
  uint64_t op_id;
@@ -3610,6 +3746,7 @@ static uint64_t bt_next_op_id;
 static void bt_next(struct bt_context *c);
 static void bt_done(int status,const char *output,void *user);
 static void bt_cancel(page_t *p) {job_cancel_user(p->ctx);}
+bool bt_operation_active(void) {return bt_pair.op_id || (bt_busy && (bt_busy->stage==BT_SCAN || bt_busy->stage==BT_PAIR));}
 static bool bt_commits(unsigned stage) {return stage==BT_UP || (stage>=BT_CONNECT && stage<=BT_DOWN);}
 
 static void bt_close_prompt_modal(void)
@@ -4064,15 +4201,34 @@ static void bt_change(struct bt_row *row,unsigned stage,const char *text)
  memcpy(c->address,row->address,sizeof c->address);
  bt_begin(c,stage,text);
 }
+/* Files to the device chosen. The program answers once its first word is on the way (bt_receive.c shows the rest). */
+static void bt_send_begun(int status,const char *output,void *user)
+{
+ (void)output;(void)user;
+ if(status)shell_toast_outcome("File not sent");
+}
+static void bt_send(struct bt_row *row)
+{
+ if(bt_files_moving()){shell_toast("Bluetooth busy");return;}
+ const char *argv[PAGE_PICKS+4]={"flip-bt-receive","send",row->address};unsigned n=3;
+ for(char *line=row->owner->files,*next;line && *line && n<PAGE_PICKS+3;line=next){
+  next=strchr(line,'\n');if(next)*next++=0;
+  argv[n++]=line;
+ }
+ job_run_argv(argv,bt_send_begun,NULL,true);
+ page_pop();
+}
 static void bt_pick(lv_event_t *e)
 {
  struct bt_row *row=lv_event_get_user_data(e);
- if(row->state==BT_AVAILABLE || row->state==BT_CONNECTED_UNPAIRED)bt_pair_begin(row);
+ if(row->owner->files)bt_send(row);
+ else if(row->state==BT_AVAILABLE || row->state==BT_CONNECTED_UNPAIRED)bt_pair_begin(row);
  else if(row->state==BT_PAIRED)bt_change(row,BT_CONNECT,"Connecting...");
 }
 static const char *bt_centre(void *user)
 {
  struct bt_row *row=user;
+ if(row->owner->files)return "Send";
  return row->state==BT_PAIRED?"Connect":row->state==BT_CONNECTED?"":"Pair";
 }
 static bool bt_parse_row(struct bt_row *row,const char *line,size_t length)
@@ -4083,6 +4239,12 @@ static bool bt_parse_row(struct bt_row *row,const char *line,size_t length)
  const char *state=line+18,*name=memchr(state,'\t',length-18);
  if(!name)return false;
  size_t state_length=(size_t)(name-state);
+ static const char *const autoconnect[]={"" /* BT_AUTO_NONE */," auto"," manual"};
+ row->autoconnect=BT_AUTO_NONE;
+ for(unsigned i=BT_AUTO_ON;i<=BT_AUTO_OFF;i++){
+  size_t suffix=strlen(autoconnect[i]);
+  if(state_length>suffix && !memcmp(name-suffix,autoconnect[i],suffix)){row->autoconnect=i;state_length-=suffix;break;}
+ }
  if(state_length==9 && !memcmp(state,"available",9))row->state=BT_AVAILABLE;
  else if(state_length==6 && !memcmp(state,"paired",6))row->state=BT_PAIRED;
  else if(state_length==9 && !memcmp(state,"connected",9))row->state=BT_CONNECTED;
@@ -4118,7 +4280,7 @@ static void bt_render(struct bt_context *c,int status,const char *output,const c
   const char *summary=row->state==BT_PAIRED?"Paired":row->state==BT_AVAILABLE?"":"Connected";
   lv_obj_t *text,*sub;
   row->object=page_setting_row(c->page,c->list,LV_SYMBOL_BLUETOOTH,row->name,false,&text,&sub,NULL);
-  lv_label_set_text(sub,summary);
+  lv_label_set_text_fmt(sub,"%s%s",summary,row->autoconnect==BT_AUTO_ON?", auto-connect":"");
   if(!summary[0])lv_obj_add_flag(sub,LV_OBJ_FLAG_HIDDEN);
   page_add_focusable(c->page,row->object);
   lv_obj_add_event_cb(row->object,bt_pick,LV_EVENT_CLICKED,row);
@@ -4129,7 +4291,7 @@ static void bt_render(struct bt_context *c,int status,const char *output,const c
  if(status && c->count){lv_obj_clean(c->list);c->count=0;}
  if(c->count)page_place_restore(c->page,place,same);
  else page_empty(c->list,status==130?"Scan stopped":status?"Bluetooth unavailable":empty);
- page_set_softkeys(c->page,"Options",c->count?"":"Scan","Back");
+ page_set_softkeys(c->page,c->saved && !c->count?"":"Options",c->count || c->saved?"":c->files?"Pair":"Scan","Back");
 }
 static const char *bt_outcome(unsigned stage,int status,const char *output)
 {
@@ -4141,9 +4303,11 @@ static const char *bt_outcome(unsigned stage,int status,const char *output)
   if(!strcmp(output,"not-saved\n"))return "Pairing not saved";
   if(!strcmp(output,"disconnected\n"))return "Disconnected";
   if(!strcmp(output,"forgotten\n"))return "Device forgotten";
+  if(!strcmp(output,"auto-connect-on\n"))return "Auto-connect on";
+  if(!strcmp(output,"auto-connect-off\n"))return "Auto-connect off";
   return "Bluetooth state unavailable";
  }
- static const char *const failures[]={"Pairing failed","Could not connect","Could not disconnect","Could not forget"};
+ static const char *const failures[]={"Pairing failed","Could not connect","Could not disconnect","Could not forget","Could not change"};
  return failures[stage-BT_PAIR];
 }
 static void bt_done(int status,const char *output,void *user)
@@ -4151,10 +4315,10 @@ static void bt_done(int status,const char *output,void *user)
  struct bt_context *c=user;
  if(!c->page){if(bt_commits(c->stage)){bt_busy=NULL;free(c);}return;}
  if(!status && c->stage==BT_UP){
-  c->stage=BT_SCAN;page_busy(c->page,"Scanning...",bt_cancel);bt_next(c);return;
+  c->stage=c->files?BT_LIST:BT_SCAN;page_busy(c->page,c->files?"Loading...":"Scanning...",bt_cancel);bt_next(c);return;
  }
  if(c->stage==BT_SCAN && !status){c->stage=BT_LIST;bt_next(c);return;}
- if(c->stage>=BT_CONNECT && c->stage<=BT_FORGET){
+ if(c->stage>=BT_CONNECT && c->stage<=BT_AUTO){
   shell_toast_outcome(bt_outcome(c->stage,status,output));
   c->stage=BT_LIST;bt_next(c);return;
  }
@@ -4162,15 +4326,15 @@ static void bt_done(int status,const char *output,void *user)
  if(c->stage==BT_DOWN){
   if(!status)bt_render(c,0,"","Bluetooth off");
   else shell_toast_outcome("Could not turn off");
- }else bt_render(c,status,output,"No devices");
+ }else bt_render(c,status,output,c->saved?"No saved devices":"No devices");
 }
 static void bt_next(struct bt_context *c)
 {
- const char *up[]={"flip-bt","up",NULL},*scan[]={"bluetoothctl","--timeout","10","scan","on",NULL};
- const char *list[]={"flip-bt-peers","list",NULL},*down[]={"flip-bt","down",NULL};
- static const char *const actions[]={"pair","connect","disconnect","forget"};
- const char *change[]={"flip-bt-peers",NULL,c->address,NULL};
- if(c->stage>=BT_PAIR && c->stage<=BT_FORGET)change[1]=actions[c->stage-BT_PAIR];
+ const char *up[]={"flip-bt","up",NULL},*scan[]={"flip-bt-peers","scan",NULL};
+ const char *list[]={"flip-bt-peers",c->files?"targets":c->saved?"saved":"list",NULL},*down[]={"flip-bt","down",NULL};
+ static const char *const actions[]={"pair","connect","disconnect","forget","autoconnect"};
+ const char *change[]={"flip-bt-peers",NULL,c->address,c->stage!=BT_AUTO?NULL:c->autoconnect?"on":"off",NULL};
+ if(c->stage>=BT_PAIR && c->stage<=BT_AUTO)change[1]=actions[c->stage-BT_PAIR];
  const char *const *argv=c->stage==BT_UP?up:c->stage==BT_SCAN?scan:c->stage==BT_LIST?list:c->stage==BT_DOWN?down:change;
  job_run_argv(argv,bt_done,c,bt_commits(c->stage));
 }
@@ -4185,7 +4349,14 @@ static void bt_free(page_t *p)
   if(bt_commits(c->stage))return;
   job_cancel_user(c);bt_busy=NULL;
  }
- free(c);
+ free(c->files);free(c);
+}
+/* Share > Bluetooth: a device not paired yet is found and paired on the Bluetooth page, then the list is read again. */
+static void bt_find(void *user) {struct bt_context *c=user;c->away=true;app_bt();}
+static void bt_shown(page_t *p)
+{
+ struct bt_context *c=p->ctx;
+ if(c->away){c->away=false;bt_begin(c,BT_UP,"Loading...");}
 }
 static void bt_begin_scan(page_t *p)
 {
@@ -4194,8 +4365,9 @@ static void bt_begin_scan(page_t *p)
 static bool bt_key(page_t *p,int code)
 {
  struct bt_context *c=p->ctx;
- if(code!=K_OK || c->count)return false;
- bt_begin_scan(p);return true;
+ if(code!=K_OK || c->count || c->saved)return false;
+ if(c->files)bt_find(c);else bt_begin_scan(p);
+ return true;
 }
 static void bt_menu_off(void *user)
 {
@@ -4212,44 +4384,66 @@ static void bt_menu_forget(void *user)
  struct bt_row *row=bt_focused(user);
  if(row && (row->state==BT_PAIRED || row->state==BT_CONNECTED))page_confirm("Forget device?",row->name,"Forget",bt_forget,row);
 }
+static void bt_menu_autoconnect(void *user)
+{
+ struct bt_row *row=bt_focused(user);
+ if(row){row->owner->autoconnect=row->autoconnect!=BT_AUTO_ON;bt_change(row,BT_AUTO,"Saving...");}
+}
 static void bt_options(page_t *parent)
 {
  struct bt_context *c=parent->ctx;
+ if(c->files){static const struct page_option find={LV_SYMBOL_BLUETOOTH,"Pair new device",bt_find};page_options(&find,1,c);return;}
  struct bt_row *row=bt_focused(c);
- struct page_option items[4];unsigned count=0;
+ struct page_option items[5];unsigned count=0;
  if(row && (row->state==BT_CONNECTED || row->state==BT_CONNECTED_UNPAIRED))items[count++]=(struct page_option){LV_SYMBOL_CLOSE,"Disconnect",bt_menu_disconnect};
  if(row && (row->state==BT_CONNECTED || row->state==BT_PAIRED))items[count++]=(struct page_option){LV_SYMBOL_TRASH,"Forget",bt_menu_forget};
- items[count++]=(struct page_option){LV_SYMBOL_REFRESH,"Rescan",bt_menu_scan};
- items[count++]=(struct page_option){LV_SYMBOL_POWER,"Turn off",bt_menu_off};
- page_options(items,count,c);
+ if(row && row->autoconnect)items[count++]=(struct page_option){LV_SYMBOL_LOOP,row->autoconnect==BT_AUTO_ON?"Turn off auto-connect":"Turn on auto-connect",bt_menu_autoconnect};
+ if(!c->saved){
+  items[count++]=(struct page_option){LV_SYMBOL_REFRESH,"Rescan",bt_menu_scan};
+  items[count++]=(struct page_option){LV_SYMBOL_POWER,"Turn off",bt_menu_off};
+ }
+ if(count)page_options(items,count,c);
 }
-static void app_bt(void)
+static void bt_open(bool saved,char *files)      /* FILES: its own from here on */
 {
- struct bt_context *c=calloc(1,sizeof *c);if(!c){shell_toast("Memory unavailable");return;}
- page_t *p=page_push("Bluetooth");if(!p){free(c);return;}
- c->page=p;c->list=page_list(p);
+ struct bt_context *c=calloc(1,sizeof *c);if(!c){free(files);shell_toast("Memory unavailable");return;}
+ page_t *p=page_push(files?"Send to":saved?"Saved devices":"Bluetooth");if(!p){free(files);free(c);return;}
+ c->page=p;c->saved=saved;c->files=files;p->on_show=bt_shown;c->list=page_list(p);
  p->ctx=c;p->on_left=bt_options;p->on_destroy=bt_free;p->on_key=bt_key;
- page_set_softkeys(p,"Options","Scan","Back");bt_begin_scan(p);
+ page_set_softkeys(p,saved?"":"Options",saved || files?"":"Scan","Back");
+ if(saved)bt_begin(c,BT_LIST,"Loading...");
+ else bt_begin_scan(p);
 }
+static void app_bt(void) {bt_open(false,NULL);}
 
 /* ============================================================ settings */
 static bool write_setting(const char *name, int v) { return settings_write_int(name, v); }
 /* Stock keypad brightness (TctSettings BrightnessSeekBarPreference): ten steps over these raw backlight levels,
- * shown as 10%..100%. A stored level outside the table shows as its nearest step and is kept until changed. */
+ * shown as 10%..100%. A backlight with fewer levels of its own gets one step for each. A stored level outside the
+ * table shows as its nearest step and is kept until changed. */
 static const int bright_levels[] = { 10, 28, 56, 84, 112, 140, 168, 196, 224, 255 };
-#define BRIGHT_STEPS (int)(sizeof bright_levels / sizeof bright_levels[0])
+static int bright_steps(void)
+{
+	int own = plat_backlight_levels(), stock = (int)(sizeof bright_levels / sizeof bright_levels[0]);
+	return own > 1 && own < stock ? own : stock;
+}
+static int bright_level(int step)
+{
+	int steps = bright_steps();
+	return steps == (int)(sizeof bright_levels / sizeof bright_levels[0]) ? bright_levels[step] : (step + 1) * 255 / steps;
+}
 static int bright_step(int level)
 {
 	int best = 0;
-	for (int i = 1; i < BRIGHT_STEPS; i++)
-		if (abs(bright_levels[i] - level) < abs(bright_levels[best] - level)) best = i;
+	for (int i = 1; i < bright_steps(); i++)
+		if (abs(bright_level(i) - level) < abs(bright_level(best) - level)) best = i;
 	return best;
 }
-static void bright_label(lv_obj_t *label, int step) { if (label) lv_label_set_text_fmt(label, "%d%%", (step + 1) * 10); }
+static void bright_label(lv_obj_t *label, int step) { if (label) lv_label_set_text_fmt(label, "%d%%", (step + 1) * 100 / bright_steps()); }
 static void bright_changed(lv_event_t *e)
 {
 	lv_obj_t *control=lv_event_get_target(e);int step=lv_slider_get_value(control);   /* the slider's range is the table's */
-	if(!write_setting("brightness",bright_levels[step])){
+	if(!write_setting("brightness",bright_level(step))){
 		step=bright_step(settings_read_int("brightness",120));lv_slider_set_value(control,step,LV_ANIM_OFF);
 	}
 	bright_label(lv_event_get_user_data(e),step);
@@ -4445,14 +4639,14 @@ static void app_display(void)
 	unsigned chosen = 0;
 	for (unsigned i = 0; i < sizeof timeouts / sizeof timeouts[0]; i++) if (timeouts[i] == timeout) chosen = i;
 	lv_obj_t *value;
-	page_slider_row(p, "Brightness", 0, BRIGHT_STEPS - 1, bright_step(brightness), bright_changed, &value);
+	page_slider_row(p, "Brightness", 0, bright_steps() - 1, bright_step(brightness), bright_changed, &value);
 	bright_label(value, bright_step(brightness));
 	page_choice_row(p, "Screen timeout", "15 seconds\n30 seconds\n1 minute\n2 minutes\n5 minutes\nNever", chosen, timeout_changed);
 	page_choice_row(p, "Appearance", "Light\nDark", shell_dark_mode() ? 1 : 0, appearance_changed);
  lv_obj_t *wallpaper=list_item(p,p->root,LV_SYMBOL_IMAGE,"Wallpaper",wallpaper_open,NULL);
  lv_obj_add_event_cb(wallpaper,display_wallpaper_focus,LV_EVENT_FOCUSED,p);
  lv_obj_add_event_cb(wallpaper,display_wallpaper_focus,LV_EVENT_DEFOCUSED,p);
-	page_choice_row(p, "Terminal text", "Small\nMedium\nLarge", (unsigned)terminal_text_size(), terminal_text_changed);   /* last: the rows above keep their places */
+	if (!minimal_mode()) page_choice_row(p, "Terminal text", "Small\nMedium\nLarge", (unsigned)terminal_text_size(), terminal_text_changed);   /* last: the rows above keep their places */
  page_refresh_softkeys();
 }
 
@@ -4462,7 +4656,10 @@ static bool sound_key(page_t *page,int key)
 	if (key==K_LEFT || key==K_RIGHT) {volume_step_by(key==K_RIGHT?1:-1);return true;}   /* the slider's steps, and the modes below it */
 	if (key!=K_OK) return false;
 	if (apps_sound_preview_active(page)) apps_sound_preview_cancel(page);
-	else apps_sound_preview_play(page,NULL,sound_test_changed);
+	else {                                     /* the chosen ringtone; the built-in tone when it is Off */
+		char path[160];
+		apps_sound_preview_play(page, tone_get(ringtone_choice(), false, path, sizeof path, NULL, 0) ? path : NULL, sound_test_changed);
+	}
 	return true;
 }
 static void sound_destroyed(page_t *page)
@@ -4485,6 +4682,7 @@ void apps_open_sound(void)
 }
 void apps_open_wifi(void) { app_wifi(); }
 void apps_open_bt(void) { app_bt(); }
+void apps_open_saved_bt(void) { bt_open(true,NULL); }
 void apps_open_display(void) { app_display(); }
 void apps_open_shortcut_settings(void) { open_shortcuts(page_top()); }
 
@@ -4492,7 +4690,7 @@ void apps_open_shortcut_settings(void) { open_shortcuts(page_top()); }
 static void app_files(void) { files_open(); }
 
 /* =============================================================== power */
-struct power_context {page_t *page;bool pending,reboot;};
+struct power_context {page_t *page;bool pending,reboot,going;};
 static struct power_context *power_operation;
 static void power_free(page_t *p)
 {struct power_context *c=p->ctx;c->page=NULL;if(!c->pending && c!=power_operation)free(c);}
@@ -4502,12 +4700,26 @@ static void power_done(int status,const char *output,void *user)
  if(status){if(power_operation==c)power_operation=NULL;page_busy(c->page,NULL,NULL);shell_toast_outcome(c->reboot?"Could not reboot":"Could not power off");}
  if(!c->page && c!=power_operation)free(c);
 }
+/* The phone goes down once its sound has ended (POWER_SOUND_MS at most: a sound that hangs holds nothing up). */
+#define POWER_SOUND_MS 3000
+static void power_down(void)
+{
+ struct power_context *c=power_operation;if(!c || c->going)return;
+ c->going=true;
+ const char *argv[]={c->reboot?"reboot":"poweroff",NULL};job_run_argv(argv,power_done,c,true);
+}
+static void power_sounded(int status,const char *output,void *user){(void)status;(void)output;(void)user;power_down();}
+static void power_waited(lv_timer_t *timer){(void)timer;power_down();}
 static void power_start(bool reboot)
 {
  page_t *p=page_top();if(!p || p->on_destroy!=power_free)return;
  struct power_context *c=p->ctx;if(power_operation || c->pending || p->busy_text[0])return;
  power_operation=c;c->pending=true;c->reboot=reboot;page_busy(p,reboot?"Restarting...":"Powering off...",NULL);
- const char *argv[]={reboot?"reboot":"poweroff",NULL};job_run_argv(argv,power_done,c,true);
+ c->going=false;
+ char sound[256];lv_timer_t *limit=system_sound_path("power_off_sound","shutdown",sound,sizeof sound)?lv_timer_create(power_waited,POWER_SOUND_MS,NULL):NULL;
+ if(!limit){power_down();return;}
+ lv_timer_set_repeat_count(limit,1);
+ const char *play[]={"flip-audio-native","notify",sound,NULL};job_run_argv(play,power_sounded,NULL,true);
 }
 static void power_confirmed(void *user) {power_start(user!=NULL);}
 static void pw_confirm(lv_event_t *event)
@@ -4537,6 +4749,21 @@ static void app_power(void)
 }
 
 void apps_open_power(void) { app_power(); }
+/* "Restart phone?" asked by another page (a setting that wants one): Cancel goes back to it, not to Power. */
+static void restart_left(void *user)
+{
+	(void)user;
+	page_t *p = page_top();
+	if (p && p->on_destroy == power_free && !power_operation) page_pop();
+}
+static void restart_declined(void *user) { (void)user; lv_async_call(restart_left, NULL); }     /* the question is still going */
+void apps_ask_restart(void)
+{
+	app_power();
+	page_t *p = page_top();
+	if (p && p->on_destroy == power_free && !power_operation)
+		page_confirm_choice("Power", "Restart phone?", "Restart", power_confirmed, restart_declined, (void *)(uintptr_t)1, true);
+}
 static void call_end_done(int status, const char *output, void *user)
 {
 	(void)output;
@@ -4559,9 +4786,25 @@ static bool call_end(const char *const ids[], int count, const char *resume)
 	job_run_argv(arguments, call_end_done, (void *)(call_session << 1 | (call_ringing() ? 1u : 0u)), true);
 	return true;
 }
+static void call_dial_hangup_done(int status, const char *output, void *user) { (void)status; (void)output; (void)user; }
+/* End while the dial is still on its way and the radio lists no call yet (the call audio or the radio not answering,
+ * 2026-12-23 field test): the dial is stopped and the screen ends at once; the radio is told to end any call it was
+ * still placing (ATH), and a call it lists after all comes back on screen from the call list. */
+static bool call_dial_cancel(void)
+{
+	if (call_pending != 1 || call_count || call_origin[0] || call_ending) return false;
+	call_pending = 0;                                 /* the stopped dial's completion is no failure to show */
+	job_cancel_user((void *)call_generation);
+	static const char *const hangup[] = {"flip-call", "hangup", NULL};
+	job_run_argv(hangup, call_dial_hangup_done, NULL, true);
+	call_ending = true;
+	call_finished();
+	return true;
+}
 /* Decline, and End while an answer connects: the call shown. */
 static bool call_end_shown(void)
 {
+	if (call_dial_cancel()) return true;
 	const char *ids[] = {call_origin};
 	return call_end(ids, 1, NULL);
 }
@@ -4622,10 +4865,12 @@ void apps_hook_key(bool long_press)
 void apps_lid_changed(bool closed)
 {
 	clock_lid_changed(closed);
+	system_sound("lock_sounds",closed?"lock":"unlock");
  page_t *page=page_top();
  if(closed && page && page->on_key==dial_key)dial_hidden(page);
  if(closed)bt_pair_interrupt(BT_CANCEL_LID_CLOSED);
 	camera_lid(closed);
+	web_display(!closed);
 	gallery_lid(closed);
 	/* Closing the lid ends the calls when the call is on the earpiece (stock TctGcsTelecom CallsManager on
 	 * ACTION_FLIP_STATE_CLOSE: route & (Bluetooth|wired|speaker) == 0 -> disconnectAllCalls); on a headset or the
@@ -4663,4 +4908,17 @@ void apps_volume_key(int code)
 	if (call_ringing()) { if (!call_answer_until) call_silence(); return; }
 
 	if (volume_step_by(code == K_VOLUP ? 1 : -1)) volume_panel(true);   /* not saved: said by the settings writer */
+}
+/* A ringer-mode button (the Vortex V3 side button): Ring -> Vibrate -> Silent -> Ring, shown in the volume panel; it
+ * silences a ringing call as the volume keys do. */
+void apps_ringer_key(void)
+{
+	if (call_ringing()) { if (!call_answer_until) call_silence(); return; }
+	int mode = apps_ringer_mode();
+	int next = mode == RINGER_NORMAL ? RINGER_VIBRATE : mode == RINGER_VIBRATE ? RINGER_SILENT : RINGER_NORMAL;
+	bool saved = settings_write_int("ringer_mode", next);
+	if (saved && next == RINGER_NORMAL && volume_position(volume_value()) < 1) saved = volume_set(volume_of_position(1));
+	if (saved && next == RINGER_VIBRATE) vibrate(200);                  /* entering Vibrate is felt, as from the keys */
+	volume_show(); settings_tick(); page_refresh_softkeys(); outer_draw();   /* the outer display shows the mode too */
+	if (saved) volume_panel(true);
 }

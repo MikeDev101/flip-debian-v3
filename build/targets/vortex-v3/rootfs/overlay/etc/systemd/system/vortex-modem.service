@@ -1,0 +1,20 @@
+[Unit]
+Description=Modem of the Vortex V3
+After=local-fs.target systemd-udevd.service
+
+[Service]
+# exec, not oneshot: the boot does not wait for the network registration
+Type=exec
+RemainAfterExit=yes
+# Not a normal boot, no modem from the bootloader, no stock services: skipped, not failed
+ExecCondition=/usr/local/sbin/vortex-modem check
+ExecStart=/usr/local/sbin/vortex-modem start
+# Before systemd signals the stock services: they ignore that, and every shutdown would wait for the timeout
+ExecStop=/usr/local/sbin/vortex-modem stop
+TimeoutStopSec=30
+# After a failure too; does nothing when this service did not start the modem
+ExecStopPost=/usr/local/sbin/vortex-modem stop
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

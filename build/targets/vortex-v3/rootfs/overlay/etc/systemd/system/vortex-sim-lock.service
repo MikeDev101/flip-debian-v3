@@ -1,0 +1,9 @@
+[Unit]
+Description=The SIM's PIN on the Vortex V3
+# vortex-modem starts this when the SIM is locked, and it ends when the SIM is open
+
+[Service]
+Type=exec
+ExecStart=/usr/local/sbin/vortex-modem unlock
+TimeoutStopSec=10
+UMask=0077

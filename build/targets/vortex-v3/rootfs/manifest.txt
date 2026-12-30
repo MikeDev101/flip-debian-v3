@@ -1,0 +1,149 @@
+# What the Vortex V3 root filesystem holds on top of Debian: read by stage.py with the TCL image's own installer
+# (tools/install/install.py; its manifest.txt documents the line kinds). Sources starting with @ are build results:
+#   @built/    the arm64 programs (compile-userspace.sh)
+#   @inputs/   private inputs of artifacts/vortex-v3/inputs (docs/platform/vortex-v3/BUILD.md)
+#   @modules/  the kernel's modules and ours (build-image.sh), laid out below /usr/lib/modules
+# Nothing of Android is here, and nothing that needs it: no flip-rild, flip-wifi, flip-bt; flip-audiod and flip-camera are
+# built on their Linux back ends (ALSA, V4L2).
+
+package systemd systemd-sysv systemd-timesyncd udev dbus kmod libpam-systemd
+package openssh-server sudo busybox ca-certificates curl
+package network-manager wpasupplicant iw wireless-regdb rfkill iproute2 iputils-ping
+# The phone's internet for other devices (hotspot, USB): NetworkManager's "shared" needs both
+package nftables dnsmasq-base
+# Wi-Fi calling: the stock epdg_wod sets its NAT and TCP MSS rules with iptables (the nft backend; VOWIFI-PLAN.md)
+package iptables
+package bluez bluez-obexd obexftp bluez-alsa-utils libasound2-plugin-bluez mpg123 modemmanager
+package alsa-utils evtest i2c-tools
+# the camera producer writes its photos with libjpeg (flip-camera-v4l2)
+package libjpeg62-turbo libgnutls30t64
+# the web browser (docs/ui/browser.md): Debian's Firefox, so that Debian's security updates reach it; dbus-run-session. libavcodec61: H.264 and AAC, which Firefox takes from it
+package firefox-esr libavcodec61 dbus-daemon fonts-dejavu-core libwayland-server0 libxkbcommon0 xkb-data
+package e2fsprogs util-linux procps psmisc less nano strace tzdata python3
+
+tree build/targets/vortex-v3/rootfs/overlay /
+
+# --- the phone interface and the programs it runs ----------------------------------------------------------------
+file 0755 @built/flip-ui @built/flip-bootanim @built/flip-ffmpeg @built/flip-ffmpeg-live /usr/local/bin/
+file 0644 build/gui/lvgl/LICENCE.txt /usr/share/doc/lvgl/copyright
+file 0755 @built/flip-hookd @built/flip-nitz @built/flip-contacts @built/flip-message-read /usr/local/sbin/
+file 0755 @built/flip-mm-status @built/flip-modemd build/rootfs-overlay/usr/local/sbin/flip-carrier /usr/local/sbin/
+file 0755 @built/flip-audiod @built/flip-music @built/flip-bt-pair @built/flip-bt-receive /usr/local/sbin/
+file 0755 @built/flip-camera @built/flip-camera-v4l2 /usr/local/sbin/
+file 0644 @built/libflip-atomic.so /usr/local/lib/flip/
+file 0755 build/rootfs-overlay/usr/local/sbin/flip-message build/rootfs-overlay/usr/local/sbin/flip-media /usr/local/sbin/
+file 0755 build/rootfs-overlay/usr/local/sbin/flip-sms build/rootfs-overlay/usr/local/sbin/flip-sms-event /usr/local/sbin/
+file 0755 build/rootfs-overlay/usr/local/sbin/flip-audio-native build/rootfs-overlay/usr/local/sbin/flip-bt-peers /usr/local/sbin/
+file 0755 build/rootfs-overlay/usr/local/sbin/flip-flight build/rootfs-overlay/usr/local/sbin/flip-settings-info /usr/local/sbin/
+file 0644 build/rootfs-overlay/usr/local/lib/flip/radio-preference build/rootfs-overlay/usr/local/lib/flip/hotspot-owner /usr/local/lib/flip/
+file 0644 build/rootfs-overlay/usr/local/lib/flip/bounded-log.sh /usr/local/lib/flip/
+file 0755 build/rootfs-overlay/usr/local/sbin/flip-call-log build/rootfs-overlay/usr/local/sbin/flip-person-data /usr/local/sbin/
+# Settings > About phone and the E-Label (*#07#): this phone's row of the label table (docs/ui/regulatory.md)
+file 0755 build/rootfs-overlay/usr/local/sbin/flip-device-identity /usr/local/sbin/
+file 0644 build/rootfs-overlay/usr/share/flip/models/regulatory.tsv /usr/share/flip/models/
+# Calls from the Phone app: the shared helpers, on the call list ModemManager's plugin publishes (vortex-service.c)
+file 0755 build/rootfs-overlay/usr/local/sbin/flip-call build/rootfs-overlay/usr/local/sbin/flip-call-event /usr/local/sbin/
+# Voicemail on "1": the SIM's mailbox number through the plugin's AT+FLIPSIMREAD, the policy vortex-mobile-data publishes
+file 0755 build/rootfs-overlay/usr/local/sbin/flip-voicemail-number /usr/local/sbin/
+# Visual voicemail (docs/telephony/visual-voicemail.md): vvmd, started by D-Bus as the interface's user, and its helper
+package libcurl4t64
+file 0755 @built/vvmd /usr/local/sbin/
+file 0644 @built/vvmd.copyright /usr/share/doc/vvmd/copyright
+file 0755 build/rootfs-overlay/usr/local/sbin/flip-vvm /usr/local/sbin/
+file 0644 tools/telephony/visual-voicemail/carriers.json /usr/local/lib/flip/visual-voicemail.json
+file 0644 tools/telephony/visual-voicemail/voicemail_mstore.py /usr/local/lib/flip/
+file 0755 tools/platform/screen-lock/flip_lock.py /usr/local/sbin/flip-lock
+file 0755 tools/ux/tones/flip-tone tools/ux/music/flip-music-index tools/ux/radio/flip-stations /usr/local/sbin/
+file 0644 build/rootfs-overlay/usr/local/lib/flip/*.py tools/platform/hotspot/flip_hotspot.py /usr/local/lib/flip/
+file 0644 tools/platform/atomic-file/flip_atomic.py tools/telephony/voicemail-dial/voicemail_number.py /usr/local/lib/flip/
+# carrier_runtime's resolver and the stock carrier settings it reads, for every operator (vortex-mobile-data publishes the
+# SIM's). The settings are the TCL phones' stock files, which hold every carrier Android knows; this phone's own differ
+# in some carriers and are not in the repository.
+file 0644 tools/telephony/carrierconfig/carrier_config.py /usr/local/lib/flip/carrierconfig/
+tree tools/telephony/carrierconfig/stock /usr/share/flip/carrierconfig
+file 0644 tools/telephony/signal/signal_conf.py /usr/local/lib/flip/signal/
+file 0644 tools/telephony/mms/mms_pdu.py tools/telephony/mms/mms_net.py tools/telephony/mms/mms_store.py /usr/local/lib/flip/mms/
+file 0644 tools/telephony/mms/carrier_rules.py tools/telephony/mms/stock_http.py tools/telephony/mms/reports.py /usr/local/lib/flip/mms/
+file 0644 tools/telephony/mms/mms_carrier_params.json tools/telephony/mms/mms_carrier_rules.json /usr/local/lib/flip/mms/
+file 0644 build/rootfs-overlay/usr/share/flip/t9-en.tsv build/rootfs-overlay/usr/share/flip/t9-NOTICE.txt /usr/share/flip/
+file 0644 build/rootfs-overlay/usr/share/flip/phone-regions.json build/rootfs-overlay/usr/share/flip/phone-number-NOTICE.txt /usr/share/flip/
+file 0644 build/rootfs-overlay/usr/share/flip/carriers.json build/rootfs-overlay/usr/share/flip/carrier-data-NOTICE.txt /usr/share/flip/
+file 0644 tools/telephony/nitz/mcc_iso.h tools/ux/nanp/nanp.bin /usr/share/flip/
+tree build/rootfs-overlay/usr/share/flip/wallpapers /usr/share/flip/wallpapers
+tree build/rootfs-overlay/usr/share/flip/ringtones /usr/share/flip/ringtones
+# This system's own sounds: message tones, and those of the phone itself (tools/ux/tones; docs/ui/sounds.md)
+gen 0644 /usr/share/flip/sounds/notifications/Chime.wav tools/ux/tones/make-tones.py notifications Chime
+gen 0644 /usr/share/flip/sounds/notifications/Bell.wav tools/ux/tones/make-tones.py notifications Bell
+gen 0644 /usr/share/flip/sounds/notifications/Glass.wav tools/ux/tones/make-tones.py notifications Glass
+gen 0644 /usr/share/flip/sounds/notifications/Marimba.wav tools/ux/tones/make-tones.py notifications Marimba
+gen 0644 /usr/share/flip/sounds/notifications/Pebble.wav tools/ux/tones/make-tones.py notifications Pebble
+gen 0644 /usr/share/flip/sounds/notifications/Drop.wav tools/ux/tones/make-tones.py notifications Drop
+gen 0644 /usr/share/flip/sounds/notifications/Bubble.wav tools/ux/tones/make-tones.py notifications Bubble
+gen 0644 /usr/share/flip/sounds/notifications/Spark.wav tools/ux/tones/make-tones.py notifications Spark
+gen 0644 /usr/share/flip/sounds/notifications/Signal.wav tools/ux/tones/make-tones.py notifications Signal
+gen 0644 /usr/share/flip/sounds/notifications/Evening.wav tools/ux/tones/make-tones.py notifications Evening
+gen 0644 /usr/share/flip/sounds/system/startup.wav tools/ux/tones/make-tones.py system startup
+gen 0644 /usr/share/flip/sounds/system/shutdown.wav tools/ux/tones/make-tones.py system shutdown
+gen 0644 /usr/share/flip/sounds/system/lock.wav tools/ux/tones/make-tones.py system lock
+gen 0644 /usr/share/flip/sounds/system/unlock.wav tools/ux/tones/make-tones.py system unlock
+gen 0644 /usr/share/flip/sounds/system/low_battery.wav tools/ux/tones/make-tones.py system low_battery
+gen 0644 /usr/share/doc/flipian/copyright tools/open-source/phone-notice.py
+
+# --- the web browser (docs/ui/browser.md): flip-web shows Firefox in the interface; flip.cfg fits Firefox to the phone.
+# Its prepared profile, /usr/share/flip/web-profile, is made by tools/ux/web/profile.sh (VORTEX_WEB_PROFILE, build-rootfs.sh)
+file 0755 @built/flip-web /usr/local/bin/
+file 0755 build/targets/vortex-v3/web/flip-browser /usr/local/sbin/
+file 0644 @built/flip-sound.so /usr/lib/flip/
+file 0644 build/web/userChrome.css /usr/share/flip/web/
+file 0644 build/web/asound.conf /usr/share/flip/web/
+file 0644 build/web/flip.cfg /usr/lib/firefox-esr/
+file 0644 build/web/flip-prefs.js /usr/lib/firefox-esr/defaults/pref/
+
+# --- USB: ADB beside the serial console --------------------------------------------------------------------------
+# adbd is a 32-bit ARM program with its own libraries; the kernel runs it (CONFIG_COMPAT). vortex-adb-gadget starts it
+# through the loader at its usual path (vortex-adbd.service, in the overlay).
+build-tree @inputs/adbd-recovery /opt/vortex-adbd
+file 0755 @built/vortex-adb-gadget /usr/local/sbin/
+# Settings > USB (flip-usb, in the overlay): files over MTP
+file 0755 @built/umtprd /usr/local/sbin/
+file 0644 @built/umtprd.copyright /usr/share/doc/umtprd/copyright
+link /opt/vortex-adbd/lib/ld-linux-armhf.so.3 /usr/lib/ld-linux-armhf.so.3
+
+# The hardware watchdog, and with it the processor sleep states (vortex-cpu-watchdog.service, in the overlay)
+file 0755 @built/vortex-cpu-watchdog /usr/local/sbin/
+# The Wi-Fi calling mode of the HD Calling options (vortex-ims calling-mode)
+file 0755 @built/vortex-calling-mode /usr/local/sbin/
+
+# --- kernel modules; ours are loaded by name only: the radios' by vortex-radios.service ---------------------------
+build-tree @modules /usr/lib/modules
+file 0755 @built/mtk_stp_launcher /usr/local/sbin/
+# Where the Wi-Fi driver and launcher look for the firmware (wmt_conf.h); the calibration is a file of the phone
+link /usr/lib/firmware /system/etc/firmware
+dir 0700 /etc/firmware/nvram
+
+# --- the modem's service (vortex-modem, in the overlay). The stock file services it runs are private: build-rootfs.sh adds
+# them with VORTEX_MODEM_SERVICES; without them the service skips itself.
+file 0755 @built/ims-run /usr/local/lib/vortex-ims/
+file 0644 @built/libims-shim.so /usr/local/lib/vortex-ims/
+file 0755 scripts/vortex-ccci-stock/phone-services.sh scripts/vortex-ccci-at.py @built/vortex-sim-lock /usr/local/lib/vortex-modem/
+
+# Debian's ModemManager loads this plugin by itself: packet data and radio off on this modem
+file 0644 @built/libmm-plugin-vortex.so /usr/lib/aarch64-linux-gnu/ModemManager/
+
+# Call forwarding and call waiting kept with the carrier over LTE or Wi-Fi: flip-modemd hands AT+FLIPSS to it
+file 0755 tools/telephony/ut/flip-ut /usr/local/sbin/
+file 0644 tools/telephony/ut/lib/ut_sim.py tools/telephony/ut/lib/ut_gba.py tools/telephony/ut/lib/ut_simservs.py /usr/local/lib/flip/
+
+# --- inside the root, after the files ----------------------------------------------------------------------------
+run systemd-sysusers
+run /usr/local/sbin/flip-person-data
+# A new installation starts with the setup pages (docs/ui/first-boot.md); the interface writes 0 at their end
+run sh -c 'echo 1 > /etc/flip/setup_pending && chown flip-ui:flip-ui /etc/flip/setup_pending'
+run systemctl enable vortex-identity.service vortex-audio.socket flip-splash.service flip-hookd.service flip-ui.service vortex-radios.service vortex-modem.service vortex-ims.service vortex-modem-status.service vortex-mobile-data.path vortex-volte.path vortex-voicemail-sync.path vortex-wifi-calling.path vortex-bt-receive.service vortex-adbd.service vortex-cpu-watchdog.service nftables.service flip-hotspot-recover.service ssh.service bluealsa.service
+# No login prompt on the screen's console: the interface owns the screen, and the prompt took every key press
+run systemctl mask getty@tty1.service
+run systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+
+# On since its start on a ready modem passed on the phone (2026-12-21); the udev rule keeps it off the modem before that.
+run systemctl enable ModemManager.service
+run systemctl disable bluealsa-aplay.service

@@ -1,0 +1,307 @@
+diff --git a/src/imagination/vulkan/pvr_arch_device.c b/src/imagination/vulkan/pvr_arch_device.c
+index ce27d59..9e626e2 100644
+--- a/src/imagination/vulkan/pvr_arch_device.c
++++ b/src/imagination/vulkan/pvr_arch_device.c
+@@ -743,6 +743,8 @@ VkResult PVR_PER_ARCH(create_device)(struct pvr_physical_device *pdevice,
+ 
+    ws->ops->get_heaps_info(ws, &device->heaps);
+ 
++   simple_mtx_init(&device->reuse.mtx, mtx_plain);
++
+    result = pvr_bo_store_create(device);
+    if (result != VK_SUCCESS)
+       goto err_vk_device_finish;
+@@ -889,6 +891,7 @@ err_pvr_finish_pdsc_precomp_programs:
+    pvr_device_finish_pdsc_precomp_programs(device);
+ 
+ err_pvr_free_list_destroy:
++   pvr_rt_dataset_reuse_finish(device);
+    pvr_free_list_destroy(device->global_free_list);
+ 
+ err_pvr_finish_null_pages:
+@@ -903,6 +906,7 @@ err_dec_device_count:
+    pvr_bo_suballocator_fini(&device->suballoc_pds);
+    pvr_bo_suballocator_fini(&device->suballoc_general);
+ 
++   pvr_bo_reuse_finish(device);
+    pvr_bo_store_destroy(device);
+ 
+ err_vk_device_finish:
+@@ -954,6 +958,7 @@ void PVR_PER_ARCH(destroy_device)(struct pvr_device *device,
+    pvr_bo_suballoc_free(device->nop_program.pds.pvr_bo);
+    pvr_bo_suballoc_free(device->nop_program.usc);
+    pvr_device_finish_pdsc_precomp_programs(device);
++   pvr_rt_dataset_reuse_finish(device);
+    pvr_free_list_destroy(device->global_free_list);
+    pvr_finish_null_pages(device);
+    pvr_bo_suballocator_fini(&device->suballoc_vis_test);
+@@ -961,6 +966,7 @@ void PVR_PER_ARCH(destroy_device)(struct pvr_device *device,
+    pvr_bo_suballocator_fini(&device->suballoc_transfer);
+    pvr_bo_suballocator_fini(&device->suballoc_pds);
+    pvr_bo_suballocator_fini(&device->suballoc_general);
++   pvr_bo_reuse_finish(device);
+    pvr_bo_store_destroy(device);
+    pvr_winsys_destroy(device->ws);
+    p_atomic_dec(&device->instance->active_device_count);
+diff --git a/src/imagination/vulkan/pvr_arch_job_render.c b/src/imagination/vulkan/pvr_arch_job_render.c
+index 370bd1a..3ed7e93 100644
+--- a/src/imagination/vulkan/pvr_arch_job_render.c
++++ b/src/imagination/vulkan/pvr_arch_job_render.c
+@@ -647,6 +647,13 @@ VkResult pvr_arch_render_target_dataset_create(
+    assert(height <= rogue_get_render_size_max_y(dev_info));
+    assert(layers > 0 && layers <= PVR_MAX_FRAMEBUFFER_LAYERS);
+ 
++   rt_dataset =
++      pvr_rt_dataset_reuse_get(device, width, height, samples, layers);
++   if (rt_dataset) {
++      *rt_dataset_out = rt_dataset;
++      return VK_SUCCESS;
++   }
++
+    pvr_arch_rt_mtile_info_init(dev_info, &mtile_info, width, height, samples);
+ 
+    rt_dataset = vk_zalloc(&device->vk.alloc,
+diff --git a/src/imagination/vulkan/pvr_bo.c b/src/imagination/vulkan/pvr_bo.c
+index 629c4f8..731eec6 100644
+--- a/src/imagination/vulkan/pvr_bo.c
++++ b/src/imagination/vulkan/pvr_bo.c
+@@ -321,6 +321,79 @@ static inline void pvr_bo_free_bo(const struct pvr_device *const device,
+    vk_free(&device->vk.alloc, ptr);
+ }
+ 
++#define PVR_BO_REUSE_MAX_SIZE (64U * 1024U)
++
++static void pvr_bo_release(struct pvr_device *device, struct pvr_bo *pvr_bo);
++
++/* A kept buffer that fits, cleared like a new one from the kernel. */
++static struct pvr_bo *pvr_bo_reuse_get(struct pvr_device *device,
++                                       struct pvr_winsys_heap *heap,
++                                       uint64_t size,
++                                       uint64_t alignment,
++                                       uint64_t flags)
++{
++   struct pvr_bo *found = NULL;
++
++   if (flags != PVR_BO_ALLOC_FLAG_CPU_MAPPED || size > PVR_BO_REUSE_MAX_SIZE)
++      return NULL;
++
++   size = ALIGN_POT(ALIGN_POT(size, alignment), device->ws->page_size);
++
++   simple_mtx_lock(&device->reuse.mtx);
++   for (uint32_t i = 0; i < ARRAY_SIZE(device->reuse.bos); i++) {
++      struct pvr_bo *bo = device->reuse.bos[i];
++
++      if (bo && bo->vma->heap == heap && bo->bo->size == size &&
++          !(bo->vma->dev_addr.addr & (alignment - 1))) {
++         device->reuse.bos[i] = NULL;
++         found = bo;
++         break;
++      }
++   }
++   simple_mtx_unlock(&device->reuse.mtx);
++
++   if (found) {
++      memset(found->bo->map, 0, found->bo->size);
++      found->ref_count = 1;
++   }
++
++   return found;
++}
++
++static bool pvr_bo_reuse_put(struct pvr_device *device, struct pvr_bo *pvr_bo)
++{
++   bool kept = false;
++
++   if (!pvr_bo->reusable)
++      return false;
++
++   simple_mtx_lock(&device->reuse.mtx);
++   for (uint32_t i = 0; !device->reuse.finished && !kept &&
++                        i < ARRAY_SIZE(device->reuse.bos); i++) {
++      if (!device->reuse.bos[i]) {
++         device->reuse.bos[i] = pvr_bo;
++         kept = true;
++      }
++   }
++   simple_mtx_unlock(&device->reuse.mtx);
++
++   return kept;
++}
++
++/* Frees the kept buffers; buffers freed after this go straight back to the kernel. */
++void pvr_bo_reuse_finish(struct pvr_device *device)
++{
++   simple_mtx_lock(&device->reuse.mtx);
++   device->reuse.finished = true;
++   simple_mtx_unlock(&device->reuse.mtx);
++
++   for (uint32_t i = 0; i < ARRAY_SIZE(device->reuse.bos); i++) {
++      if (device->reuse.bos[i])
++         pvr_bo_release(device, device->reuse.bos[i]);
++      device->reuse.bos[i] = NULL;
++   }
++}
++
+ /**
+  * \brief Helper interface to allocate a GPU buffer and map it to both host and
+  * device virtual memory. Host mapping is conditional and is controlled by
+@@ -348,6 +421,13 @@ VkResult pvr_bo_alloc(struct pvr_device *device,
+    struct pvr_bo *pvr_bo;
+    VkResult result;
+ 
++   pvr_bo = pvr_bo_reuse_get(device, heap, size, alignment, flags);
++   if (pvr_bo) {
++      pvr_bo_store_insert(device->bo_store, pvr_bo);
++      *pvr_bo_out = pvr_bo;
++      return VK_SUCCESS;
++   }
++
+    pvr_bo = pvr_bo_alloc_bo(device);
+    if (!pvr_bo) {
+       result = vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+@@ -355,6 +435,8 @@ VkResult pvr_bo_alloc(struct pvr_device *device,
+    }
+ 
+    pvr_bo->ref_count = 1;
++   pvr_bo->reusable = flags == PVR_BO_ALLOC_FLAG_CPU_MAPPED &&
++                      size <= PVR_BO_REUSE_MAX_SIZE;
+ 
+    result = device->ws->ops->buffer_create(device->ws,
+                                            size,
+@@ -481,6 +563,14 @@ void pvr_bo_free(struct pvr_device *device, struct pvr_bo *pvr_bo)
+ 
+    pvr_bo_store_remove(device->bo_store, pvr_bo);
+ 
++   if (pvr_bo_reuse_put(device, pvr_bo))
++      return;
++
++   pvr_bo_release(device, pvr_bo);
++}
++
++static void pvr_bo_release(struct pvr_device *device, struct pvr_bo *pvr_bo)
++{
+    device->ws->ops->vma_unmap(pvr_bo->vma);
+    device->ws->ops->heap_free(pvr_bo->vma);
+ 
+diff --git a/src/imagination/vulkan/pvr_bo.h b/src/imagination/vulkan/pvr_bo.h
+index bf9c22a..051c439 100644
+--- a/src/imagination/vulkan/pvr_bo.h
++++ b/src/imagination/vulkan/pvr_bo.h
+@@ -57,8 +57,11 @@ struct pvr_bo {
+    struct pvr_winsys_bo *bo;
+    struct pvr_winsys_vma *vma;
+    uint32_t ref_count;
++   bool reusable;
+ };
+ 
++void pvr_bo_reuse_finish(struct pvr_device *device);
++
+ struct pvr_suballocator {
+    /* Pointer to the pvr_device this allocator is associated with */
+    struct pvr_device *device;
+diff --git a/src/imagination/vulkan/pvr_device.h b/src/imagination/vulkan/pvr_device.h
+index cf3dbbf..9d15908 100644
+--- a/src/imagination/vulkan/pvr_device.h
++++ b/src/imagination/vulkan/pvr_device.h
+@@ -126,6 +126,17 @@ struct pvr_device {
+ 
+    struct pvr_bo_store *bo_store;
+ 
++   /* Small mapped buffers and render target datasets that are no longer in use, kept so that the
++    * next frame does not have to ask the kernel for new ones.
++    */
++   struct {
++      simple_mtx_t mtx;
++      struct pvr_bo *bos[32];
++      struct pvr_rt_dataset *rt_datasets[4];
++      uint32_t next_rt_dataset;
++      bool finished;
++   } reuse;
++
+    struct pvr_bo *robustness_buffer;
+ 
+    struct vk_sync *presignaled_sync;
+diff --git a/src/imagination/vulkan/pvr_rt_dataset.c b/src/imagination/vulkan/pvr_rt_dataset.c
+index 8f110ce..ee75bde 100644
+--- a/src/imagination/vulkan/pvr_rt_dataset.c
++++ b/src/imagination/vulkan/pvr_rt_dataset.c
+@@ -60,7 +60,62 @@ void pvr_rt_vheap_rtc_data_fini(struct pvr_rt_dataset *rt_dataset)
+    rt_dataset->vheap_rtc_bo = NULL;
+ }
+ 
++static void pvr_rt_dataset_release(struct pvr_rt_dataset *rt_dataset);
++
++/* A dataset is made to be used for frame after frame, so one of the same shape can serve the next framebuffer too. */
++struct pvr_rt_dataset *pvr_rt_dataset_reuse_get(struct pvr_device *device,
++                                                uint32_t width,
++                                                uint32_t height,
++                                                uint32_t samples,
++                                                uint32_t layers)
++{
++   struct pvr_rt_dataset *found = NULL;
++
++   simple_mtx_lock(&device->reuse.mtx);
++   for (uint32_t i = 0; i < ARRAY_SIZE(device->reuse.rt_datasets); i++) {
++      struct pvr_rt_dataset *rt = device->reuse.rt_datasets[i];
++
++      if (rt && rt->width == width && rt->height == height &&
++          rt->samples == samples && rt->layers == layers) {
++         device->reuse.rt_datasets[i] = NULL;
++         found = rt;
++         break;
++      }
++   }
++   simple_mtx_unlock(&device->reuse.mtx);
++
++   return found;
++}
++
++void pvr_rt_dataset_reuse_finish(struct pvr_device *device)
++{
++   for (uint32_t i = 0; i < ARRAY_SIZE(device->reuse.rt_datasets); i++) {
++      if (device->reuse.rt_datasets[i])
++         pvr_rt_dataset_release(device->reuse.rt_datasets[i]);
++      device->reuse.rt_datasets[i] = NULL;
++   }
++}
++
+ void pvr_render_target_dataset_destroy(struct pvr_rt_dataset *rt_dataset)
++{
++   struct pvr_device *device = rt_dataset->device;
++   struct pvr_rt_dataset *old = rt_dataset;
++
++   /* One with geometry that was never drawn is not in its starting state. */
++   if (!rt_dataset->need_frag) {
++      simple_mtx_lock(&device->reuse.mtx);
++      uint32_t i = device->reuse.next_rt_dataset++ %
++                   ARRAY_SIZE(device->reuse.rt_datasets);
++      old = device->reuse.rt_datasets[i];
++      device->reuse.rt_datasets[i] = rt_dataset;
++      simple_mtx_unlock(&device->reuse.mtx);
++   }
++
++   if (old)
++      pvr_rt_dataset_release(old);
++}
++
++static void pvr_rt_dataset_release(struct pvr_rt_dataset *rt_dataset)
+ {
+    struct pvr_device *device = rt_dataset->device;
+ 
+diff --git a/src/imagination/vulkan/pvr_rt_dataset.h b/src/imagination/vulkan/pvr_rt_dataset.h
+index c0e56aa..d32fdbe 100644
+--- a/src/imagination/vulkan/pvr_rt_dataset.h
++++ b/src/imagination/vulkan/pvr_rt_dataset.h
+@@ -68,6 +68,12 @@ void pvr_rt_mta_data_fini(struct pvr_rt_dataset *rt_dataset);
+ void pvr_rt_tpc_data_fini(struct pvr_rt_dataset *rt_dataset);
+ void pvr_rt_vheap_rtc_data_fini(struct pvr_rt_dataset *rt_dataset);
+ 
++struct pvr_rt_dataset *pvr_rt_dataset_reuse_get(struct pvr_device *device,
++                                                uint32_t width,
++                                                uint32_t height,
++                                                uint32_t samples,
++                                                uint32_t layers);
++void pvr_rt_dataset_reuse_finish(struct pvr_device *device);
+ void pvr_render_target_dataset_destroy(struct pvr_rt_dataset *rt_dataset);
+ 
+ static inline void

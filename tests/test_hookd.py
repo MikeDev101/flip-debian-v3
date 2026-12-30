@@ -222,7 +222,7 @@ echo "out of ${0##*/}"; echo "err of ${0##*/}" >&2
 exit "$(cat "$0.exit" 2>/dev/null || echo 0)"
 """
 UI_PROGRAMS = ("usr/local/sbin/flip-camera", "usr/local/sbin/flip-wifi", "usr/local/sbin/flip-message", "usr/local/sbin/flip-bt-pair", "usr/sbin/reboot",
-               "usr/bin/bluetoothctl", "usr/local/sbin/flip-media", "usr/local/sbin/flip-device-identity")
+               "usr/local/sbin/flip-bt-peers", "usr/local/sbin/flip-media", "usr/local/sbin/flip-device-identity")
 CLIENT = """#include "flip-ui-hook.h"
 #include <stdio.h>
 int main(int argc, char **argv) { int extra[2] = {getenv("EXTRA") ? atoi(getenv("EXTRA")) : -1,
@@ -282,11 +282,26 @@ class GuiHandOver(Fixture):
         self.assertNotIn("SECRET_FROM_PARENT", env); self.assertNotIn("FLIP_UI_HOOK_SOCKET", env)
         self.assertIn("HOME=/root", env)
 
+    def test_minimal_mode(self):
+        setting = Path(self.tmp.name) / "etc/flip/minimal_mode"; setting.parent.mkdir(parents=True)
+        left_out = (("flip-hotspot", "start"), ("flip-usb", "set", "networking", "on"), ("flip-usb", "set", "tethering", "on"),
+                    ("flip-usb", "set", "tethering"), ("flip-ffmpeg-live", "-i", "http://one.example/live"), ("flip-browser", "3", "4", "240", "272"), ("/bin/login", "-p", "-f", "root"))
+        kept = (("flip-hotspot", "stop"), ("flip-hotspot", "status"), ("flip-usb", "set", "tethering", "off"),
+                ("flip-usb", "set", "file-transfer", "on"), ("flip-wifi", "scan"), ("flip-bt", "up"), ("flip-call", "dial", "1"))
+        for value, refused in (("1\n", True), ("0\n", False), ("junk\n", False)):
+            setting.write_text(value)
+            for argv in left_out[:3] if not refused else left_out:
+                with self.subTest(value=value, argv=argv):
+                    self.assertEqual(self.hand(*argv)[0] == 126, refused)
+            for argv in kept:
+                with self.subTest(value=value, argv=argv):
+                    self.assertNotEqual(self.hand(*argv)[0], 126)
+
     def test_refusals(self):
         for argv in (("flip-media", "list"),                       # not a program of the table: the GUI's own
                      ("flip-message", "read", "7"),                # the store's verbs are the GUI's own
                      ("reboot", "now"),                            # no arguments for reboot
-                     ("bluetoothctl", "--timeout", "10", "remove", "00:11"),  # only the scan
+                     ("bluetoothctl", "scan", "on"),               # not a program of the table
                      ("flip-wifi", *["x"] * 49),                   # too many arguments (UI_HOOK_MAX_ARGS 48)
                      ("flip-wifi",),                               # no verb
                      ("flip-wifi", "remove-everything"),           # not a verb the GUI uses
@@ -316,7 +331,7 @@ class GuiHandOver(Fixture):
                            (("flip-wifi", "connect", "--hex", "6162", "--stdin"), "usr/local/sbin/flip-wifi"),
                            (("reboot",), "usr/sbin/reboot"),
                            (("flip-device-identity", "label"), "usr/local/sbin/flip-device-identity"),   # E-Label (*#07#)
-                           (("bluetoothctl", "--timeout", "10", "scan", "on"), "usr/bin/bluetoothctl")):
+                           (("flip-bt-peers", "scan"), "usr/local/sbin/flip-bt-peers")):
             with self.subTest(argv=argv):
                 self.assertEqual(self.hand(*argv)[0], 0)
                 # the fake records one argument a line: the body's own newline is compared the same way
@@ -453,18 +468,23 @@ class ParserHandOver(Fixture):
     (journeys/media_parser.py: the parser's uid, groups and limits while it parses); this host's AppArmor
     (apparmor_restrict_unprivileged_userns) refuses it inside a user namespace."""
     def test_never_runs_without_dropping(self):
-        parser = Path(self.tmp.name) / "usr/local/bin/flip-ffmpeg"
-        parser.parent.mkdir(parents=True)
+        for path, count in (("usr/local/bin/flip-ffmpeg", 5), ("usr/local/bin/flip-ffmpeg-live", 3)):      # a station: no file
+            with self.subTest(program=path): self.never_runs(path, count)
+
+    def never_runs(self, path, count):
+        parser = Path(self.tmp.name) / path
+        parser.parent.mkdir(parents=True, exist_ok=True)
         parser.write_text('#!/bin/sh\ntouch "$0.ran"\n'); parser.chmod(0o755)
         # the caller is not one of the GUI's executables (none are named here): an unprivileged entry needs none
         with open(os.devnull, "rb") as source, open(os.devnull, "wb") as target, \
                 socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as s:
             s.settimeout(10); s.connect(self.ui_socket)
-            s.sendmsg([b"2\0flip-ffmpeg\0-version\0"], [(socket.SOL_SOCKET, socket.SCM_RIGHTS,
-                                                         struct.pack("5i", 0, 1, 2, source.fileno(), target.fileno()))])
+            descriptors = [0, 1, 2, source.fileno(), target.fileno()][:count]
+            s.sendmsg([b"2\0%s\0--version\0" % parser.name.encode()],
+                      [(socket.SOL_SOCKET, socket.SCM_RIGHTS, struct.pack("%di" % count, *descriptors))])
             status = struct.unpack("i", s.recv(4))[0]
         self.assertTrue(os.WIFEXITED(status) and os.WEXITSTATUS(status) == 127, status)
-        self.assertFalse(parser.with_name("flip-ffmpeg.ran").exists())
+        self.assertFalse(parser.with_name(parser.name + ".ran").exists())
 
 
 if __name__ == "__main__":

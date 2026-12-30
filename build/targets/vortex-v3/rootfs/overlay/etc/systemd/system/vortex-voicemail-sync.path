@@ -1,0 +1,9 @@
+[Unit]
+Description=Visual voicemail wants an exchange with T-Mobile's service
+
+# written by flip-vvm; one written while an exchange runs starts the next
+[Path]
+PathExists=/run/flip-vvm/wanted
+
+[Install]
+WantedBy=paths.target

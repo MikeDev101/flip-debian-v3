@@ -1,0 +1,65 @@
+#!/bin/sh
+# Settings > USB on the Vortex V3: what the USB cable carries beside ADB and the serial console.
+#   flip-usb status                                        key<TAB>value: each switch (on, off, failed), connected (1, 0)
+#   flip-usb set file-transfer|networking|tethering on|off
+# networking: the computer and the phone reach each other (the phone is 172.16.42.1, SSH), the computer keeps its own
+# internet. tethering: the computer uses the phone's internet and, without networking, reaches nothing else of the phone.
+# A switch is a file that vortex-adb-gadget reads (vortex-adbd.service); it lasts until the phone restarts. Every change
+# makes the computer see the phone anew, so an ADB connection ends and comes back within about a second.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+RUN=${VORTEX_USB_RUN:-/run/vortex-usb}
+STATE=${VORTEX_USB_STATE:-/sys/class/udc}
+RELOAD=${VORTEX_USB_RELOAD:-systemctl kill --kill-whom=main -s HUP vortex-adbd.service}
+NETWORK=${VORTEX_USB_NETWORK:-network}
+PROFILE=/run/NetworkManager/system-connections/vortex-usb.nmconnection
+
+state() {
+	word=$1; [ "$1" = file-transfer ] || word=network
+	if [ ! -e "$RUN/$1" ]; then echo off
+	elif grep -qx "$word" "$RUN/carried" 2>/dev/null; then echo on
+	else echo failed; fi
+}
+connected() { [ "$(cat "$STATE"/*/state 2>/dev/null)" = configured ]; }
+
+# network prepare: the firewall and the connection of the switches, before usb0 can be there. The firewall's table must be
+# loaded: without it a tethered computer would reach all of the phone. network start: once the gadget carries usb0.
+network() {
+	method=; [ ! -e "$RUN/networking" ] || method=manual; [ ! -e "$RUN/tethering" ] || method=shared
+	if [ "$1" = prepare ]; then
+		[ "$method" = manual ] || systemctl stop vortex-usb-dhcp.service
+		nft flush set inet vortex_share reachable || [ -z "$method" ] || return 1
+		if [ -z "$method" ]; then rm -f "$PROFILE"; nmcli connection reload; return 0; fi
+		[ ! -e "$RUN/networking" ] || nft add element inet vortex_share reachable '{ "usb0" }' || return 1
+		mkdir -p "${PROFILE%/*}"
+		(umask 077; printf '%s\n' '[connection]' id=USB uuid=5b0f3c52-6a0e-4c55-9d0b-3f1f0a7f8e21 type=ethernet interface-name=usb0 \
+			'' '[ipv4]' method=$method address1=172.16.42.1/24 '' '[ipv6]' method=disabled > "$PROFILE") || return 1
+		nmcli connection load "$PROFILE"
+	elif [ -n "$method" ]; then
+		# usb0 may have the connection of the switches before; without a cable NetworkManager starts it when there is one
+		for _ in 1 2 3 4 5 6; do
+			connected && nmcli -w 5 connection up id USB >/dev/null 2>&1 && break
+			sleep 0.5
+		done
+		[ "$method" = shared ] || systemctl start vortex-usb-dhcp.service
+	fi
+}
+
+case "${1:-} ${2:-} ${3:-}" in
+"status  ")
+	for name in file-transfer networking tethering; do printf '%s\t%s\n' $name "$(state $name)"; done
+	connected && connected=1 || connected=0
+	printf 'connected\t%s\n' $connected ;;
+"set file-transfer on" | "set file-transfer off" | "set networking on" | "set networking off" | "set tethering on" | "set tethering off")
+	mkdir -p "$RUN" || exit 1
+	exec 9> "$RUN/lock"; flock -w 30 9 || { echo busy; exit 1; }
+	[ "$3" = on ] || [ -e "$RUN/$2" ] || exit 0		# off already: nothing for the computer to see anew
+	undo() { rm -f "$RUN/$1"; [ "$1" = file-transfer ] || $NETWORK prepare; echo failed; exit 1; }
+	if [ "$3" = on ]; then : > "$RUN/$2"; else rm -f "$RUN/$2"; fi
+	[ "$2" = file-transfer ] || $NETWORK prepare || undo "$2"
+	rm -f "$RUN/carried"		# the gadget program writes it when it has done the change
+	$RELOAD || undo "$2"
+	for _ in $(seq 100); do [ -e "$RUN/carried" ] && break; sleep 0.1; done
+	[ "$(state "$2")" = "$3" ] || undo "$2"
+	[ "$2" = file-transfer ] || $NETWORK start ;;
+*) sed -n '3,4s/^# *//p' "$0" >&2; exit 2 ;;
+esac

@@ -37,10 +37,10 @@ static void fresh(void)
 	lv_obj_add_flag(toast_lbl, LV_OBJ_FLAG_HIDDEN); toast_until = 0;   /* End shows Home, which already said anything kept */
 	assert(!page_top()->title[0] && !call_active);
 }
-static void ring(void) { update_call(4, "+15550100101"); }
+static void ring(void) { update_call(4, "+15550100101", NULL); }
 static void hang_up(void)
 {
-	update_call(-1, NULL);
+	update_call(-1, NULL, NULL);
 	for (int i = 0; i < 600 && call_page; i++) pump(10);
 	assert(!call_page);
 }
@@ -185,7 +185,7 @@ int main(void)
 
 	/* 10. The volume key while connected is answered on the call screen: its panel (over every page), or "Could not
 	 * save" where the fixture cannot write the setting (the writer's toast, the call page's own). */
-	fresh(); ring(); update_call(0, "+15550100101"); pump(300); apps_volume_key(K_VOLUP); draw();
+	fresh(); ring(); update_call(0, "+15550100101", NULL); pump(300); apps_volume_key(K_VOLUP); draw();
 	CHECK("the call page's own answer", urgent_in_front("Call") && (toast()[0] || page_volume_panel_shown()));
 	hang_up();
 

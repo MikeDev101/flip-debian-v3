@@ -23,6 +23,7 @@ struct media {
     bool loading, ready, playing, paused, recording, saving, delivered, zoom, more, audio_pending, audio_started, capture_started, video_eof, audio_waiting, gallery_source, pictures, pause_wanted;
     bool picture_viewer;          /* opened to show pictures (Gallery, a photo): its page is black whatever it holds, loading and failure included */
     bool keeper;                  /* the Recorder app: a recording is kept when it stops (stock SoundRecorder), not attached */
+    int way;       /* the picker's next rows: 1 a deeper folder, -1 the one above, 0 the same */
     int control;   /* the pause (1) or resume (2) sent for control_session and not yet answered */
     char path[512], name[512], kind[80], title_kind[8], filter[16], token[33], audio_session[33], control_session[33], audio[512], image_path[512], record_path[512];
     char root[512];
@@ -173,7 +174,7 @@ static void picker_selected(lv_event_t *e)
     if (c->loading) return;
     if (!strcmp(entry->f[1], "directory")) {
         if (!c->path[0]) snprintf(c->root, sizeof c->root, "%s", entry->f[0]);
-        snprintf(c->path, sizeof c->path, "%s", entry->f[0]); c->offset = 0;
+        snprintf(c->path, sizeof c->path, "%s", entry->f[0]); c->offset = 0; c->way = 1;
         picker_load(c); return;
     }
     if (c->selected) c->selected(entry->f[0], c->user);
@@ -198,6 +199,7 @@ static void picker_loaded(int status, const char *output, void *user)
     struct media *c = user;
     if (!c->page) { release(c); return; }
     c->loading = false; c->more = false; page_set_pending(c->page, false);
+    page_way_shown(c->list, &c->way);
     lv_obj_clean(c->list); entries_free(c);
     c->entries = calloc(52, sizeof *c->entries);
     if (c->offset) list_item(c->page, c->list, LV_SYMBOL_UP, "Previous", picker_earlier, c);
@@ -237,12 +239,12 @@ static bool picker_key(page_t *p, int code)
     if (!c->path[0]) return false;
     if (!strcmp(c->path, c->root)) c->path[0] = c->root[0] = 0;
     else { char *slash = strrchr(c->path, '/'); if (slash) *slash = 0; }
-    c->offset = 0; picker_load(c); return true;
+    c->offset = 0; c->way = -1; picker_load(c); return true;
 }
 
 void media_pick(const char *kind, media_pick_cb selected, void *user)
 {
-    struct media *c = create(PICKER, !strcmp(kind, "images") ? "Images" : !strcmp(kind, "videos") ? "Videos" : "Files");
+    struct media *c = create(PICKER, !strcmp(kind, "images") ? "Images" : !strcmp(kind, "videos") ? "Videos" : !strcmp(kind, "audio") ? "Audio" : "Files");
     if (!c) return;
     snprintf(c->filter, sizeof c->filter, "%s", kind);
     c->selected = selected; c->user = user;

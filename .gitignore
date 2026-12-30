@@ -91,3 +91,5 @@
 /tools/ux/contacts/contacts-arm.o
 /.venv/
 __pycache__/
+
+/artifacts/vortex-v3/

@@ -1,0 +1,10 @@
+[Unit]
+Description=Wi-Fi told to the modem (Wi-Fi calling)
+After=ModemManager.service NetworkManager.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/vortex-wifi-calling sync
+TimeoutStartSec=30
+UMask=0077

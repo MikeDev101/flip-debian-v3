@@ -1,0 +1,85 @@
+A file that cannot be written whole (storage full) is an error to the computer, not a success.
+
+diff --git a/src/mtp_operations/mtp_op_sendobject.c b/src/mtp_operations/mtp_op_sendobject.c
+index 5ba02f1..e1e47f9 100644
+--- a/src/mtp_operations/mtp_op_sendobject.c
++++ b/src/mtp_operations/mtp_op_sendobject.c
+@@ -25,6 +25,7 @@
+ 
+ #include "buildconf.h"
+ 
++#include <errno.h>
+ #include <inttypes.h>
+ #include <pthread.h>
+ #include <unistd.h>
+@@ -42,6 +43,26 @@
+ 
+ #include "usb_gadget_fct.h"
+ 
++static int write_all(int file, const unsigned char * data, int size)
++{
++	while( size > 0 )
++	{
++		ssize_t done = write(file, data, size);
++
++		if( done < 0 && errno == EINTR )
++			continue;
++		if( done <= 0 )
++		{
++			if( !done )
++				errno = ENOSPC;
++			return 0;
++		}
++		data += done;
++		size -= done;
++	}
++	return 1;
++}
++
+ uint32_t mtp_op_SendObject(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hdr, int * size,uint32_t * ret_params, int * ret_params_size)
+ {
+ 	uint32_t response_code;
+@@ -50,6 +71,7 @@ uint32_t mtp_op_SendObject(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hdr, int
+ 	int file;
+ 	int flags;
+ 	mode_t mode;
++	int write_error = 0;
+ 	int sz;
+ 
+ 	if(!ctx->fs_db)
+@@ -109,10 +131,8 @@ uint32_t mtp_op_SendObject(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hdr, int
+ 
+ 						if(sz > 0)
+ 						{
+-							if( write(file, tmp_ptr, sz) != sz)
+-							{
+-								// TODO : Handle this error case properly
+-							}
++							if( !write_all(file, tmp_ptr, sz) )
++								write_error = errno;
+ 
+ 							ctx->SendObjInfoSize -= sz;
+ 						}
+@@ -134,10 +154,9 @@ uint32_t mtp_op_SendObject(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hdr, int
+ 
+ 							if( sz >= 0 )
+ 							{
+-								if( write(file, tmp_ptr, sz) != sz)
+-								{
+-									// TODO : Handle this error case properly
+-								}
++								/* The rest is still read: the computer sends all of it before it takes an answer */
++								if( !write_error && !write_all(file, tmp_ptr, sz) )
++									write_error = errno;
+ 
+ 								ctx->SendObjInfoSize -= sz;
+ 							}
+@@ -159,7 +178,7 @@ uint32_t mtp_op_SendObject(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hdr, int
+ 							return MTP_RESPONSE_NO_RESPONSE;
+ 						}
+ 
+-						response_code = MTP_RESPONSE_OK;
++						response_code = write_error ? posix_to_mtp_errcode(write_error) : MTP_RESPONSE_OK;
+ 					}
+ 				}
+ 				else

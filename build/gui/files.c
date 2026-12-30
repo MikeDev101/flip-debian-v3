@@ -49,7 +49,8 @@ static bool any_extension(const char *name, const char *const *list)
 static const char *const picture_extensions[] = {"jpg", "jpeg", "png", "gif", "bmp", "webp", NULL};
 bool files_is_audio(const char *name)          /* by its name, as a row's icon says */
 {
-    static const char *const audio[] = {"mp3", "m4a", "aac", "ogg", "oga", "opus", "amr", "wav", "flac", NULL};
+    static const char *const audio[] = {"mp3", "m4a", "aac", "ogg", "oga", "opus", "amr", "wav", "flac", "m4b", "wma", "aif", "aiff",
+        "aifc", "caf", "au", "mp2", "ac3", "eac3", "dts", "ape", "wv", "tta", "tak", "mpc", "dsf", "mka", "spx", "w64", NULL};
     return any_extension(name, audio);
 }
 static const char *row_icon(const struct file_row *row)
@@ -236,6 +237,12 @@ static bool image_size(const char *path,unsigned *width,unsigned *height)
     }
     return false;
 }
+void file_size_text(char *out, size_t room, long long bytes)
+{
+    if (bytes < 1024) snprintf(out, room, "%lld B", bytes);
+    else if (bytes < 1024 * 1024) snprintf(out, room, "%.1f KB", bytes / 1024.0);
+    else snprintf(out, room, "%.1f MB", bytes / (1024.0 * 1024.0));
+}
 void file_details(const char *path) { file_details_with(path, NULL, 0); }
 void file_details_with(const char *path, const char *const *rows, unsigned pairs)
 {
@@ -249,9 +256,7 @@ void file_details_with(const char *path, const char *const *rows, unsigned pairs
     localtime_r(&st.st_mtime, &tm); localtime_r(&now, &today);           /* this year: day and time; older: day and year */
     strftime(date, sizeof date, tm.tm_year == today.tm_year ? "%b %e, %l:%M %p" : "%b %e, %Y", &tm);
     for (char *c = date; *c; c++) if (c[0] == ' ' && c[1] == ' ') memmove(c, c + 1, strlen(c));   /* %e and %l pad with a space */
-    if (st.st_size < 1024) snprintf(size, sizeof size, "%lld B", (long long)st.st_size);
-    else if (st.st_size < 1024 * 1024) snprintf(size, sizeof size, "%.1f KB", st.st_size / 1024.0);
-    else snprintf(size, sizeof size, "%.1f MB", st.st_size / (1024.0 * 1024.0));
+    file_size_text(size, sizeof size, st.st_size);
     if (dot && dot != name) for (unsigned i = 0; dot[i + 1] && i < sizeof type - 1; i++) type[i] = (dot[i + 1] >= 'a' && dot[i + 1] <= 'z') ? dot[i + 1] - 32 : dot[i + 1];
     page_info(p, "Name", name);
     if (type[0]) page_info(p, "Type", type);
@@ -285,15 +290,10 @@ void file_open_named(const char *path, const char *name)
         (used >= 6 && (!memcmp(head,"GIF87a",6) || !memcmp(head,"GIF89a",6)) && extension(type_name,"gif")) ||
         (used >= 2 && !memcmp(head,"BM",2) && extension(type_name,"bmp")) ||
         (used >= 12 && !memcmp(head,"RIFF",4) && !memcmp(head+8,"WEBP",4) && extension(type_name,"webp"));
-    bool media = (used >= 12 && !memcmp(head+4,"ftyp",4) &&
-                  (extension(path,"mp4") || extension(path,"3gp") || extension(path,"m4a") || extension(path,"mov"))) ||
-        (used >= 12 && !memcmp(head,"RIFF",4) && !memcmp(head+8,"WAVE",4) && extension(path,"wav")) ||
-        (used >= 4 && !memcmp(head,"OggS",4) &&
-         (extension(path,"ogg") || extension(path,"opus") || extension(path,"oga") || extension(path,"ogv"))) ||
-        (used >= 6 && !memcmp(head,"#!AMR",5) && extension(path,"amr")) ||
-        (used >= 4 && !memcmp(head,"fLaC",4) && extension(path,"flac")) ||
-        (used >= 3 && (!memcmp(head,"ID3",3) || (head[0]==0xff && (head[1]&0xe0)==0xe0)) &&
-         (extension(path,"mp3") || extension(path,"aac"))) ||
+    /* sound: whatever is named so; the player says when it cannot be played (its decoder knows some thirty kinds) */
+    bool media = (used && files_is_audio(path)) || (used >= 12 && !memcmp(head+4,"ftyp",4) &&
+                  (extension(path,"mp4") || extension(path,"3gp") || extension(path,"mov"))) ||
+        (used >= 4 && !memcmp(head,"OggS",4) && extension(path,"ogv")) ||
         (used >= 4 && !memcmp(head,"\x1a\x45\xdf\xa3",4) &&
          (extension(path,"webm") || extension(path,"mkv")));
     bool text = extension(path,"txt") && !memchr(head, 0, (size_t)used);

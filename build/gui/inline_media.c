@@ -267,15 +267,19 @@ void inline_photos_load(lv_obj_t *list)
 }
 
 /* ------------------------------------------------------------------ audio line */
+void inline_audio_text(lv_obj_t *label, int state, unsigned elapsed, unsigned duration, const char *idle)
+{
+	if (state == 2 && duration) lv_label_set_text_fmt(label, LV_SYMBOL_PAUSE "  %u:%02u / %u:%02u", elapsed / 60000, elapsed / 1000 % 60, duration / 60000, duration / 1000 % 60);
+	else if (state == 2) lv_label_set_text_fmt(label, LV_SYMBOL_PAUSE "  %u:%02u", elapsed / 60000, elapsed / 1000 % 60);
+	else lv_label_set_text(label, state == 1 ? LV_SYMBOL_AUDIO "  ..." : idle);
+}
 static void line_state(void *user, int state, unsigned elapsed, unsigned duration)
 {
 	(void)user; const char *path = media_inline_path();
 	for (struct audio *line = lines; line; line = line->next) {
 		if (strcmp(line->path, path)) continue;
 		line->active = state != 0;
-		if (state == 2 && duration) lv_label_set_text_fmt(line->label, LV_SYMBOL_PAUSE "  %u:%02u / %u:%02u", elapsed / 60000, elapsed / 1000 % 60, duration / 60000, duration / 1000 % 60);
-		else if (state == 2) lv_label_set_text_fmt(line->label, LV_SYMBOL_PAUSE "  %u:%02u", elapsed / 60000, elapsed / 1000 % 60);
-		else lv_label_set_text(line->label, state == 1 ? LV_SYMBOL_AUDIO "  ..." : LV_SYMBOL_AUDIO "  Voice note");
+		inline_audio_text(line->label, state, elapsed, duration, LV_SYMBOL_AUDIO "  Voice note");
 		if (line->changed) line->changed(line->user);
 	}
 }

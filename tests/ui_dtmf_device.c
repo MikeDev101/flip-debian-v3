@@ -1,9 +1,15 @@
 /* Real call page and shell on ARM. Only the tone transport is intercepted. */
 #include "../build/gui/flipui.h"
 static void tone_fixture_job(const char *const argv[],const void *,size_t,job_cb,void *,bool);
+static bool tone_fixture_audio(const char *);
+static bool tone_fixture_key(char);
 #define job_run_argv_input tone_fixture_job
+#define plat_audio_control tone_fixture_audio
+#define key_tone tone_fixture_key
 #include "../build/gui/call_tones.c"
 #undef job_run_argv_input
+#undef plat_audio_control
+#undef key_tone
 #include "../build/gui/apps.c"
 #include <assert.h>
 
@@ -19,6 +25,20 @@ static void tone_fixture_job(const char *const argv[],const void *input,size_t s
     memcpy(slot->request,input,size);
     slot->done=done;
     slot->user=user;
+}
+
+/* The person's own copy of the tones: the audio service's last command */
+static char heard[16];
+static bool tone_fixture_audio(const char *command)
+{
+    snprintf(heard,sizeof heard,"%s",command);
+    return true;
+}
+
+static bool tone_fixture_key(char symbol)
+{
+    char command[]="key ?\n";command[4]=symbol;
+    return tone_fixture_audio(command);
 }
 
 static void answer(const char *command,int result,const char *reply)
@@ -79,10 +99,12 @@ int main(void)
 
         /* A sustained key emits no repeated starts or premature stop. */
         shell_key(K_STAR,1);
+        assert(!strcmp(heard,"key *\n"));      /* heard from the press, before the modem confirms */
         answer("AT+FLIPDTMFSTART=3,*\n",0,"+FLIPDTMF: 313\nOK\n");
         for(unsigned i=0;i<20;i++)shell_key(K_STAR,2);
-        assert(sent_count==completed_count);
+        assert(sent_count==completed_count && !strcmp(heard,"key *\n"));
         shell_key(K_STAR,0);
+        assert(!strcmp(heard,"key off\n"));
         answer("AT+FLIPDTMFSTOP=313\n",0,"OK\n");
 
         /* A cover before ACK releases the outstanding tone and drops any
@@ -105,8 +127,10 @@ int main(void)
         assert(sent_count==completed_count); /* no replay into an IVR after uncertainty */
 
         shell_key(K_POUND,1);
+        assert(!strcmp(heard,"key #\n"));
         answer("AT+FLIPDTMFSTART=3,#\n",0,"+FLIPDTMF: 316\nOK\n");
         shell_key(K_LID,1);
+        assert(!strcmp(heard,"key off\n"));    /* closed while held: the tone ends with the call screen */
         answer("AT+FLIPDTMFSTOP=316\n",0,"OK\n");
         shell_key(K_POUND,0);
         assert(sent_count==completed_count);

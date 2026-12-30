@@ -52,8 +52,18 @@ Terminus in the Terminal. Sizes by role, as a direction (the built screens use t
 
 ## Chrome
 
-- **Status bar** (18 px): carrier name left; right: `VoLTE` chip (8/700, accent on `#2A3240`),
-  signal bars, Wi-Fi, battery glyph. No percentage unless charging.
+- **Status bar** (18 px): the time left; right, white and dark grey (`#555555`) only: what carries calls (a handset with
+  `HD`: VoLTE; with Wi-Fi waves, the dot and two waves lit by the Wi-Fi link's quality: VoWiFi; none: no calls over IMS), the network
+  in words (`LTE`/`3G`/`2G` while Mobile data is on, `R` while roaming; `No SIM`, `Searching` and the like without
+  service), the cellular signal (four bars, lit white; `!` over the tallest one while mobile data is on but refused; an `x`
+  without service), then airplane mode, voicemail, ringer, hotspot, headset, playing media, Bluetooth (grey: on; white: a device
+  connected; both in turn every half second: a scan, a pairing or a file under way), Wi-Fi (its dot and arcs lit by the signal), charging,
+  battery and its percentage. When they do not fit beside the time, the network's words go first, then `R`, then the media note.
+  Pictures: `build/gui/status_icons.c`; Bluetooth: `build/gui/bt_status.c`.
+  Captures: [VoLTE](1096-home-volte.png), [VoWiFi](1120-home-vowifi.png), [VoWiFi in airplane
+  mode](1144-home-vowifi-airplane.png), [roaming](1146-home-roaming.png), [data refused](1148-home-data-refused.png),
+  [data off](1152-home-data-off.png),
+  [every mark at once](1150-home-status-crowded.png).
 - **Title bar** (22 px): screen name centered; input-mode badge at the right on text screens
   (`Abc` `abc` `ABC` `123` `T9`), accent on `#2A3240`.
 - **Softkey bar** (30 px, `bar`): left / center / right labels are all white, including Home icons. Labels are verbs or nouns, never sentences.

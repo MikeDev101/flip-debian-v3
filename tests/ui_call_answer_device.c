@@ -35,7 +35,7 @@ int main(void)
 	shell_init();
 	apps_start();
 	shell_key(K_LID, 0);
-	update_call(4, "+15550100101");
+	update_call(4, "+15550100101", NULL);
 	assert(!strcmp(call_page->sk_mid, "Answer"));
 	tap(K_OK);
 	assert(call_pending == 2);
@@ -51,7 +51,7 @@ int main(void)
 		return 0;
 	}
 
-	update_call(4, "+15550100101");
+	update_call(4, "+15550100101", NULL);
 	expect_answering("End");
 	call_action_done(0, "", (void *)call_generation);
 	assert(!call_pending);
@@ -63,10 +63,10 @@ int main(void)
 	expect_answering("");
 	assert(submitted_end);submitted_end(1, "", submitted_end_user);
 	expect_answering("End");
-	update_call(0, "+15550100101");
+	update_call(0, "+15550100101", NULL);
 	assert(!call_answer_until && !strcmp(call_page->sk_mid, "Speaker"));
 
-	update_call(4, "+15550100101");
+	update_call(4, "+15550100101", NULL);
 	tap(K_OK);
 	assert(call_pending == 2);
 	call_action_done(1, "", (void *)call_generation);

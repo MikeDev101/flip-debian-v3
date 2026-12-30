@@ -1,0 +1,5 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Test page</title>
+<style>body{font:16px sans-serif;margin:8px}input,select,button{font:inherit;width:90%;margin:4px 0}</style>
+<h2>Test page</h2><form onsubmit="document.title='Sent: '+t.value;return false"><input id=t name=t value="old words"><input type=password id=p>
+<select id=s onchange="document.title='Chose '+value"><option>One<option>Two<option>Three</select><button>Send</button></form>
+<p><a id=a href="second.html">Second page</a><script>for(let i=0;i<60;i++)document.write('<p>Line '+i+' of a longer page')</script>

@@ -1,6 +1,6 @@
 /* Keypad settings: live summaries, bounded async radio toggles, no local spinner. */
 #include "flipui.h"
-#include "../../tools/platform/settings/flip_read_setting.h"
+#include "../../tools/platform/calling/flip_calling.h"
 #include "../../tools/platform/atomic-file/flip_write_file.h"
 #include <dirent.h>
 #include <stdio.h>
@@ -13,16 +13,16 @@
 
 enum { ROOT, NETWORK, DEVICES, NOTIFY, SOUND, DISPLAY, BATTERY, KEYS, INPUT,
        SECURITY, STORAGE, SYSTEM, ABOUT, MOBILE, USB, ALERTS, DATETIME, SIM_LOCK, HARDWARE_INFO, SOFTWARE_INFO,
-       STATUS_INFO, ELABEL, MESSAGING,
-       WIFI=100, BT, NETWORKS,
-       PAIR, CALL_VIB, MESSAGE_VIB, CALL_SOUND, MESSAGE_SOUND, PREDICTIVE, POWER, SHORTCUTS,
-       ALERT_HISTORY, ALERT_SWITCH, SPEED_DIAL, CALL_SETTINGS, AUTO_TIME, SET_DATE, SET_TIME, AUTO_ZONE, ZONE, TIME_FORMAT, AIRPLANE, HOTSPOT,
-       SIM_LOCK_SWITCH, SIM_PIN_CHANGE, MOBILE_DATA, ROAMING, SCREEN_LOCK_ROW, VOLUME, LEGAL_INFO };
+       STATUS_INFO, ELABEL, MESSAGING, SYSTEM_SOUNDS, HD_CALLING,
+       WIFI=100, BT, BT_VISIBLE, BT_SAVED, NETWORKS,
+       PAIR, CALL_VIB, MESSAGE_VIB, CALL_SOUND, MESSAGE_SOUND, MY_SOUNDS, PREDICTIVE, POWER, SHORTCUTS,
+       ALERT_HISTORY, ALERT_SWITCH, SPEED_DIAL, CALL_SETTINGS, AUTO_TIME, SET_DATE, SET_TIME, AUTO_ZONE, ZONE, TIME_FORMAT, AIRPLANE, HOTSPOT, USB_FILES, USB_NETWORK, USB_TETHERING,
+       SIM_LOCK_SWITCH, SIM_PIN_CHANGE, MOBILE_DATA, ROAMING, HD_CALLING_ON, HD_CALLING_AUTOMATIC, SCREEN_LOCK_ROW, VOLUME, LEGAL_INFO, MINIMAL };
 struct setting_row { int action; const char *title, *setting, *fact_key; lv_obj_t *button, *text, *summary, *toggle; };
 struct settings_page { struct settings_page *next; page_t *page; unsigned count; bool needs_facts;
                        struct setting_row rows[20]; };
 static struct settings_page *pages;
-static struct { char key[32], value[128]; } facts[32];
+static struct { char key[32], value[128]; } facts[40];
 static unsigned fact_count;
 static bool collecting, radio_pending, airplane_pending, facts_loaded;
 static struct job_once alert_job;           /* flip-alert apply, one at a time */
@@ -31,7 +31,9 @@ static void open_section(int section);
 static void refresh(void);
 static int setting_default(const char *name)
 {
-    return strcmp(name,"alert_state_test") && strcmp(name,"alert_test") && strcmp(name,"data_roaming");
+    if (!strcmp(name,"calling_automatic")) return flip_calling_load(settings_directory()).automatic;
+    return strcmp(name,"alert_state_test") && strcmp(name,"alert_test") && strcmp(name,"data_roaming") &&
+           strcmp(name,"minimal_mode") && strcmp(name,"key_sounds");
 }
 static void alert_apply(void);
 static void alert_applied(int status,const char *output,void *user)
@@ -47,7 +49,7 @@ static void alert_apply(void)
     job_run_argv(args,alert_applied,NULL,true);
 }
 
-static const char *settings_directory(void)
+const char *settings_directory(void)
 {
     const char *fixture=getenv("FLIPUI_MOCK")?getenv("FLIP_SETTINGS_DIR"):NULL;
     return fixture?fixture:"/etc/flip";
@@ -94,96 +96,6 @@ bool settings_write_int(const char *name, int value)
     return settings_write_text(name,text);
 }
 
-/* Ringtone: Off, then the licensed tones (the stored number is the file number). */
-static unsigned ringtone_choice(void)
-{
-    int selected=settings_read_int("call_sound",1);
-    return selected>=0 && selected<=FLIP_TONES ? (unsigned)selected : 1;
-}
-
-static bool ringtone_chosen(unsigned choice,void *user)
-{
-    (void)user;
-    return settings_write_int("call_sound",(int)choice);
-}
-
-/* Message tone (stock Settings "Default notification ringtone"): Off, then the stock notification tones the runtime
- * holds (tools/extract-ui-tones.py notifications), sorted. Stored by name in message_tone ("none" for Off); the
- * default, and what plays if the chosen file is gone, is stock's: product build.prop
- * ro.config.notification_sound=Success.ogg. Only letters and digits are taken as a name (it becomes a path). */
-#define MESSAGE_TONES_MAX 32
-static char message_tones[MESSAGE_TONES_MAX][24];
-static unsigned message_tone_count;
-static const char *message_tones_dir(void)
-{
-    const char *d=getenv("FLIP_MESSAGE_TONES");
-    return d ? d : "/opt/android/media/notifications";
-}
-static bool tone_name_safe(const char *name)
-{
-    if (!name[0]) return false;
-    for (const char *c=name;*c;c++) if (!((*c>='a' && *c<='z') || (*c>='A' && *c<='Z') || (*c>='0' && *c<='9'))) return false;
-    return true;
-}
-static int tone_name_order(const void *a,const void *b) { return strcmp(a,b); }
-static void message_tones_load(void)
-{
-    message_tone_count=0;
-    DIR *d=opendir(message_tones_dir()); if (!d) return;
-    for (struct dirent *e; (e=readdir(d)) && message_tone_count<MESSAGE_TONES_MAX;) {
-        size_t n=strlen(e->d_name);
-        if (n<5 || n-4>=sizeof message_tones[0] || strcmp(e->d_name+n-4,".wav")) continue;
-        memcpy(message_tones[message_tone_count],e->d_name,n-4); message_tones[message_tone_count][n-4]=0;
-        if (tone_name_safe(message_tones[message_tone_count])) message_tone_count++;
-    }
-    closedir(d);
-    qsort(message_tones,message_tone_count,sizeof message_tones[0],tone_name_order);
-}
-static void message_tone_name(char *out,size_t size)        /* the stored choice, "none", or stock's default */
-{
-    char path[512];
-    if (!settings_path("message_tone",path,sizeof path) || !flip_read_setting_text(path,out,size) ||
-        (strcmp(out,"none") && !tone_name_safe(out))) snprintf(out,size,"Success");
-}
-bool message_tone_path(char *out,size_t size)
-{
-    char name[32]; message_tone_name(name,sizeof name);
-    if (!strcmp(name,"none")) return false;
-    int n=snprintf(out,size,"%s/%s.wav",message_tones_dir(),name);
-    if (n>0 && (size_t)n<size && !access(out,R_OK)) return true;
-    n=snprintf(out,size,"%s/Success.wav",message_tones_dir());             /* the chosen tone is gone */
-    return n>0 && (size_t)n<size && !access(out,R_OK);
-}
-static bool message_tone_chosen(unsigned choice,void *user)
-{
-    (void)user;
-    return settings_write_text("message_tone",choice && choice<=message_tone_count ? message_tones[choice-1] : "none");
-}
-static void message_tone_open(void)
-{
-    message_tones_load();
-    struct page_sound sounds[MESSAGE_TONES_MAX+1]={{"Off",NULL}};
-    static char paths[MESSAGE_TONES_MAX][160];
-    char current[32]; message_tone_name(current,sizeof current);
-    unsigned selected=0;
-    for (unsigned i=0;i<message_tone_count;i++) {
-        snprintf(paths[i],sizeof paths[0],"%.120s/%.23s.wav",message_tones_dir(),message_tones[i]);
-        sounds[i+1]=(struct page_sound){message_tones[i],paths[i]};
-        if (!strcmp(current,message_tones[i])) selected=i+1;
-    }
-    page_sound_picker("Message tone",sounds,message_tone_count+1,selected,message_tone_chosen,NULL);
-}
-
-static void ringtone_open(void)
-{
-    struct page_sound sounds[FLIP_TONES+1]={{"Off",NULL}};
-    char paths[FLIP_TONES][48];
-    for(unsigned tone=1;tone<=FLIP_TONES;tone++) {
-        snprintf(paths[tone-1],sizeof paths[0],"/usr/share/flip/ringtones/%u.wav",tone);
-        sounds[tone]=(struct page_sound){flip_tone_names[tone-1],paths[tone-1]};
-    }
-    page_sound_picker("Ringtone",sounds,FLIP_TONES+1,ringtone_choice(),ringtone_chosen,NULL);
-}
 /* ---- Date & time (stock TctSettings DateTimeSettings, the keypad page): the switches gate flip-nitz; a manual
  * date, time or zone is set by flip-nitz as root (RTC written and read back before the system clock). ---- */
 static bool clock_busy;
@@ -367,19 +279,26 @@ static void datetime_summary(int action, char *value, size_t size)
         else snprintf(value, size, "%s", offset);
     }
 }
-static bool row_available(const struct setting_row *r)
-{
-    if (r->setting && !strcmp(r->setting, "alert_severe")) return settings_read_int("alert_extreme", 1);
-    if (r->action == SET_DATE || r->action == SET_TIME) return !settings_read_int("auto_time", 1);
-    if (r->action == ZONE) return !settings_read_int("auto_time_zone", 1);
-    if (r->action == SIM_LOCK_SWITCH) return sim_lock_settings_state() >= 0 && !sim_lock_settings_busy();
-    if (r->action == SIM_PIN_CHANGE) return sim_lock_settings_state() == 1 && !sim_lock_settings_busy();
-    return true;
-}
 static const char *fact(const char *key)
 {
     for (unsigned i = 0; i < fact_count; i++) if (!strcmp(key, facts[i].key)) return facts[i].value;
     return "";
+}
+static bool usb_pending;
+/* The switches of Settings > USB, in USB_FILES' order: flip-usb's word and the fact that says its state */
+static const char *const usb_switches[][2] = {{"file-transfer", "usb_file_transfer"}, {"networking", "usb_networking"}, {"tethering", "usb_tethering"}};
+static bool is_usb(int action) { return action >= USB_FILES && action <= USB_TETHERING; }
+static const char *usb_fact(int action) { return fact(usb_switches[action - USB_FILES][1]); }
+static bool row_available(const struct setting_row *r)
+{
+    if (is_usb(r->action)) return !usb_pending;
+    if (r->setting && !strcmp(r->setting, "alert_severe")) return settings_read_int("alert_extreme", 1);
+    if (r->action == SET_DATE || r->action == SET_TIME) return !settings_read_int("auto_time", 1);
+    if (r->action == ZONE) return !settings_read_int("auto_time_zone", 1);
+    if (r->action == BT_VISIBLE || r->action == BT_SAVED) return !radio_pending && atoi(fact("bluetooth_enabled"));
+    if (r->action == SIM_LOCK_SWITCH) return sim_lock_settings_state() >= 0 && !sim_lock_settings_busy();
+    if (r->action == SIM_PIN_CHANGE) return sim_lock_settings_state() == 1 && !sim_lock_settings_busy();
+    return true;
 }
 static const char *service(void)
 {
@@ -394,17 +313,64 @@ static const char *service(void)
     if (reg == 1 || reg == 5) return rat == 7 ? "LTE" : rat >= 2 && rat <= 6 ? "3G" : "2G";
     return reg == 2 ? "Searching" : "No service";
 }
+/* HD Calling (owner, 2026-12-25): calls over IMS, on LTE (VoLTE) and Wi-Fi (VoWiFi). One row on Mobile network with its
+ * status, one page with the options. The files, what they mean and the status are flip_calling.h's; the radio side takes a
+ * change up by itself (vortex-volte.path, vortex-wifi-calling.path). */
+enum { CALLING_CHANGED_MS = 5000 };                 /* the radio side has taken a change up, and says so, by then */
+static long long calling_changed_at = -CALLING_CHANGED_MS;
+static lv_obj_t *calling_roaming, *calling_connection;      /* the open page's drop-downs */
+static const char *calling_status(void)
+{
+    struct timespec now; clock_gettime(CLOCK_BOOTTIME, &now);
+    struct flip_calling_facts f = {
+        .enabled = settings_read_int("volte", setting_default("volte")), .airplane = settings_read_int("flight_mode", 0) == 1,
+        .wifi = shell_wifi_connected(), .registered = plat_device_flag("volte"), .over_wifi = plat_device_flag("vowifi"),
+        .refused = plat_device_flag("volte-problem"), .wifi_refused = plat_device_flag("wifi-calling-problem"),
+        .changed = plat_now_ms() - calling_changed_at < CALLING_CHANGED_MS, .now = now.tv_sec,
+        .activating = plat_device_number("volte-activating"), .switching = plat_device_number("calling-switching"),
+        .handover = plat_device_number("calling-handover"),
+        .mode = flip_calling_mode(flip_calling_load(settings_directory()), plat_device_flag("roaming"))};
+    return flip_calling_status(&f);
+}
+static void calling_changed(void) { calling_changed_at = plat_now_ms(); }
+static void calling_gone(lv_event_t *event) { (void)event; calling_roaming = calling_connection = NULL; }
+static void calling_chosen(lv_event_t *event)
+{
+    lv_obj_t *choice = lv_event_get_target(event);
+    if (settings_write_int(choice == calling_roaming ? "calling_roaming" : "calling_connection", (int)lv_dropdown_get_selected(choice)))
+        calling_changed();
+    refresh();                                      /* not saved: the old choice again */
+}
+static void calling_choice_focused(lv_event_t *event) { (void)event; page_t *p = page_top(); if (p) { p->sk_mid = ""; page_refresh_softkeys(); } }
+static lv_obj_t *calling_choice(page_t *p, const char *title, const char *options, int chosen)
+{
+    lv_obj_t *choice = page_choice_row(p, title, options, (unsigned)chosen, calling_chosen);
+    lv_obj_add_event_cb(choice, calling_choice_focused, LV_EVENT_FOCUSED, NULL);
+    lv_obj_add_event_cb(choice, calling_gone, LV_EVENT_DELETE, NULL);
+    return choice;
+}
+/* What is stored, while the page is open and no list is: a choice that is not used now is greyed and passed over */
+static void calling_page_refresh(void)
+{
+    if (!calling_connection) return;
+    struct flip_calling c = flip_calling_load(settings_directory());
+    if (!lv_dropdown_is_open(calling_roaming)) lv_dropdown_set_selected(calling_roaming, (uint32_t)c.roaming);
+    if (!lv_dropdown_is_open(calling_connection)) lv_dropdown_set_selected(calling_connection, (uint32_t)c.connection);
+    page_choice_enable(calling_connection, !c.automatic);
+}
 /* What identifies the phone and its SIM, for About phone: asked of flip-device-identity when the page that shows
  * it opens (the number with About phone, Status, the E-Label), held only while the interface runs, shown nowhere
  * else, never logged. `answered` tells an answer of "none" from no answer yet; `none` is stock's word for none, and
- * a fact without one is a row stock leaves out when it has no value (the E-Label's Canada IC). */
+ * a fact without one is a row stock leaves out when it has no value (the E-Label's Canada IC). `absent`: the tool
+ * answered without naming the fact, as this model has no such row; kept while it is asked again. */
 enum { IDENTITY_NUMBER = 1, IDENTITY_STATUS = 2, IDENTITY_LABEL = 4 };     /* the questions, and what each answers */
-static struct identity_fact { const char *key; unsigned asked; const char *none; char value[48]; bool answered; } identity[] = {
+static struct identity_fact { const char *key; unsigned asked; const char *none; char value[288]; bool answered, absent; } identity[] = {
     {"number", IDENTITY_NUMBER, "Unknown"}, {"imei", IDENTITY_STATUS | IDENTITY_LABEL, "Unavailable"},
-    {"iccid", IDENTITY_STATUS, "Unavailable"}, {"ims", IDENTITY_STATUS, "Unavailable"},
+    {"iccid", IDENTITY_STATUS, "Unavailable"}, {"ims", IDENTITY_STATUS, "Unavailable"}, {"baseband", IDENTITY_STATUS, NULL},
     {"model", IDENTITY_LABEL, "Unavailable"}, {"manufactured", IDENTITY_LABEL, "Unknown"}, {"cu_reference", IDENTITY_LABEL, "NA"},
     {"bt_declaration", IDENTITY_LABEL, "Unavailable"}, {"fcc_id", IDENTITY_LABEL, "Unavailable"},
-    {"serial", IDENTITY_LABEL, "Unavailable"}, {"canada_ic", IDENTITY_LABEL, NULL}};
+    {"serial", IDENTITY_LABEL, "Unavailable"}, {"canada_ic", IDENTITY_LABEL, NULL},
+    {"hac", IDENTITY_LABEL, NULL}, {"sar_head", IDENTITY_LABEL, NULL}, {"sar_body", IDENTITY_LABEL, NULL}, {"part15", IDENTITY_LABEL, NULL}};
 static struct identity_fact *identity_fact(const char *key)
 {
     for (unsigned i = 0; i < sizeof identity / sizeof *identity; i++) if (!strcmp(identity[i].key, key)) return &identity[i];
@@ -414,12 +380,12 @@ static void identity_answered(int status, const char *output, void *user)
 {
     unsigned question = (unsigned)(uintptr_t)user;
     for (unsigned i = 0; i < sizeof identity / sizeof *identity; i++)
-        if (identity[i].asked & question) { identity[i].value[0] = 0; identity[i].answered = true; }
+        if (identity[i].asked & question) { identity[i].value[0] = 0; identity[i].answered = true; identity[i].absent = !status; }
     for (const char *line = status ? NULL : output; line && *line; ) {
         const char *end = strchr(line, '\n'), *tab = end ? memchr(line, '\t', (size_t)(end - line)) : NULL; if (!end) break;
         char key[16] = ""; if (tab) snprintf(key, sizeof key, "%.*s", (int)(tab - line), line);
         struct identity_fact *fact = identity_fact(key);
-        if (fact && (fact->asked & question)) snprintf(fact->value, sizeof fact->value, "%.*s", (int)(end - tab - 1), tab + 1);
+        if (fact && (fact->asked & question)) { fact->absent = false; snprintf(fact->value, sizeof fact->value, "%.*s", (int)(end - tab - 1), tab + 1); }
         line = end + 1;
     }
     refresh();
@@ -465,6 +431,18 @@ static void radio_done(int status, const char *output, void *user)
     next_collect = 0;
     settings_tick();
 }
+static void visible_done(int status, const char *output, void *user)
+{
+    if (status) shell_toast_outcome("Could not change");
+    radio_done(0, output, user);
+}
+static void usb_done(int status, const char *output, void *user)
+{
+    (void)output; usb_pending = false;
+    if (status) shell_toast_outcome(user ? "Could not turn on" : "Could not turn off");
+    next_collect = 0;
+    settings_tick();
+}
 /* flip-flight: 0 done; 3 an emergency call, 4 a callback mode refused it (the choice goes back, as stock);
  * 1 a radio is not where the choice puts it (the choice stays, as stock; the status bar shows what is true). */
 static void airplane_done(int status, const char *output, void *user)
@@ -488,7 +466,7 @@ static void airplane_apply(bool on, bool leave_callback)
 static void airplane_leave_callback(void *user) { (void)user; airplane_apply(true, true); }
 /* flip-mobiled's one word (tools/platform/mobile-data): said under the Mobile data switch only when the network
  * refuses data, so a refusal is not mistaken for a working switch. */
-static const char *mobile_data_problem(void)
+const char *settings_mobile_data_problem(void)
 {
     const char *fixture = getenv("FLIPUI_MOCK") ? getenv("FLIP_MOBILE_REPORT") : NULL;
     FILE *f = fopen(fixture ? fixture : "/run/flip-mobile-data", "r");
@@ -590,10 +568,16 @@ static void legal_open(void)
     legal_render(p);
 }
 
+static void minimal_confirmed(void *user) { (void)user; bool on = minimal_set(true); refresh(); if (on) apps_ask_restart(); }
 static void clicked(lv_event_t *event)
 {
     struct setting_row *r = lv_event_get_user_data(event);
     if (!row_available(r)) return;
+    if (r->action == MINIMAL) {
+        if (minimal_mode()) { minimal_set(false); refresh(); }
+        else minimal_ask(minimal_confirmed);
+        return;
+    }
     if (r->action == ROAMING && !settings_read_int("data_roaming", 0)) {
         page_confirm("Allow data roaming?", "Roaming", "Allow", roaming_allowed, NULL);
         return;
@@ -602,6 +586,7 @@ static void clicked(lv_event_t *event)
         bool enabled = !settings_read_int(r->setting, setting_default(r->setting));
         if (settings_write_int(r->setting, enabled)) {
             if ((r->action == AUTO_TIME || r->action == AUTO_ZONE) && enabled) clock_replay(r->action);
+            if (r->action == HD_CALLING_ON || r->action == HD_CALLING_AUTOMATIC) calling_changed();
             if (r->action == PREDICTIVE) shell_set_predictive(enabled);
             if(!strcmp(r->setting,"message_preview") || !strncmp(r->setting,"lock_",5)){shell_notice_hide();outer_draw();}
             if (r->action == ALERT_SWITCH && strcmp(r->setting,"alert_vibration")) {
@@ -627,13 +612,24 @@ static void clicked(lv_event_t *event)
         const char *args[] = {r->action == WIFI ? "flip-wifi" : "flip-bt", action, NULL};
         radio_pending = true; refresh(); job_run_argv(args, radio_done, NULL, true); return;
     }
+    if (is_usb(r->action)) {
+        bool on = strcmp(usb_fact(r->action), "on");
+        const char *args[] = {"flip-usb", "set", usb_switches[r->action - USB_FILES][0], on ? "on" : "off", NULL};
+        usb_pending = true; refresh(); job_run_argv(args, usb_done, on ? "on" : NULL, true); return;
+    }
+    if (r->action == BT_VISIBLE) {
+        const char *args[] = {"flip-bt-peers", "visible", atoi(fact("bluetooth_visible")) ? "off" : "on", NULL};
+        radio_pending = true; refresh(); job_run_argv(args, visible_done, NULL, true); return;
+    }
     switch (r->action) {
     case VOLUME: apps_open_sound(); break;
     case CALL_SOUND: ringtone_open(); break;
     case MESSAGE_SOUND: message_tone_open(); break;
+    case MY_SOUNDS: my_sounds_open(); break;
     case DISPLAY: apps_open_display(); break;
     case NETWORKS: apps_open_wifi(); break;
     case PAIR: apps_open_bt(); break;
+    case BT_SAVED: apps_open_saved_bt(); break;
     case SET_DATE: date_open(); break;
     case SET_TIME: time_open(); break;
     case ZONE: zone_open(); break;
@@ -676,7 +672,7 @@ static bool elabel_key(page_t *p, int code)      /* stock's one button, OK, clos
     if (code != K_OK) return key(p, code);
     page_pop(); return true;
 }
-static struct settings_page *new_page(const char *title)
+static struct settings_page *new_page(const char *title, bool rows_only)
 {
     struct settings_page *c = calloc(1, sizeof *c);
     if (!c) { shell_toast("Memory unavailable"); return NULL; }
@@ -684,7 +680,9 @@ static struct settings_page *new_page(const char *title)
     if (!p) { free(c); return NULL; }
     c->page = p; c->next = pages; pages = c;
     p->ctx = c; p->on_destroy = destroy; p->on_show = shown; p->on_key = key;
-    p->sk_mid = ""; p->searchable = true; page_list(p); return c;
+    p->sk_mid = ""; p->searchable = true;
+    if (rows_only) page_list(p); else p->list = p->root;        /* choices between the rows: page_controls */
+    return c;
 }
 static void row(struct settings_page *c, const char *icon, const char *title, int action, const char *setting)
 {
@@ -697,7 +695,8 @@ static void row(struct settings_page *c, const char *icon, const char *title, in
         return;
     }
     lv_obj_t *b = r->button = page_setting_row(c->page, list, icon, title,
-        setting || action == WIFI || action == BT || action == TIME_FORMAT || action == AIRPLANE || action == SIM_LOCK_SWITCH,
+        setting || action == WIFI || action == BT || action == BT_VISIBLE || action == TIME_FORMAT || action == AIRPLANE || action == SIM_LOCK_SWITCH ||
+            is_usb(action),
         &r->text, &r->summary, &r->toggle);
     if (action == AIRPLANE) page_row_image_icon(b, &stock_airplane_icon);
     if (action) {
@@ -717,15 +716,15 @@ static void refresh(void)
         }
         if (r->setting) {
             enabled = available && settings_read_int(r->setting, setting_default(r->setting));
-            if (r->action == MOBILE_DATA && enabled) snprintf(value, sizeof value, "%s", mobile_data_problem());
+            if (r->action == MOBILE_DATA && enabled) snprintf(value, sizeof value, "%s", settings_mobile_data_problem());
         } else switch (r->action) {
+        case HD_CALLING: snprintf(value, sizeof value, "%s", calling_status()); break;
         case NETWORK: snprintf(value, sizeof value, "%s / %s", fact("wifi_ssid")[0] ? fact("wifi_ssid") : atoi(fact("wifi_enabled")) ? "Wi-Fi on" : "Wi-Fi off", service()); break;
         case DEVICES: case NOTIFY: case SOUND: case KEYS: case SYSTEM: break;
         case VOLUME: apps_volume_summary(value, sizeof value); break;
-        case CALL_SOUND: {unsigned tone=ringtone_choice();snprintf(value,sizeof value,"%s",tone?flip_tone_names[tone-1]:"Off");break;}
-        case MESSAGE_SOUND: {char path[512];char *slash,*dot;
-            if (!message_tone_path(path,sizeof path)) {snprintf(value,sizeof value,"Off");break;}
-            slash=strrchr(path,'/');dot=strrchr(path,'.');if(dot)*dot=0;snprintf(value,sizeof value,"%.40s",slash?slash+1:path);break;}
+        case CALL_SOUND: if (!tone_get(ringtone_choice(),false,NULL,0,value,sizeof value)) snprintf(value,sizeof value,"Off");break;
+        case MESSAGE_SOUND: message_tone_label(value,sizeof value); break;
+        case MY_SOUNDS: my_sounds_label(value,sizeof value); break;
         case ALERTS: if(!settings_read_int("alert_master",1))snprintf(value,sizeof value,"National alerts only");break;
         case ALERT_HISTORY: snprintf(value,sizeof value,"%u unread",alerts_unread());break;
         case DISPLAY: break;
@@ -739,7 +738,13 @@ static void refresh(void)
         case TIME_FORMAT: enabled = shell_24_hour_time(); break;
         case WIFI: enabled = atoi(fact("wifi_enabled")); snprintf(value, sizeof value, "%s", radio_pending ? "Updating" : fact("wifi_ssid")); break;
         case BT: enabled = atoi(fact("bluetooth_enabled")); if(radio_pending)snprintf(value,sizeof value,"Updating"); break;
+        case BT_VISIBLE: enabled = atoi(fact("bluetooth_visible")); if(enabled)snprintf(value,sizeof value,"On for 2 minutes"); break;
         case AIRPLANE: enabled = settings_read_int("flight_mode", 0) == 1; if(airplane_pending)snprintf(value,sizeof value,"Updating"); break;
+        case USB_FILES: case USB_NETWORK: case USB_TETHERING:
+            enabled = !strcmp(usb_fact(r->action), "on");
+            if (usb_pending) snprintf(value, sizeof value, "Updating");
+            else if (!strcmp(usb_fact(r->action), "failed")) snprintf(value, sizeof value, "Stopped unexpectedly");
+            break;
         case HOTSPOT: if (atoi(fact("hotspot_on"))) snprintf(value, sizeof value, "On"); break;
         case SCREEN_LOCK_ROW: {
             static const char *const kinds[] = {"None", "PIN", "Password"};
@@ -777,7 +782,7 @@ static void refresh(void)
             else if (r->fact_key[0] == ':' && identity_fact(r->fact_key + 1)) {     /* stock's words when there is none */
                 const struct identity_fact *fact = identity_fact(r->fact_key + 1);
                 lv_label_set_text(r->summary, !fact->answered ? "" : fact->value[0] ? fact->value : fact->none ? fact->none : "");
-                if (!fact->none) lv_obj_update_flag(r->button, LV_OBJ_FLAG_HIDDEN, !fact->value[0]);
+                lv_obj_update_flag(r->button, LV_OBJ_FLAG_HIDDEN, fact->absent || (!fact->none && !fact->value[0]));
             }
             else if (r->fact_key[0] == '?') {       /* a fact the page must answer for: stock's word when there is none */
                 const char *value = fact(r->fact_key + 1);
@@ -793,6 +798,7 @@ static void refresh(void)
             c->page->sk_mid = !available ? "" : r->toggle ? "Change" : "Open";
         if (r->toggle) { if (enabled) lv_obj_add_state(r->toggle, LV_STATE_CHECKED); else lv_obj_remove_state(r->toggle, LV_STATE_CHECKED); }
     }
+    calling_page_refresh();
     page_refresh_softkeys();
 }
 static void fact_row(struct settings_page *c, const char *title, const char *value)
@@ -809,11 +815,11 @@ static void live_fact(struct settings_page *c, const char *title, const char *ke
 static void open_section(int section)
 {
     static const char *titles[] = {"Settings","Network","Connected devices","Notifications","Sound & vibration","Display","Battery","Home & keys","Language & input","Security","Storage","System","About phone","Mobile network","USB","Emergency alerts","Date & time","SIM card lock",
-                                   "Hardware information","Software information","Status","E-Label","Settings"};
-    if (section < 0 || section > MESSAGING) return;
-    struct settings_page *c = new_page(titles[section]); if (!c) return;
+                                   "Hardware information","Software information","Status","E-Label","Settings","System sounds","HD Calling"};
+    if (section < 0 || section > HD_CALLING) return;
+    struct settings_page *c = new_page(titles[section], section != HD_CALLING); if (!c) return;
     c->needs_facts = section == ROOT || section == NETWORK || section == DEVICES ||
-                     section == SECURITY || section == STORAGE || section == MOBILE ||
+                     section == USB || section == SECURITY || section == STORAGE || section == MOBILE ||
                      section == HARDWARE_INFO || section == SOFTWARE_INFO;
     switch (section) {
     case ROOT:
@@ -835,9 +841,12 @@ static void open_section(int section)
         row(c, LV_SYMBOL_WIFI, "Wi-Fi", WIFI, NULL);
         row(c, LV_SYMBOL_WIFI, "Available networks", NETWORKS, NULL);
         row(c, LV_SYMBOL_CALL, "Mobile network", MOBILE, NULL);
-        row(c, LV_SYMBOL_WIFI, "Hotspot", HOTSPOT, NULL); break;
+        if (!minimal_mode()) row(c, LV_SYMBOL_WIFI, "Hotspot", HOTSPOT, NULL);
+        break;
     case DEVICES:
         row(c, LV_SYMBOL_BLUETOOTH, "Bluetooth", BT, NULL);
+        row(c, LV_SYMBOL_EYE_OPEN, "Visible to others", BT_VISIBLE, NULL);
+        row(c, LV_SYMBOL_LIST, "Saved devices", BT_SAVED, NULL);
         row(c, LV_SYMBOL_BLUETOOTH, "Pair new device", PAIR, NULL);
         row(c, LV_SYMBOL_USB, "USB", USB, NULL); break;
     case SOUND:
@@ -846,8 +855,17 @@ static void open_section(int section)
         row(c, LV_SYMBOL_VOLUME_MAX, "Volume", VOLUME, NULL);
         row(c, LV_SYMBOL_AUDIO, "Ringtone", CALL_SOUND, NULL);
         row(c, LV_SYMBOL_ENVELOPE, "Message tone", MESSAGE_SOUND, NULL);
+        row(c, LV_SYMBOL_PLUS, "My sounds", MY_SOUNDS, NULL);
+        row(c, LV_SYMBOL_BELL, "System sounds", SYSTEM_SOUNDS, NULL);
         row(c, LV_SYMBOL_CALL, "Call vibration", CALL_VIB, "call_vibration");
         row(c, LV_SYMBOL_ENVELOPE, "Message vibration", MESSAGE_VIB, "message_vibration"); break;
+    case SYSTEM_SOUNDS:                                 /* stock "Other sounds" */
+        row(c, LV_SYMBOL_KEYBOARD, "Dial pad tones", CALL_VIB, "dial_tones");
+        row(c, LV_SYMBOL_KEYBOARD, "Key sounds", CALL_VIB, "key_sounds");
+        row(c, LV_SYMBOL_CALL, "Call ended", CALL_VIB, "call_end_sound");
+        row(c, LV_SYMBOL_EYE_CLOSE, "Lock and unlock", CALL_VIB, "lock_sounds");
+        row(c, LV_SYMBOL_PLAY, "Start up", CALL_VIB, "startup_sound");
+        row(c, LV_SYMBOL_POWER, "Power off", CALL_VIB, "power_off_sound"); break;
     case NOTIFY:
         row(c, LV_SYMBOL_BELL, "Emergency alerts", ALERTS, NULL);
         row(c, LV_SYMBOL_ENVELOPE, "Message previews", MESSAGE_VIB, "message_preview");
@@ -883,12 +901,23 @@ static void open_section(int section)
         live_fact(c, "Available", "storage_free"); live_fact(c, "Used", "storage_used"); live_fact(c, "Total", "storage_total"); break;
     case SYSTEM:
         row(c, LV_SYMBOL_SETTINGS, "Date & time", DATETIME, NULL);
-        row(c, LV_SYMBOL_POWER, "Power", POWER, NULL); break;
+        row(c, LV_SYMBOL_POWER, "Power", POWER, NULL);
+        row(c, LV_SYMBOL_MINUS, "Minimal mode", MINIMAL, "minimal_mode"); break;
     case MOBILE:      /* stock mobile_network_settings.xml: the two switches first (flip-mobiled reads them) */
         row(c, LV_SYMBOL_DOWNLOAD, "Mobile data", MOBILE_DATA, "mobile_data");
         row(c, LV_SYMBOL_GPS, "Roaming", ROAMING, "data_roaming");
+        /* only where this OS runs the phone's IMS itself, whose radio side publishes the registration (/run/flip-device/volte) */
+        if (plat_device_known("volte")) row(c, LV_SYMBOL_CALL, titles[HD_CALLING], HD_CALLING, NULL);
         live_fact(c, "Carrier", "carrier"); live_fact(c, "Service", ":service");
         live_fact(c, "Internet APN", "apn_default"); live_fact(c, "IMS APN", "apn_ims"); live_fact(c, "MMS APN", "apn_mms"); break;
+    case HD_CALLING: {
+        page_t *p = c->page; struct flip_calling chosen = flip_calling_load(settings_directory());
+        page_controls(p, true); p->searchable = false;
+        row(c, NULL, "Enable", HD_CALLING_ON, "volte");
+        calling_roaming = calling_choice(p, "Roaming Preference", "WiFi while Roaming\nCellular while Roaming", chosen.roaming);
+        row(c, NULL, "Automatic Connection", HD_CALLING_AUTOMATIC, "calling_automatic");
+        calling_connection = calling_choice(p, "Connection Preference", "WiFi Only\nCellular Only", chosen.connection);
+        calling_page_refresh(); break; }
     case ABOUT:              /* stock tct_about_phone.xml: a list, each entry its own page (docs/ui/about-phone.md) */
         live_fact(c, "My phone number", ":number"); identity_ask(IDENTITY_NUMBER);
         row(c, LV_SYMBOL_CALL, titles[STATUS_INFO], STATUS_INFO, NULL);
@@ -906,7 +935,8 @@ static void open_section(int section)
     case ELABEL: {           /* stock TctElabelInfoActivity (tct_elabel_info.xml; *#07# too), in its order: docs/ui/regulatory.md */
         static const char *const facts_shown[][2] = {{"Model number", ":model"}, {"Date of Manufacture", ":manufactured"},
             {"CU reference", ":cu_reference"}, {"Bluetooth Declaration ID", ":bt_declaration"}, {"FCC ID", ":fcc_id"},
-            {"Serial number", ":serial"}, {"IMEI", ":imei"}, {"Canada IC", ":canada_ic"}};
+            {"Serial number", ":serial"}, {"IMEI", ":imei"}, {"Canada IC", ":canada_ic"},
+            {"Hearing aid rating", ":hac"}, {"SAR, head", ":sar_head"}, {"SAR, body", ":sar_body"}, {"FCC part 15", ":part15"}};
         for (unsigned i = 0; i < sizeof facts_shown / sizeof *facts_shown; i++) live_fact(c, facts_shown[i][0], facts_shown[i][1]);
         identity_ask(IDENTITY_LABEL);
         /* under the rows, stock's two pictograms (the hearing warning, the crossed-out bin), extracted from this phone's
@@ -921,10 +951,16 @@ static void open_section(int section)
     case HARDWARE_INFO:      /* stock tct_hardware_info.xml, in its order */
         live_fact(c, "Model number", "?model"); live_fact(c, "Up time", "?uptime");
         live_fact(c, "Wi-Fi MAC address", "?wifi_mac"); live_fact(c, "Bluetooth address", "?bt_address"); break;
-    case SOFTWARE_INFO:      /* stock tct_software_info.xml: the kernel, the system, the stock build under it */
+    case SOFTWARE_INFO:      /* stock tct_software_info.xml: the modem, the kernel, the system, the stock build under it */
+        live_fact(c, "Baseband version", ":baseband"); identity_ask(IDENTITY_STATUS);
         live_fact(c, "Kernel version", "?kernel"); live_fact(c, "Software version", "?os_version");
         live_fact(c, "Stock firmware", "?firmware"); break;
-    case USB: fact_row(c, "USB", "USB networking"); break;
+    case USB:            /* what the cable carries; a phone without flip-usb has its one fixed use */
+        if (!usb_fact(USB_FILES)[0]) { fact_row(c, "USB", "USB networking"); break; }
+        row(c, LV_SYMBOL_DIRECTORY, "File transfer", USB_FILES, NULL);
+        if (minimal_mode()) break;
+        row(c, LV_SYMBOL_USB, "USB networking", USB_NETWORK, NULL);
+        row(c, LV_SYMBOL_USB, "USB tethering", USB_TETHERING, NULL); break;
     case DATETIME:                                         /* stock order (date_time_prefs.xml) */
         row(c, LV_SYMBOL_REFRESH, "Automatic date & time", AUTO_TIME, "auto_time");
         row(c, LV_SYMBOL_EDIT, "Set date", SET_DATE, NULL);

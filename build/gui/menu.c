@@ -17,7 +17,9 @@ struct menu {
 	unsigned char order[MENU_MAX], hidden[MENU_MAX], before[MENU_MAX];   /* app numbers: shown in order, hidden */
 	unsigned count, n_hidden;
 	unsigned at;                               /* the focused place among the shown apps */
-	bool as_list, moving;
+	unsigned char away[MENU_MAX];              /* named by the file but not offered now (Minimal mode): first those of */
+	unsigned n_away, n_away_shown;             /* the order, then the hidden ones; kept in the file as they were */
+	bool as_list, moving, minimal;             /* minimal: the mode it was read in */
 	unsigned came_from;                        /* move: the place the carried app was picked up at */
 	lv_obj_t *tiles_of;                        /* the grid that show() last filled ... */
 	unsigned tiles_first;                      /* ... with the page that starts at this place */
@@ -53,7 +55,7 @@ static unsigned names(const char *line, unsigned char *apps, unsigned count)
 static void load(struct menu *m)
 {
 	char path[512], line[1024];
-	m->count = m->n_hidden = 0; m->as_list = false;
+	m->count = m->n_hidden = m->n_away = m->n_away_shown = 0; m->as_list = false; m->minimal = minimal_mode();
 	FILE *f = settings_path("menu", path, sizeof path) ? fopen(path, "r") : NULL;
 	while (f && fgets(line, sizeof line, f)) {
 		if (!strncmp(line, "layout=", 7)) m->as_list = !strncmp(line + 7, "list", 4);
@@ -62,19 +64,24 @@ static void load(struct menu *m)
 	}
 	if (f) fclose(f);
 	unsigned kept = 0;
-	for (unsigned i = 0; i < m->n_hidden; i++)                  /* hidden wins over order; never Settings */
-		if (m->hidden[i] != settings_app()) m->hidden[kept++] = m->hidden[i];
-	m->n_hidden = kept; kept = 0;
-	for (unsigned i = 0; i < m->count; i++)
-		if (!listed(m->hidden, m->n_hidden, m->order[i])) m->order[kept++] = m->order[i];
-	m->count = kept;
+	for (unsigned i = 0; i < m->count; i++)                     /* hidden wins over order; Settings is never hidden */
+		if (m->order[i] == settings_app() || !listed(m->hidden, m->n_hidden, m->order[i])) {
+			if (apps_offered(m->order[i])) m->order[kept++] = m->order[i];
+			else m->away[m->n_away++] = m->order[i];
+		}
+	m->count = kept; m->n_away_shown = m->n_away; kept = 0;
+	for (unsigned i = 0; i < m->n_hidden; i++)
+		if (m->hidden[i] == settings_app()) continue;
+		else if (apps_offered(m->hidden[i])) m->hidden[kept++] = m->hidden[i];
+		else m->away[m->n_away++] = m->hidden[i];
+	m->n_hidden = kept;
 	for (unsigned app = 0; app < apps_count() && m->count < MENU_MAX; app++)
-		if (!listed(m->order, m->count, app) && !listed(m->hidden, m->n_hidden, app)) m->order[m->count++] = (unsigned char)app;
+		if (apps_offered(app) && !listed(m->order, m->count, app) && !listed(m->hidden, m->n_hidden, app)) m->order[m->count++] = (unsigned char)app;
 }
 static bool customized(const struct menu *m)
 {
-	if (m->as_list || m->n_hidden) return true;
-	for (unsigned i = 0; i < m->count; i++) if (m->order[i] != i) return true;
+	if (m->as_list || m->n_hidden || m->n_away) return true;
+	for (unsigned i = 1; i < m->count; i++) if (m->order[i] < m->order[i - 1]) return true;
 	return false;
 }
 static bool save(const struct menu *m)
@@ -85,8 +92,10 @@ static bool save(const struct menu *m)
 	if (n_ < 0 || (size_t)n_ >= sizeof text - used) { shell_toast("Could not save"); return false; } used += (size_t)n_; } while (0)
 	ADD("layout=%s\norder=", m->as_list ? "list" : "grid");
 	for (unsigned i = 0; i < m->count; i++) ADD("%s%s", i ? "," : "", apps_name(m->order[i]));
+	for (unsigned i = 0; i < m->n_away_shown; i++) ADD(",%s", apps_name(m->away[i]));
 	ADD("\nhidden=");
 	for (unsigned i = 0; i < m->n_hidden; i++) ADD("%s%s", i ? "," : "", apps_name(m->hidden[i]));
+	for (unsigned i = m->n_away_shown; i < m->n_away; i++) ADD("%s%s", i > m->n_away_shown || m->n_hidden ? "," : "", apps_name(m->away[i]));
 	ADD("\n");
 #undef ADD
 	return settings_write_text("menu", text);
@@ -171,9 +180,16 @@ static void move_end(struct menu *m, bool keep)
 	show(m);
 	if (keep && saved && m->at != m->came_from) shell_toast("Moved");
 }
-static void carry(struct menu *m, unsigned to)
+/* Before the focus or the carried app goes to TO: another page of tiles turns to that side, else the selection glides. */
+static void moves(const struct menu *m, unsigned to, int code)
+{
+	if (!m->as_list && to / PER_PAGE != m->at / PER_PAGE) motion_turn(m->grid, code == K_LEFT);
+	else motion_select();
+}
+static void carry(struct menu *m, unsigned to, int code)
 {
 	if (to == m->at) return;
+	moves(m, to, code);
 	unsigned char app = m->order[m->at];
 	m->order[m->at] = m->order[to]; m->order[to] = app;      /* it trades places with the app it lands on */
 	m->at = to; show(m);
@@ -198,20 +214,20 @@ static bool key(page_t *p, int code)
 	if (m->moving) {
 		if (code == K_OK) move_end(m, true);
 		else if (code == K_BACK || code == K_SOFT_RIGHT) move_end(m, false);
-		else if (arrow && !m->as_list) carry(m, towards(m, m->at, code));
-		else if (code == K_UP && m->at) carry(m, m->at - 1);
-		else if (code == K_DOWN && m->at + 1 < m->count) carry(m, m->at + 1);
+		else if (arrow && !m->as_list) carry(m, towards(m, m->at, code), code);
+		else if (code == K_UP && m->at) carry(m, m->at - 1, code);
+		else if (code == K_DOWN && m->at + 1 < m->count) carry(m, m->at + 1, code);
 		return true;                                           /* nothing else happens while an app is carried */
 	}
 	if (code >= K_1 && code <= K_1 + 8) {
 		unsigned place = (m->as_list ? 0 : m->at / PER_PAGE * PER_PAGE) + (unsigned)(code - K_1);
 		unsigned last = m->as_list ? m->count : LV_MIN(m->count, (m->at / PER_PAGE + 1) * PER_PAGE);
-		if (place < last) go(m, place);
+		if (place < last) { motion_select(); go(m, place); }
 		return true;
 	}
 	if (!arrow || m->as_list) return false;                    /* a list moves by itself */
 	unsigned to = towards(m, m->at, code);
-	if (to != m->at) go(m, to);
+	if (to != m->at) { moves(m, to, code); go(m, to); }
 	return true;
 }
 
@@ -285,6 +301,7 @@ static void shown(page_t *p)
 {
 	struct menu *m = p->ctx;
 	if (m->moving) return;
+	if (m->minimal != minimal_mode()) { load(m); build(m); return; }   /* changed in Settings meanwhile */
 	show(m);                                           /* an app shown again from Hidden apps is on its page */
 }
 static void destroyed(page_t *p) { if (menu == p->ctx) menu = NULL; free(p->ctx); }
@@ -294,6 +311,7 @@ void menu_open(void)
 	if (!m) { shell_toast("Memory unavailable"); return; }
 	page_t *p = page_push("Menu");
 	if (!p) { free(m); return; }
+	p->rises = true;
 	m->page = p; p->ctx = m; menu = m;
 	p->on_key = key; p->on_left = options; p->on_show = shown; p->on_destroy = destroyed;
 	load(m); build(m);

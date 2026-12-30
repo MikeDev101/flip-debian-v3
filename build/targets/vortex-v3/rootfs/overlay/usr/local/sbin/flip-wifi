@@ -1,0 +1,338 @@
+#!/usr/bin/python3 -I
+"""Wi-Fi of the phone interface on a Debian phone whose Wi-Fi NetworkManager runs (the Vortex V3): the verbs and the
+output of the TCL phones' flip-wifi (build/rootfs-overlay/usr/local/sbin/flip-wifi), which the interface reads.
+
+  flip-wifi up | reconnect      radio on; NetworkManager joins the best saved network in range by itself
+  flip-wifi down                radio off
+  flip-wifi pause | resume      airplane mode on / off (flip-flight): off and remembered / back if it was on. Wi-Fi
+                                that is on stays on through airplane mode unless it was last turned off while
+                                airplane mode was on (as Android 13's Wi-Fi airplane mode memory, wifi_apm_state)
+  flip-wifi scan                networks in range, strongest first, one per name:
+                                "<dBm>\\t<hex name>\\t<security>\\t<saved|new>\\t<connected|->\\t<name>"
+  flip-wifi saved               saved networks: "<hex name>\\t<open|secured>\\t<name>"
+  flip-wifi connect --hex HEX --stdin   the password on one line of standard input (blank: an open network); kept
+                                only once the phone is connected with an address
+  flip-wifi join --hex HEX      a saved network
+  flip-wifi forget --hex HEX    every saved profile of that name
+  flip-wifi status              ssid=, wpa_state=, ip_address=
+Exit: 0 done; 1 failed (nothing saved was changed); 2 usage; 3 done, but the choice could not be saved for the next
+start (radio-preference) or the new network could not be confirmed on disk; 75 another Wi-Fi change did not finish.
+A network this phone joins is a NetworkManager profile named flip-<hex name>: its name is exact whatever bytes it
+holds. A new one lives in /run until it has connected, so a wrong password or a power cut never leaves it saved.
+"""
+import os
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "../lib/flip"))
+from vortex_nm import (Busy, Failed, RUNTIME, WIFI as DEVICE, keyfile_value, load_profile, nmcli, radio, radio_on,
+                       ssid_value, terse, wifi_change)
+
+HOTSPOT_OWNER = "/usr/local/lib/flip/hotspot-owner"
+PREFERENCE = "/usr/local/lib/flip/radio-preference"
+HEX = re.compile(r"(?:[0-9a-fA-F]{2}){1,32}")
+
+
+def log(text):
+    print("flip-wifi: " + text, file=sys.stderr)
+    try:
+        with open("/dev/kmsg", "w") as kmsg:
+            kmsg.write("flip-wifi: " + text + "\n")
+    except OSError:
+        pass
+
+
+ETC = os.environ.get("FLIP_ETC", "/etc/flip")
+# present: Wi-Fi was last turned off while airplane mode was on, so the next airplane mode turns it off too
+APM_OFF = "airplane-off-wifi"
+
+
+def airplane():
+    try:
+        with open(os.path.join(ETC, "flight_mode")) as choice:
+            return choice.read().strip() == "1"
+    except OSError:
+        return False
+
+
+def apm_remember(turned_on):
+    """Wi-Fi turned on or off by the person while airplane mode is on: kept for the next airplane mode. True when
+    saved (or nothing to save)."""
+    if not airplane():
+        return True
+    path = os.path.join(ETC, APM_OFF)
+    try:
+        if turned_on:
+            if not os.path.exists(path):
+                return True
+            os.unlink(path)
+        else:
+            if os.path.exists(path):
+                return True
+            os.makedirs(ETC, exist_ok=True)
+            with open(path, "w"):
+                pass
+        directory = os.open(ETC, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+        return True
+    except OSError as error:
+        log("airplane mode choice not saved: %s" % error)
+        return False
+
+
+def preference(verb):
+    """radio-preference's pref_on/off/pause/wanted for wifi (the TCL phones' file, shared with flip-bt); True on 0."""
+    return subprocess.run(["sh", "-c", '. "$0" && pref_%s wifi' % verb, PREFERENCE]).returncode == 0
+
+
+def printable(raw):
+    name = raw.decode("utf-8", "replace")
+    return "".join(c if c.isprintable() and c != "\t" else "?" for c in name) or "?"
+
+
+def hotspot(verb):
+    """hotspot-owner's hotspot_active / hotspot_release (shared with flip-flight); True on 0."""
+    return subprocess.run(["sh", "-c", '. "$0" && hotspot_%s' % verb, HOTSPOT_OWNER]).returncode == 0
+
+
+def profiles():
+    """Saved Wi-Fi profiles: [(uuid, hex name, secured, in /run only)]."""
+    found = []
+    for line in nmcli("-t", "-f", "UUID,TYPE,NAME,FILENAME", "connection", "show").stdout.splitlines():
+        fields = terse(line)
+        if len(fields) != 4 or fields[1] != "802-11-wireless":
+            continue
+        uuid, _, name, filename = fields
+        if name == "flip-hotspot":
+            continue                        # the phone's own network (flip-hotspot)
+        if name.startswith("flip-") and HEX.fullmatch(name[5:]):
+            hexname = name[5:].lower()
+        else:           # made elsewhere (nmtui): its name as NetworkManager prints it, exact for UTF-8 names
+            ssid = nmcli("-g", "802-11-wireless.ssid", "connection", "show", uuid).stdout.rstrip("\n")
+            hexname = ssid.encode().hex()
+        if not HEX.fullmatch(hexname):
+            continue
+        security = nmcli("-g", "802-11-wireless-security.key-mgmt", "connection", "show", uuid).stdout.strip()
+        found.append((uuid, hexname, bool(security), filename.startswith(RUNTIME)))
+    return found
+
+
+def security_token(security, wpa, rsn):
+    """The interface's word for a network's security (apps.c wifi_securities), from what the scan reports."""
+    methods = set(wpa.split()) | set(rsn.split())
+    if "802.1X" in methods:
+        return "eap"
+    if "sae" in methods:
+        return "psk-sae" if "psk" in methods else "sae"
+    if "psk" in methods:
+        return "psk"
+    if "owe" in methods:
+        return "owe"
+    if "WEP" in security:
+        return "wep"
+    return "open" if security in ("", "--") else "secured"
+
+
+def scan():
+    if hotspot("active"):
+        raise Failed("the hotspot is using Wi-Fi")
+    if not radio_on():                      # opening the Wi-Fi page turns Wi-Fi on, as on the TCL phones
+        radio(True)
+        preference("on")
+    saved = {hexname for _, hexname, _, runtime in profiles() if not runtime}
+    # The list after a fresh scan; a scan refused as too soon after the last returns the last one's results
+    listing = nmcli("-t", "-f", "IN-USE,SSID-HEX,SIGNAL,SECURITY,WPA-FLAGS,RSN-FLAGS", "device", "wifi", "list",
+                    "ifname", DEVICE, "--rescan", "yes", timeout=30).stdout
+    networks = {}
+    for line in listing.splitlines():
+        fields = terse(line)
+        if len(fields) != 6 or not HEX.fullmatch(fields[1]) or not fields[2].isdigit():
+            continue                        # a hidden network has no name to show
+        in_use, hexname, signal, security, wpa, rsn = fields
+        hexname = hexname.lower()
+        # NetworkManager's percentage back to dBm (nm_wifi_utils_level_to_quality: -100..-40 dBm over 0..100 %)
+        dbm = -100 + int(signal) * 60 // 100
+        entry = networks.get(hexname)
+        if not entry or dbm > entry[0]:
+            networks[hexname] = [dbm, security_token(security, wpa, rsn), entry[2] if entry else False]
+        networks[hexname][2] |= in_use.strip() == "*"
+    for hexname, (dbm, token, connected) in sorted(networks.items(), key=lambda item: -item[1][0]):
+        print("%d\t%s\t%s\t%s\t%s\t%s" % (dbm, hexname, token, "saved" if hexname in saved else "new",
+                                          "connected" if connected else "-", printable(bytes.fromhex(hexname))))
+
+
+def active_uuid():
+    for line in nmcli("-t", "-f", "UUID,TYPE,DEVICE", "connection", "show", "--active").stdout.splitlines():
+        fields = terse(line)
+        if len(fields) == 3 and fields[1] == "802-11-wireless" and fields[2] == DEVICE:
+            return fields[0]
+    return None
+
+
+def activate(uuid):
+    """Up with an address (nmcli waits for the whole activation, DHCP included), or Failed."""
+    result = nmcli("--wait", "45", "connection", "up", "uuid", uuid, timeout=60, check=False)
+    if result.returncode:
+        raise Failed("not connected: " + (result.stderr.strip().splitlines() or ["?"])[-1])
+
+
+def connect(hexname, password):
+    if len(password) > 64 or "\n" in password or "\r" in password or "\0" in password:
+        raise Failed("invalid password")
+    if not radio_on():
+        radio(True)
+    previous = active_uuid()
+    name = "flip-" + hexname
+    for uuid, saved, _, runtime in profiles():   # a stale attempt, or the same network saved before: replaced only
+        if saved == hexname and runtime:         # once the new one works (below)
+            nmcli("connection", "delete", "uuid", uuid, check=False)
+    path = os.path.join(RUNTIME, name + ".nmconnection")
+    security = [["[wifi-security]", "key-mgmt=wpa-psk", "psk=" + keyfile_value(password)]] if password else []
+    try:
+        load_profile(name, ["[connection]", "id=" + name, "type=wifi", "interface-name=" + DEVICE, "autoconnect=false"],
+                     ["[wifi]", "mode=infrastructure", "ssid=" + ssid_value(bytes.fromhex(hexname))], *security,
+                     ["[ipv4]", "method=auto"], ["[ipv6]", "method=auto"])
+        uuid = next(uuid for uuid, saved, _, runtime in profiles() if saved == hexname and runtime)
+        activate(uuid)
+    except (Failed, StopIteration) as error:
+        for uuid, saved, _, runtime in profiles():
+            if saved == hexname and runtime:
+                nmcli("connection", "delete", "uuid", uuid, check=False)
+        if os.path.exists(path):
+            os.unlink(path)
+            nmcli("connection", "reload", check=False)
+        if previous:
+            nmcli("--wait", "30", "connection", "up", "uuid", previous, timeout=40, check=False)
+        raise Failed(str(error) or "the network was not accepted")
+    # Connected: the profile goes to disk (a modification without --temporary is written there), then the network's
+    # older profiles go
+    persisted = nmcli("connection", "modify", "uuid", uuid, "connection.autoconnect", "yes", check=False).returncode == 0
+    persisted = persisted and any(u == uuid and not runtime for u, _, _, runtime in profiles())
+    for other, saved, _, _ in profiles():
+        if saved == hexname and other != uuid:
+            nmcli("connection", "delete", "uuid", other, check=False)
+    if not persisted:
+        log("connected, but the network could not be saved")
+    return 0 if persisted else 3
+
+
+def join(hexname):
+    if not radio_on():
+        radio(True)
+    for uuid, saved, _, runtime in profiles():
+        if saved == hexname and not runtime:
+            activate(uuid)
+            return 0
+    raise Failed("not a saved network")
+
+
+def forget(hexname):
+    for uuid, saved, _, _ in profiles():
+        if saved == hexname:
+            nmcli("connection", "delete", "uuid", uuid)
+    if any(saved == hexname for _, saved, _, _ in profiles()):
+        raise Failed("still saved")
+    return 0
+
+
+def status():
+    uuid = active_uuid()
+    ssid, address = "", ""
+    if uuid:
+        details = nmcli("-g", "802-11-wireless.ssid,IP4.ADDRESS", "connection", "show", "uuid", uuid).stdout.splitlines()
+        ssid = details[0] if details else ""
+        address = details[1].split("/")[0] if len(details) > 1 else ""
+    print("ssid=" + ssid)
+    print("wpa_state=" + ("COMPLETED" if uuid and address else "DISCONNECTED" if radio_on() else "INTERFACE_DISABLED"))
+    if address:
+        print("ip_address=" + address)
+
+
+def name_argument(args):
+    if len(args) >= 2 and args[0] == "--hex" and HEX.fullmatch(args[1]):
+        return args[1].lower(), args[2:]
+    raise ValueError
+
+
+def run(args):
+    verb = args[0] if args else "status"
+    if verb in ("up", "reconnect"):
+        radio(True)
+        return 0 if preference("on") and apm_remember(True) else 3
+    if verb == "down":
+        saved = preference("off") and apm_remember(False)
+        radio(False)
+        return 0 if saved else 3
+    if verb == "pause":
+        if radio_on() and not os.path.exists(os.path.join(ETC, APM_OFF)):
+            log("kept on through airplane mode")
+            return 0 if preference("on") else 3
+        saved = preference("pause")
+        radio(False)
+        return 0 if saved else 3
+    if verb == "resume":
+        if preference("wanted"):
+            saved = preference("on")
+            radio(True)
+            return 0 if saved else 3
+        return 0
+    if verb == "connect":
+        hexname, rest = name_argument(args[1:])
+        if rest != ["--stdin"]:
+            raise ValueError
+        status_code = connect(hexname, sys.stdin.readline().rstrip("\n"))
+        return status_code if preference("on") and apm_remember(True) else 3
+    if verb == "join":
+        hexname, rest = name_argument(args[1:])
+        if rest:
+            raise ValueError
+        join(hexname)
+        return 0 if preference("on") and apm_remember(True) else 3
+    if verb == "forget":
+        hexname, rest = name_argument(args[1:])
+        if rest:
+            raise ValueError
+        return forget(hexname)
+    raise ValueError
+
+
+def main(args):
+    try:
+        if args == ["scan"]:
+            scan()
+            return 0
+        if args == ["saved"]:
+            for _, hexname, secured, runtime in profiles():
+                if not runtime:
+                    print("%s\t%s\t%s" % (hexname, "secured" if secured else "open", printable(bytes.fromhex(hexname))))
+            return 0
+        if args in ([], ["status"]):
+            status()
+            return 0
+        # Wi-Fi and the hotspot are one radio: a change of Wi-Fi turns the hotspot off first, before the lock its
+        # teardown takes, and looks again under the lock
+        exclusive = args[0] in ("up", "reconnect", "down", "pause", "resume", "connect", "join")
+        for _ in range(3):
+            if exclusive and not hotspot("release"):
+                raise Failed("the hotspot could not be turned off")
+            with wifi_change():
+                if not (exclusive and hotspot("active")):
+                    return run(args)
+        raise Busy("the hotspot keeps turning on")
+    except Busy as error:
+        log("ERROR: %s" % error)
+        return 75
+    except ValueError:
+        print(__doc__, file=sys.stderr)
+        return 2
+    except (Failed, OSError) as error:
+        log("ERROR: %s" % error)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

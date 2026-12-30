@@ -1,0 +1,21 @@
+[Unit]
+Description=The modem's state for the phone interface
+# Not dbus.service: the interface draws 1 s after that has started, and systemd may be busy for 2 s in between
+After=dbus.socket
+Wants=dbus.socket
+
+[Service]
+ExecStart=/usr/local/sbin/flip-mm-status
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=/run
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,367 @@
+#!/bin/busybox sh
+
+BB=/bin/busybox
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+
+# /tmp too: a failed redirection on ":" ends this shell, which is process 1 (kernel panic).
+$BB mkdir -p /proc /sys /dev /config /newroot /tmp
+
+$BB mount -t proc proc /proc 2>/dev/null
+$BB mount -t sysfs sysfs /sys 2>/dev/null
+$BB mount -t devtmpfs devtmpfs /dev 2>/dev/null
+$BB mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
+$BB mount -t configfs configfs /config 2>/dev/null
+
+LOG=/usb-diagnostic.log
+USB_READY=0
+
+echo "=== VORTEX USB DIAGNOSTIC ===" > "$LOG"
+$BB uname -a >> "$LOG"
+
+echo "Waiting for USB controller..." >> "$LOG"
+
+UDC=""
+
+for i in $($BB seq 1 15); do
+	for device in /sys/class/udc/*; do
+		[ -d "$device" ] || continue
+		UDC="${device##*/}"
+		break
+	done
+
+	[ -n "$UDC" ] && break
+	$BB sleep 1
+done
+
+{
+	echo "=== UDC ==="
+	echo "Selected UDC: $UDC"
+	$BB ls -l /sys/class/udc
+
+	echo "=== DEFERRED PROBES ==="
+	$BB cat /sys/kernel/debug/devices_deferred
+
+	echo "=== PLATFORM DEVICES ==="
+	$BB ls -l /sys/bus/platform/devices
+
+	echo "=== PLATFORM DRIVERS ==="
+	$BB ls -l /sys/bus/platform/drivers
+
+	echo "=== PHY DEVICES ==="
+	$BB ls -l /sys/class/phy
+
+	echo "=== CLOCKS ==="
+	$BB cat /sys/kernel/debug/clk/clk_summary
+
+	echo "=== REGULATORS ==="
+	$BB cat /sys/kernel/debug/regulator/regulator_summary
+
+	echo "=== INTERRUPTS ==="
+	$BB cat /proc/interrupts
+} >> "$LOG" 2>&1
+
+log()
+{
+	printf '<5>VORTEX_HANDOFF: %s\n' "$*" >/dev/kmsg
+}
+
+setup_usb()
+{
+	[ -n "$UDC" ] || return 1
+
+	cd /config/usb_gadget || return 1
+	$BB mkdir vortexdiag || return 1
+	cd vortexdiag || return 1
+
+	echo 0x0e8d > idVendor
+	echo 0x201c > idProduct
+
+	$BB mkdir -p strings/0x409
+	echo VORTEXV3-DIAG > strings/0x409/serialnumber
+	echo Vortex > strings/0x409/manufacturer
+	echo "Vortex AArch64 Diagnostic" > strings/0x409/product
+
+	$BB mkdir -p configs/c.1/strings/0x409
+
+	# Request the maximum configured USB 2.0 current budget.
+	echo 500 > configs/c.1/MaxPower || return 1
+	echo 0x80 > configs/c.1/bmAttributes || return 1
+	echo "ACM serial" > configs/c.1/strings/0x409/configuration
+
+	$BB mkdir functions/acm.usb0 || return 1
+
+	$BB ln -s functions/acm.usb0 \
+		configs/c.1/acm.usb0 || return 1
+
+	if [ "$RECOVERY_REQ" = "1" ]; then
+		if $BB mkdir functions/mass_storage.0 2>/dev/null; then
+			echo 1 > functions/mass_storage.0/lun.0/removable 2>/dev/null
+			echo 1 > functions/mass_storage.0/lun.0/ro 2>/dev/null
+			$BB ln -s functions/mass_storage.0 \
+				configs/c.1/mass_storage.0 2>/dev/null
+		fi
+		if $BB mkdir functions/ncm.usb0 2>/dev/null; then
+			$BB ln -s functions/ncm.usb0 configs/c.1/ncm.usb0 2>/dev/null || true
+		fi
+	fi
+
+	echo "$UDC" > UDC || return 1
+	return 0
+}
+
+# Which way this boot goes: recovery, charging-only or normal (rules in /bin/vortex-boot-class).
+RECOVERY_REQ=0
+CHARGER_REQ=0
+BOOT_CLASS="normal default"
+if [ -r /bin/vortex-boot-class ]; then
+	. /bin/vortex-boot-class
+	BOOT_CLASS=$(vortex_boot_class "$($BB cat /proc/cmdline)")
+fi
+printf '<5>VORTEX_HANDOFF: boot class %s\n' "$BOOT_CLASS" >/dev/kmsg
+echo "BOOT_CLASS=$BOOT_CLASS" >> "$LOG"
+
+# After a crash or a forced reset, tell before starting Debian: at most 10 s without a key, nothing at all after an
+# orderly restart. It can send this boot to the recovery (10: menu, 11: filesystem check). Any other end of it, a crash
+# or a hang (it ends itself) included, goes on into Debian. Before the USB setup, which differs for the recovery.
+case "$BOOT_CLASS" in
+	normal*)
+		if [ -x /bin/vortex-recovery-ui ]; then
+			notice=0
+			/bin/vortex-recovery-ui --boot-notice >/dev/kmsg 2>&1 || notice=$?
+			case "$notice" in
+				0) ;;
+				10) BOOT_CLASS="recovery notice"; export RECOVERY_START=menu ;;
+				11) BOOT_CLASS="recovery notice"; export RECOVERY_START=filesystem ;;
+				*) printf '<4>VORTEX_HANDOFF: restart notice failed (%s)\n' "$notice" >/dev/kmsg ;;
+			esac
+			printf '<5>VORTEX_HANDOFF: after the notice: %s\n' "$BOOT_CLASS" >/dev/kmsg
+		fi
+		;;
+esac
+
+case "$BOOT_CLASS" in
+	recovery*)
+		RECOVERY_REQ=1
+		if [ -x /bin/vortex-recovery-ui ]; then
+			/bin/vortex-recovery-ui --wait-ready /tmp/recovery.ready >/dev/kmsg 2>&1 &
+		fi
+		;;
+	charger*)
+		# The charger screen also shows a failure to set up USB: start it before the gadget.
+		CHARGER_REQ=1
+		if [ -x /bin/vortex-recovery-ui ]; then
+			/bin/vortex-recovery-ui --charger >/dev/kmsg 2>&1 &
+		fi
+		;;
+esac
+
+if setup_usb >> "$LOG" 2>&1; then
+	USB_READY=1
+	echo "USB gadget configured successfully" >> "$LOG"
+else
+	echo "USB gadget configuration FAILED" >> "$LOG"
+fi
+
+cd /
+$BB sleep 3
+
+{
+	echo "=== UDC STATE ==="
+	for device in /sys/class/udc/*; do
+		[ -d "$device" ] || continue
+		echo "$device"
+		$BB cat "$device/state"
+	done
+
+	echo "=== SERIAL DEVICES ==="
+	$BB ls -l /dev/ttyGS*
+
+	echo "=== DMESG ==="
+	$BB dmesg
+} >> "$LOG" 2>&1
+
+
+
+# Reduce USB logging overhead after initialization.
+echo 4 > /proc/sys/kernel/printk
+
+if [ -w /sys/kernel/debug/dynamic_debug/control ]; then
+	echo 'file drivers/usb/musb/* -p' \
+		> /sys/kernel/debug/dynamic_debug/control
+fi
+
+# Automatically start Debian.
+
+boot_debian()
+{
+
+	[ "$USB_READY" = 1 ] || return 1
+	[ -c /dev/ttyGS0 ] || return 1
+
+	log "Waiting for internal eMMC"
+
+	for i in $($BB seq 1 20); do
+		[ -b /dev/mmcblk0p45 ] && break
+		$BB sleep 1
+	done
+
+	[ -b /dev/mmcblk0p45 ] || return 1
+
+	log "Protecting internal storage"
+
+	for d in /dev/mmcblk*; do
+		[ -b "$d" ] || continue
+		$BB blockdev --setro "$d" || return 1
+	done
+
+	for d in /dev/mmcblk*; do
+		[ -b "$d" ] || continue
+		[ "$($BB blockdev --getro "$d")" = 1 ] || return 1
+	done
+
+	log "Validating Debian root read-only"
+
+	$BB mount -t ext4 -o ro,noload \
+		/dev/mmcblk0p45 /newroot || return 1
+
+	if [ "$($BB cat /newroot/.vortex-emmc-root)" != \
+		"vortex-v3-emmc-root-v1" ]; then
+		log "Invalid root filesystem marker"
+		$BB umount /newroot
+		return 1
+	fi
+
+	if [ ! -x /newroot/sbin/init ]; then
+		log "Missing systemd executable"
+		$BB umount /newroot
+		return 1
+	fi
+
+	$BB chroot /newroot /bin/true || {
+		$BB umount /newroot
+		return 1
+	}
+
+	$BB umount /newroot || return 1
+
+	log "Enabling writes to Debian partition"
+
+	$BB blockdev --setrw /dev/mmcblk0 || return 1
+
+	for d in /dev/mmcblk0p* /dev/mmcblk0boot*; do
+		[ -b "$d" ] || continue
+		$BB blockdev --setro "$d" || return 1
+	done
+
+	$BB blockdev --setrw /dev/mmcblk0p45 || return 1
+
+	for d in /dev/mmcblk*; do
+		[ -b "$d" ] || continue
+		case "$d" in
+			/dev/mmcblk0|/dev/mmcblk0p45)
+				expected=0
+				;;
+			*)
+				expected=1
+				;;
+		esac
+
+		[ "$($BB blockdev --getro "$d")" = "$expected" ] ||
+			return 1
+	done
+
+	log "Mounting validated Debian root"
+
+	$BB mount -t ext4 -o rw,noatime,errors=remount-ro \
+		/dev/mmcblk0p45 /newroot || return 1
+
+	$BB mkdir -p /newroot/var/log
+	$BB cp "$LOG" /newroot/var/log/vortex-arm64-usb-diag.log
+	$BB dmesg > /newroot/var/log/vortex-arm64-handoff.log
+
+	$BB mkdir -p /newroot/dev /newroot/proc \
+		/newroot/sys /newroot/run /newroot/config
+
+	$BB mount -t tmpfs tmpfs /newroot/run || return 1
+
+	# The boot decision, for Debian services (vortex-modem.service): KEY=value lines.
+	{
+		echo "BOOT_CLASS=${BOOT_CLASS%% *}"
+		echo "BOOT_REASON=${BOOT_CLASS#* }"
+		echo "LK_CHARGING=$(vortex_lk_charging "$($BB cat /proc/cmdline)" 2>/dev/null || echo 0)"
+	} > /newroot/run/vortex-boot-class
+	[ ! -e /tmp/restart-notice.ppm ] || $BB cp /tmp/restart-notice.ppm /newroot/run/vortex-restart-notice.ppm
+
+	# Provide a temporary systemd USB console service.
+	$BB mkdir -p /newroot/run/systemd/system/getty.target.wants
+
+	$BB ln -sf /lib/systemd/system/serial-getty@.service \
+		/newroot/run/systemd/system/getty.target.wants/serial-getty@ttyGS0.service
+
+	$BB sync
+
+	log "Starting native Debian systemd"
+
+	# Preserve the USB gadget and existing kernel filesystems.
+	$BB mount --move /config /newroot/config || return 1
+	$BB mount --move /sys /newroot/sys || return 1
+	$BB mount --move /proc /newroot/proc || return 1
+	$BB mount --move /dev /newroot/dev || return 1
+
+	export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+	export SYSTEMD_LOG_TARGET=kmsg
+	export SYSTEMD_LOG_LEVEL=info
+	export SYSTEMD_LOG_COLOR=1
+
+	exec $BB switch_root /newroot /sbin/init \
+		--unit=multi-user.target
+}
+
+if [ -r /etc/vortex-extrd-marker ]; then
+	log "EXTRD_MARKER=$($BB cat /etc/vortex-extrd-marker)"
+else
+	log "EXTRD_MARKER=ABSENT"
+fi
+
+if [ "$CHARGER_REQ" = "1" ]; then
+	log "Charging-only mode ($BOOT_CLASS): Debian is not started, storage stays read-only"
+elif [ "$RECOVERY_REQ" = "1" ]; then
+	log "Unified native recovery requested (latched)"
+else
+	boot_debian
+	log "Debian handoff failed; entering unified native recovery"
+fi
+
+if $BB grep -q ' /newroot ' /proc/mounts; then
+	$BB sync
+	$BB umount /newroot || {
+		log "Root still mounted; manual recovery required"
+	}
+fi
+
+if ! $BB grep -q ' /newroot ' /proc/mounts; then
+	for d in /dev/mmcblk*; do
+		[ -b "$d" ] || continue
+		$BB blockdev --setro "$d"
+	done
+fi
+
+# Start authenticated recovery Dropbear SSH over CDC-NCM (172.16.42.1:22) if bundled.
+# Charging-only mode has no network function on USB, so no SSH.
+[ "$CHARGER_REQ" = "1" ] || /bin/vortex-recovery ssh-start >> "$LOG" 2>&1 || true
+
+# Signal the already-running recovery UI to transition seamlessly from splash to main menu.
+: > /tmp/recovery.ready
+if [ "$RECOVERY_REQ" != "1" ] && [ "$CHARGER_REQ" != "1" ] && [ -x /bin/vortex-recovery-ui ]; then
+	# The restart notice has been shown already.
+	RECOVERY_START=menu /bin/vortex-recovery-ui >/dev/kmsg 2>&1 &
+fi
+
+# Recovery fallback if the handoff returns.
+while :; do
+	if [ -c /dev/ttyGS0 ]; then
+		$BB sh -i \
+			</dev/ttyGS0 >/dev/ttyGS0 2>&1
+	fi
+	$BB sleep 2
+done

@@ -1,0 +1,20 @@
+[Unit]
+Description=Audio of the phone interface (flip-audiod on ALSA)
+Requires=vortex-audio.socket
+After=vortex-audio.socket
+
+[Service]
+# The interface's user: it owns the person's sounds and recordings, and the socket is its own
+User=flip-ui
+Group=flip-ui
+SupplementaryGroups=audio
+ExecStart=/usr/local/sbin/flip-audiod
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX
+TimeoutStopSec=5
+# Debian builds BlueALSA's ALSA plugin with its debug messages on: up to twenty lines on stderr for every sound
+LogFilterPatterns=~ D: bluealsa-pcm\.c:
+Restart=on-failure

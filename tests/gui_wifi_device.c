@@ -48,7 +48,7 @@ int main(void)
     /* An incoming call remains on top; a completed hidden editor leaves on return. */
     apps_open_wifi();settle();pick(1);lv_textarea_set_text(wifi_psk,"synthetic-password");
     setenv("FLIPUI_MOCK_DELAY_MS","1500",1);shell_key(K_OK,1);shell_key(K_OK,0);unsetenv("FLIPUI_MOCK_DELAY_MS");
-    assert(wifi_connecting);update_call(4,"+15550100100");page_t *ring=call_page;
+    assert(wifi_connecting);update_call(4,"+15550100100", NULL);page_t *ring=call_page;
     wifi_deadline=plat_now_ms()+2500;
     while(wifi_connecting && plat_now_ms()<wifi_deadline){plat_poll(20);lv_timer_handler();}
     assert(!wifi_connecting && page_top()==ring && !strcmp(ring->sk_mid,"Answer"));
@@ -63,7 +63,7 @@ int main(void)
  assert(page_top()==messages_after_scan);press(K_POWER);
  /* Switching off under an incoming page stays off when that page closes. */
  apps_open_wifi();settle();list=page_top();wifi_pending_page=list;wifi_connecting=true;
- update_call(4,"+15550100100");wifi_off_done(0,"",NULL);assert(page_top()==call_page);
+ update_call(4,"+15550100100", NULL);wifi_off_done(0,"",NULL);assert(page_top()==call_page);
  call_finished();settle();
  assert(page_top()==list && !list->input_pending && !((struct wifi_list *)list->ctx)->count);
  press(K_POWER);shell_shutdown();plat_shutdown();puts("Wi-Fi identities, saved/open flows, failures and page lifetimes: OK");return 0;

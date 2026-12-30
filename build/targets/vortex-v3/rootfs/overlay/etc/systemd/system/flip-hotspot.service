@@ -1,0 +1,15 @@
+[Unit]
+Description=Mobile data over Wi-Fi (Settings > Hotspot)
+Requires=NetworkManager.service nftables.service
+After=NetworkManager.service nftables.service vortex-radios.service
+# A switch played with must not lock it out
+StartLimitIntervalSec=0
+
+# Started by flip-hotspot start, never by itself. The teardown runs however serve ended, also after a kill.
+[Service]
+Type=notify
+ExecStart=/usr/local/sbin/flip-hotspot serve
+ExecStopPost=/usr/local/sbin/flip-hotspot teardown
+TimeoutStartSec=180
+TimeoutStopSec=150
+UMask=0077

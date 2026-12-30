@@ -44,6 +44,11 @@ E-Label. A value the phone cannot give reads "Unavailable" (stock's word), never
   Bluetooth is on; stock reads it from the running stack too).
 - **Software information**: Kernel version, Software version (the system, "Debian 13.x"), Stock firmware (the stock
   build the vendor parts and modem firmware come from, `ro.build.version.incremental`, for example UPEJ).
+- **Baseband version** (Software information, first, as stock): the modem's `AT+CGMR` without its date, asked with
+  Status's facts; without an answer the row is left out. On the TCL phones it has not been tried.
+- **The Vortex V3** uses the same tools: its ModemManager plugin answers the same commands on the same socket.
+  `vortex-identity` (a service at boot) writes the model and the build number of the stock system on the phone
+  (`ro.build.display.id`, shown as Stock firmware) to `/run/android-props`, where flip-model writes them on a TCL phone.
 - Hardware and Software values come from `flip-settings-info` (a test stands a directory in for `/`); nothing of the
   subscriber is read there.
 - **E-Label**: the last entry, as stock; `*#07#` opens the same page ([regulatory.md](regulatory.md)).
@@ -103,6 +108,7 @@ distributed.
 - On the phone: journeys `about` (each row's value compared with what the phone itself answers; only the Software
   page is published) and `legal` (the phone's notice is exactly what `phone-notice.py` makes from the checkout; order,
   windows, More and Previous, search; the list is published).
+- `build/targets/vortex-v3/tests/test-vortex-identity.sh` (the stock build from an ext4 image, absent, malformed).
 - Captures: 66 and 917 (About phone), 911 to 914 (Hardware and Software information), 915 and 916 (Status), 1025 to
   1036 (Legal info: the list, this system's text, a package's text, the second page, "Text unavailable", "Licences
   unavailable"), light and dark, with synthetic values.

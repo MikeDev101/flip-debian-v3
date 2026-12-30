@@ -1,0 +1,18 @@
+[Unit]
+Description=Wi-Fi and Bluetooth of the Vortex V3
+# Only on the phone, and only with its own calibration and the stock firmware (docs/platform/vortex-v3/IMAGE.md)
+ConditionPathExists=/proc/device-tree/consys@18070000
+ConditionPathExists=/etc/firmware/nvram/WIFI
+ConditionPathExists=/usr/lib/firmware/WIFI_RAM_CODE_6755
+
+[Service]
+ExecStartPre=/usr/local/sbin/vortex-radios load
+ExecStart=/usr/local/sbin/mtk_stp_launcher -m 3 -p /system/etc/firmware/
+ExecStartPost=/usr/local/sbin/vortex-radios start
+ExecStop=/usr/local/sbin/vortex-radios stop
+ExecStopPost=/usr/local/sbin/vortex-radios unload
+TimeoutStartSec=90
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

@@ -39,7 +39,7 @@ def chunks(units, capacity):
     return result
 
 
-def submit_pdus(number, text, reference=None):
+def submit_pdus(number, text, reference=None, report=True):
     """Return (TPDU byte length, full PDU hex) for every SMS segment.
 
     Split on characters, preserving GSM escape pairs and UTF-16 surrogate pairs.
@@ -78,7 +78,8 @@ def submit_pdus(number, text, reference=None):
             length = len(payload)
         # TP-SRR requests an actual delivery report. Acceptance alone is Sent;
         # only a successful status report can change history to Delivered.
-        tpdu = bytes([0x61 if header else 0x21]) + prefix + bytes([0, 0 if gsm else 8, length]) + payload
+        first = (0x41 if header else 0x01) | (0x20 if report else 0)
+        tpdu = bytes([first]) + prefix + bytes([0, 0 if gsm else 8, length]) + payload
         result.append((len(tpdu), (b"\0" + tpdu).hex().upper()))
     return result
 
@@ -170,6 +171,20 @@ def send(number, text, resend=None):
     return "".join(f"+CMGS: {reference}\n" for reference in references) + "OK\n"
 
 
+def control(number, text):
+    """A text of the phone's own to its carrier (visual voicemail): in no history, no report asked for."""
+    at("AT+CMGF=0")
+    try:
+        for length, pdu in submit_pdus(number, text, report=False):
+            if not re.search(r"(?m)^\+CMGS:\s*\d+\s*$", at(f'AT+CMGS={length},"{pdu}"', submits=True)):
+                raise RuntimeError("No SMS confirmation")
+    except Refused:
+        raise
+    except (OSError, RuntimeError) as error:
+        raise Unconfirmed(str(error)) from error
+    return "OK\n"
+
+
 def escaped(value):
     return str(value).replace("\\", "\\\\").replace("\t", "\\t").replace("\r", "\\r").replace("\n", "\\n").replace("\0", "�")
 
@@ -187,9 +202,11 @@ def ui_row(row, full=False):
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ("send", "resend", "list", "list-ui", "show-ui", "delete", "ingest"):
-        raise ValueError("usage: flip-sms send NUMBER TEXT | resend ID | list | list-ui | show-ui ID | delete ID | ingest")
-    if sys.argv[1] not in ("send", "resend"):
+    verbs = ("send", "resend", "control", "list", "list-ui", "show-ui", "delete", "ingest")
+    if len(sys.argv) < 2 or sys.argv[1] not in verbs:
+        raise ValueError("usage: flip-sms send|control NUMBER TEXT | resend ID | list | list-ui | show-ui ID | delete ID | "
+                         "ingest")
+    if sys.argv[1] not in ("send", "resend", "control"):
         store = MessageStore()
         try:
             # unconfirmed: what is not settled stays for the next ingest (the command "ingest" itself says so, exit 3)
@@ -226,7 +243,7 @@ def main():
         else:
             if len(sys.argv) != 4:
                 raise ValueError("Number and message are required")
-            output = send(sys.argv[2], sys.argv[3])
+            output = (control if sys.argv[1] == "control" else send)(sys.argv[2], sys.argv[3])
     sys.stdout.write(output)
 
 

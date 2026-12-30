@@ -16,10 +16,16 @@
 void shell_toast(const char *text);
 struct pending {job_cb cb;void *user;bool active;char command[220];};
 static struct pending requests[120];static unsigned request_count,ussd_sends,cancels;
-static char toast[64];static bool preview;
+static char toast[64];static bool preview,hold_calls;
 void job_run_argv(const char *const argv[],job_cb cb,void *user,bool home);
 void dial_test_argv(const char *const argv[],job_cb cb,void *user,bool home)
 {
+ if(hold_calls && !strcmp(argv[0],"flip-call")) {   /* the radio's side kept pending: answered by reply() */
+  assert(home && request_count<120);
+  struct pending *p=&requests[request_count++];p->cb=cb;p->user=user;p->active=true;p->command[0]=0;
+  for(unsigned i=0;argv[i];i++){if(i)strcat(p->command," ");strncat(p->command,argv[i],60);}
+  return;
+ }
  if(strcmp(argv[0],"flip-voicemail-number")){job_run_argv(argv,cb,user,home);return;}
  /* the call screen's own read of the number (call_name, no owner): this SIM has none; only the dialler's are recorded */
  if(!user){cb(2,"",NULL);return;}
@@ -83,7 +89,7 @@ static void voicemail_flow(void)
  hold(K_1);job=voicemail_checked();shell_key(K_LID,1);shell_key(K_LID,0);
  assert(!requests[job].active && !call_active);home();
  hold(K_1);job=voicemail_checked();page_push("Cover");assert(!requests[job].active);home();
- hold(K_1);job=voicemail_checked();update_call(4,"+15550100107");
+ hold(K_1);job=voicemail_checked();update_call(4,"+15550100107", NULL);
  assert(!requests[job].active && call_active && call_state==4);home();
  hold(K_1);job=voicemail_checked();home();assert(!requests[job].active);
  hold(K_1);job=request_count-1;shell_key(K_LID,1);shell_key(K_LID,0);
@@ -195,6 +201,29 @@ int main(void)
  assert(!strcmp(lv_textarea_get_text(editing->input),"0"));home();
  assert(request_count==typed_requests && !call_active);
  speed_dial();
+ /* End while the dial is still on its way and no call is listed (the call audio or the radio not answering, field
+  * test 2026-12-23): the dial is stopped, the screen ends at once with nothing reported failed, and the radio is
+  * told to end whatever it was placing. Home meanwhile never drops the dial unanswered (it would refuse every later
+  * call action). */
+ {hold_calls=true;
+  number("+15550100100");key(K_CALL);checked(false);unsigned dial=request_count-1;
+  assert(!strcmp(requests[dial].command,"flip-call dial +15550100100") && call_active && call_pending==1);
+  job_cancel_all();assert(requests[dial].active && call_pending==1);
+  toast[0]=0;key(K_SOFT_RIGHT);
+  assert(!requests[dial].active && !call_active && call_state==-1 && !call_pending && !toast[0]);
+  unsigned end=request_count-1;assert(end==dial+1 && !strcmp(requests[end].command,"flip-call hangup"));
+  reply(end,0,"OK\n");assert(!call_active && !toast[0]);home();
+  /* the same with End (the red key), and a hang-up the radio refuses: still no failure shown, the screen gone */
+  number("+15550100100");key(K_CALL);checked(false);dial=request_count-1;
+  shell_key(K_POWER,1);shell_key(K_POWER,0);advance(35);
+  assert(!requests[dial].active && !call_active && !toast[0]);
+  reply(request_count-1,1,"");assert(!call_active && !toast[0]);home();
+  /* a call the radio lists already is ended by its own identity, as before */
+  number("+15550100100");key(K_CALL);checked(false);dial=request_count-1;
+  snprintf(call_origin,sizeof call_origin,"1.7");call_count=1;key(K_SOFT_RIGHT);
+  assert(requests[dial].active && call_ending && !strcmp(requests[request_count-1].command,"flip-call hangup --call 1.7"));
+  reply(request_count-1,0,"OK\n");reply(dial,0,"OK\n");call_finished();home();
+  hold_calls=false;}
  /* Ordinary calls and ALL emergency decisions stay on the real voice route. */
  voice("+15550100100",false);voice("12",false);voice("08",true);voice("911",true);voice("*911",true);voice("#911",true);
  /* Actual shared Service page: first-send state preflight, then the exact code. */
@@ -231,7 +260,7 @@ int main(void)
  c=number("*123#");key(K_CALL);lv_textarea_set_text(c->input,"*124#");checked(false);assert(!service.page && !call_active);home();
  c=number("*123#");key(K_CALL);page_t *cover=page_push("Contacts");checked(false);assert(page_top()==cover && !service.page && !call_active);home();
  /* An incoming call cannot be displaced by a delayed outgoing decision. */
- number("*123#");key(K_CALL);update_call(4,"+15550100100");checked(false);assert(call_active && call_state==4 && !service.page);home();
+ number("*123#");key(K_CALL);update_call(4,"+15550100100", NULL);checked(false);assert(call_active && call_state==4 && !service.page);home();
  /* Multiple dialer pages retain their own field; no global stale textarea. */
  c=number("*123#");page_t *first=c->page;page_push("Contacts");number("*456#");key(K_BACK);page_pop();assert(page_top()==first && !strcmp(lv_textarea_get_text(c->input),"*123#"));
  key(K_CALL);checked(false);assert(service.page && !strcmp(requests[request_count-1].command,"AT+FLIPUSSD=*123#\n"));home();

@@ -60,7 +60,8 @@ static void *preview_page;
 void volume_test_job(const char *const argv[],job_cb cb,void *user,bool finish_on_home)
 {
     if(!strcmp(argv[0],"flip-audio-native") && argv[1] && !strcmp(argv[1],"preview")) {
-        assert(!call_active && !argv[2] && !finish_on_home);
+        /* the chosen ringtone (call_sound), or the built-in tone (no path) when it is Off */
+        assert(!call_active && !finish_on_home && (!argv[2] || (!strncmp(argv[2],"/usr/share/flip/ringtones/",26) && !argv[3])));
         tests_started++;
         preview_done=cb;preview_page=user;
         return;

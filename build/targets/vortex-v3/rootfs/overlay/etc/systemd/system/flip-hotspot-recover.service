@@ -1,0 +1,12 @@
+[Unit]
+Description=Wi-Fi off again after a power cut with the hotspot on
+After=NetworkManager.service vortex-radios.service
+# Made when the hotspot turned Wi-Fi on for itself; removed when it turned it off again
+ConditionPathExists=/etc/flip/hotspot-wifi-was-off
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/flip-hotspot teardown
+
+[Install]
+WantedBy=multi-user.target

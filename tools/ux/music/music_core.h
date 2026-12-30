@@ -105,7 +105,7 @@ struct music_effects {
     void (*pause)(void *context);                                        /* stream-pause; answer: music_control_done */
     void (*resume)(void *context);                                       /* stream-resume; answer: music_control_done */
     void (*changed)(void *context);                                      /* state or song changed: redraw */
-    void (*release_timer)(void *context, bool armed);                    /* 60 s after a pause: music_release() */
+    void (*release_timer)(void *context, bool armed);                    /* MUSIC_RELEASE_MS after a pause: music_release() */
     void (*retry_timer)(void *context, unsigned ms);                     /* 0 cancels; then music_retry() */
     void (*notice)(void *context, const char *text);                     /* one toast */
     long long (*now)(void *context);                                     /* CLOCK_MONOTONIC ms */
@@ -116,6 +116,9 @@ struct music_effects {
 };
 
 #define MUSIC_QUEUE_MAX 20000
+/* How long a paused song keeps its stream, and with it the phone's one sound output: time enough for a second press,
+ * no more, as key sounds and message tones are silent meanwhile. Later it starts again from its place. */
+#define MUSIC_RELEASE_MS 300
 /* Every allocation of the player goes through this (tests make it fail; the player must survive that). */
 extern void *(*music_core_allocate)(size_t size);
 struct music_player {
@@ -148,13 +151,18 @@ bool music_restore(struct music_player *player, const char *const *paths, unsign
 const char *music_current(const struct music_player *player);     /* path or NULL */
 unsigned music_position(const struct music_player *player);
 bool music_active(const struct music_player *player);              /* playing or about to (the status-bar mark) */
+/* A queue may hold stations (http:// or https:// addresses, internet radio) instead of songs (absolute paths). */
+bool music_path_live(const char *path);
+bool music_live(const struct music_player *player);                /* the current one is a station */
 
 void music_toggle(struct music_player *player);                     /* centre key */
 void music_pause(struct music_player *player);
 void music_next(struct music_player *player);                       /* right key / end of a song */
 void music_previous(struct music_player *player);                   /* left key: restart after 5 s, else previous */
 void music_seek(struct music_player *player, unsigned position_ms); /* held left/right released */
-void music_stop(struct music_player *player);                       /* the queue is kept, position 0 */
+void music_stop(struct music_player *player);                       /* over: the stream, the queue and the place in it */
+/* Paused by the person and by nothing else: not by a call, an alarm or a lost connection, after which it goes on. */
+bool music_paused(const struct music_player *player);
 void music_set_mode(struct music_player *player, enum music_mode mode);
 /* The stock seek while left/right is held (MediaPlaybackActivity.scanForward/scanBackward): the position moves
  * 10x real time for the first 5 s of the hold, then 40x. Returns the target for a hold of `held_ms`. */
@@ -171,11 +179,12 @@ void music_call(struct music_player *player, bool active);           /* a call s
  * AsyncRingtonePlayer, CellBroadcastAlertAudio): music pauses and resumes when it is over, where it was. */
 void music_transient(struct music_player *player, bool active);
 void music_headset(struct music_player *player, bool plugged);      /* unplug pauses (AUDIO_BECOMING_NOISY) */
-void music_release(struct music_player *player);                     /* the 60 s pause timer fired */
+void music_release(struct music_player *player);                     /* the pause timer fired */
 void music_retry(struct music_player *player);                       /* the retry timer fired */
 /* The library was rebuilt: songs no longer in it leave the queue, the current one too (see music_song_removed). */
 void music_library_changed(struct music_player *player, const struct music_library *library);
 /* A file was deleted: it leaves the queue. If it was the current song its stream ends now and the queue goes on with
  * the next song in the same state (playing plays, paused stays paused); none left: the queue is empty. */
 void music_song_removed(struct music_player *player, const char *path);
+void music_stations_removed(struct music_player *player);          /* every station leaves the queue, the same way */
 #endif

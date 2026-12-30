@@ -67,11 +67,12 @@ lv_obj_t *contacts_photo(lv_obj_t *parent,const char *number)
     char path[PATH_MAX];if (!c) return NULL;
     photo_path(c->id,path,sizeof path);return page_photo(parent,path,PHOTO_SIDE,false);
 }
-/* stock "Route to voicemail": this caller's calls are ended unanswered by the ring hook; the call screen stays down */
-bool contacts_routes_to_voicemail(const char *number)
+/* A caller routed to voicemail or blocked: the ring hook ends the call unanswered; the call screen stays down */
+bool contacts_call_screened(const char *number)
 {
     if (!book) book=fc_open(store());
-    const fc_contact *c=number && number[0] ? fc_lookup_number(book,number,NULL) : NULL;return c && c->voicemail;
+    const char *emergency=getenv("FLIP_EMERGENCY_CALL");
+    return fc_screen(book,settings_directory(),emergency ? emergency : FC_EMERGENCY_CALL,number)!=FC_RINGS;
 }
 static bool save(void)
 {
@@ -454,29 +455,28 @@ static void detail_option_share(void *user)
 static void detail_option_edit(void *user) {option_edit((void *)(uintptr_t)((struct detail_pick *)user)->id);}
 /* Set ringtone (stock FPContacts quickcontact menu_set_ring_tone): Default (the phone's ringtone), a tone, None.
  * The ring hook asks flip-contacts for the caller's tone. */
-static bool contact_tone_chosen(unsigned index,void *user)
+static int contact_tones[TONES_MAX+2];
+static bool contact_tone_set(int tone,void *user)
 {
     uint32_t id=(uint32_t)(uintptr_t)user;
     if (!fc_get(book,id)) {shell_toast("Contact unavailable");return true;}
-    int tone=!index ? 0 : index<=FLIP_TONES ? (int)index : FC_TONE_SILENT;
     if (fc_ringtone_set(book,id,tone)) {shell_toast("Could not save contacts");return false;}
     return save();                                     /* a failed save reloads the book: the old tone stays */
 }
+static bool contact_tone_chosen(unsigned index,void *user) {return contact_tone_set(contact_tones[index],user);}
+static void contact_tone_added(int number,void *user) {contact_tone_set(number,user);}
 static void detail_option_ringtone(void *user)
 {
     uint32_t id=((struct detail_pick *)user)->id;const fc_contact *c=fc_get(book,id);
     if (!c) {shell_toast("Contact unavailable");return;}
-    int phone=settings_read_int("call_sound",1);char paths[FLIP_TONES+1][48];
-    struct page_sound sounds[FLIP_TONES+2];
-    snprintf(paths[0],sizeof paths[0],"/usr/share/flip/ringtones/%d.wav",phone);
-    sounds[0]=(struct page_sound){"Default",phone>=1 && phone<=FLIP_TONES ? paths[0] : NULL};
-    for (unsigned tone=1;tone<=FLIP_TONES;tone++) {
-        snprintf(paths[tone],sizeof paths[0],"/usr/share/flip/ringtones/%u.wav",tone);
-        sounds[tone]=(struct page_sound){flip_tone_names[tone-1],paths[tone]};
-    }
-    sounds[FLIP_TONES+1]=(struct page_sound){"None",NULL};
-    unsigned selected=c->ringtone==FC_TONE_SILENT ? FLIP_TONES+1 : c->ringtone<=FLIP_TONES ? c->ringtone : 0;
-    page_sound_picker("Ringtone",sounds,FLIP_TONES+2,selected,contact_tone_chosen,(void *)(uintptr_t)id);
+    char phone[160];struct page_sound sounds[TONES_MAX+2];
+    sounds[0]=(struct page_sound){"Default",tone_get(ringtone_choice(),false,phone,sizeof phone,NULL,0) ? phone : NULL};
+    contact_tones[0]=0;
+    unsigned count=tone_rows(sounds,contact_tones,1,1,false),selected=0;
+    sounds[count]=(struct page_sound){"None",NULL};contact_tones[count++]=FC_TONE_SILENT;
+    for (unsigned i=1;i<count;i++) if (contact_tones[i]==c->ringtone) selected=i;
+    page_sound_picker("Ringtone",sounds,count,selected,contact_tone_chosen,(void *)(uintptr_t)id);
+    page_sound_more("Select",contact_tone_added);
 }
 /* stock FPContacts menu_redirect_calls_to_vm / menu_unredirect_calls_to_vm */
 static void detail_option_voicemail(void *user)

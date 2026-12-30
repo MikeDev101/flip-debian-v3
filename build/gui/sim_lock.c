@@ -105,7 +105,7 @@ static struct {
 	bool locked, started;
 	unsigned offs;                 /* plat_screen_offs() when last looked at */
 	long long ask_at;              /* the kind not known (flip-lock failed): asked again from then, every 5 s */
-	void (*after)(bool);           /* a notice chosen while locked: opened once unlocked, forgotten when it goes dark */
+	void (*after)(bool, unsigned); unsigned after_tag;     /* a notice chosen while locked: opened once unlocked, forgotten when it goes dark */
 	unsigned request;              /* the status question in flight */
 	long long wait_until;          /* wrong tries: no entry before this (flip-lock "wait N") */
 	int shown_wait;                /* seconds the countdown last said */
@@ -400,7 +400,7 @@ static bool flow_key(page_t *p, int code)
 	struct flow *f = p->ctx;
 	bool guard = is_guard(f);
 	if (guard && (code == K_CALL || code == K_SOFT_LEFT)) { emergency(p); return true; }
-	if (code == K_MESSAGES || code == K_CONTACTS || code == K_CAMERA) return guard;
+	if (code == K_MESSAGES || code == K_CONTACTS || code == K_CAMERA || code == K_BROWSER || code == K_MAIL) return guard;
 	if (f->sending) return true;
 	/* the phone lock while wrong tries make it wait (or before its kind is known): nothing is typed or tried */
 	if (f->purpose == SCREEN_UNLOCK && (screen.wait_until > plat_now_ms() || screen.kind <= 0)) return true;
@@ -558,9 +558,9 @@ static void guard_update(void)
 	struct flow *f = &sim.guard;
 	if (!guard_wanted()) {
 		if (f->page) flow_close(f, NULL);
-		void (*after)(bool) = screen.after;
+		void (*after)(bool, unsigned) = screen.after;
 		screen.after = NULL;
-		if (after) after(true);
+		if (after) after(true, screen.after_tag);
 		return;
 	}
 	int purpose = guard_purpose();
@@ -590,18 +590,11 @@ static void screen_status_query(void)
 	screen.request = serial_next++;
 	job_run_argv(lock_status, screen_status_done, token(screen.request, JOB_SCREEN), false);
 }
-static bool credential_exists(void)
-{
-	const char *dir = getenv("FLIP_LOCK_DIR");
-	char path[512];
-	snprintf(path, sizeof path, "%s/credential", dir ? dir : "/var/lib/flip/lock");
-	return access(path, F_OK) == 0;
-}
 static void screen_tick(void)
 {
 	if (!screen.started) {                       /* at start: locked when a credential exists, before anything is asked */
 		screen.started = true;
-		if (credential_exists()) { screen.locked = true; screen_status_query(); }
+		if (plat_file_exists("FLIP_LOCK_DIR", "/var/lib/flip/lock", "credential")) { screen.locked = true; screen_status_query(); }
 		else screen.kind = 0;
 	}
 	/* The main display went dark (lid, timeout, power key) outside a call: locked when it comes back (stock keyguard
@@ -664,7 +657,7 @@ void sim_lock_tick(void)
 	if (guard_wanted() != (sim.guard.page && !sim.guard.closing)) guard_update();
 }
 
-void sim_lock_after_unlock(void (*open)(bool open)) { screen.after = open; }
+void sim_lock_after_unlock(void (*open)(bool open, unsigned tag), unsigned tag) { screen.after = open; screen.after_tag = tag; }
 /* Settings > Notifications, stock "Notifications on lock screen" and "Sensitive notifications" (both on by default):
  * what notices, the outer display and the counters show while the phone lock is engaged (lid closed included). */
 bool lock_hides_notifications(void) { return phone_locked() && !settings_read_int("lock_notifications", 1); }

@@ -1,0 +1,11 @@
+[Unit]
+Description=Mobile data as the switches say
+After=NetworkManager.service ModemManager.service
+# A switch played with must not lock it out
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/vortex-mobile-data
+TimeoutStartSec=180
+UMask=0077

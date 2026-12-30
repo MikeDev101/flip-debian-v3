@@ -1,0 +1,97 @@
+A computer that configures the phone again before it has read the last change does not end the program (which would take the whole
+gadget, ADB with it, off USB), nor leave it without its transfer thread.
+
+diff --git a/src/usb_gadget.c b/src/usb_gadget.c
+index 4558568..af29421 100644
+--- a/src/usb_gadget.c
++++ b/src/usb_gadget.c
+@@ -25,6 +25,7 @@
+ 
+ // GadgetFS support : Main inspiration from Grégory Soutadé (http://blog.soutade.fr/post/2016/07/create-your-own-usb-gadget-with-gadgetfs.html)
+ 
++#define _GNU_SOURCE	// pthread_timedjoin_np
+ #include "buildconf.h"
+ 
+ #include <endian.h>
+@@ -740,6 +741,32 @@ end:
+ 	return 1;
+ }
+ 
++// Stop the main rx thread, whatever it waits for.
++static void stop_io_thread(usb_gadget * ctx)
++{
++	struct timespec until;
++
++	ctx->stop = 1;
++	while( !ctx->thread_not_started )
++	{
++		if(mtp_context->transferring_file_data)
++			mtp_context->cancel_req = 2;
++		pthread_kill(ctx->thread, SIGUSR1);
++		clock_gettime(CLOCK_REALTIME, &until);
++		until.tv_nsec += 10000000;
++		if( until.tv_nsec >= 1000000000 )
++		{
++			until.tv_sec++;
++			until.tv_nsec -= 1000000000;
++		}
++		if( pthread_timedjoin_np(ctx->thread, NULL, &until) != ETIMEDOUT )
++			ctx->thread_not_started = 1;
++	}
++	mtp_context->cancel_req = 0;
++	mtp_context->transferring_file_data = 0;
++	ctx->stop = 0;
++}
++
+ // Function FS mode handler
+ int handle_ffs_ep0(usb_gadget * ctx)
+ {
+@@ -753,7 +780,8 @@ int handle_ffs_ep0(usb_gadget * ctx)
+ 	timeout.tv_sec = 40;
+ 	timeout.tv_usec = 0;
+ 
+-	while (!ctx->stop)
++	// ctx->stop is for the rx thread, which sets it at its own end too: that is no reason to give up the USB function
++	while (!shutdown_requested)
+ 	{
+ 		FD_ZERO(&read_set);
+ 		FD_SET(ctx->usb_device, &read_set);
+@@ -805,6 +833,9 @@ int handle_ffs_ep0(usb_gadget * ctx)
+ 			case FUNCTIONFS_ENABLE:
+ 				PRINT_DEBUG("EP0 FFS ENABLE");
+ 
++				// The kernel drops a DISABLE that was not read before this event: the old thread is still there then
++				stop_io_thread(ctx);
++
+ 				if (ctx->ep_handles[EP_DESCRIPTOR_IN] <= 0)
+ 				{
+ 					status = init_eps(ctx,1);
+@@ -826,26 +857,8 @@ int handle_ffs_ep0(usb_gadget * ctx)
+ 				timeout.tv_sec = 0;
+ 				timeout.tv_usec = 0;
+ 
+-				// Stop the main rx thread.
+-				ctx->stop = 1;
+-				if( !ctx->thread_not_started )
+-				{
+-					if(mtp_context->transferring_file_data)
+-					{
+-						if(!pthread_mutex_lock(&mtp_context->cancel_mutex))
+-						{
+-							mtp_context->cancel_req = 2;
+-							pthread_kill(ctx->thread, SIGUSR1);
+-							pthread_mutex_unlock(&mtp_context->cancel_mutex);
+-						}
+-						usleep(1000);
+-					}
+-
+-					pthread_join(ctx->thread, NULL);
+-					ctx->thread_not_started = 1;
+-				}
+-				// But don't close the endpoints !
+-				ctx->stop = 0;
++				// Stop the main rx thread. But don't close the endpoints !
++				stop_io_thread(ctx);
+ 
+ 				// Drop the file system db
+ 				if ( !pthread_mutex_lock( &mtp_context->inotify_mutex ) )

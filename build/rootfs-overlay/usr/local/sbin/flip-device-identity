@@ -8,9 +8,13 @@ tool writes no file and no log.
     flip-device-identity status    imei     the phone's IMEI (the modem's AT+CGSN)
                                    iccid    the SIM's ICCID (the modem's AT+ICCID?)
                                    ims      "Registered" or "Not registered" (AT+CIREG?); empty when not known
+                                   baseband the modem's firmware (AT+CGMR)
     flip-device-identity label     the E-Label's rows (*#07#; docs/ui/regulatory.md), in stock's order: model,
                                    manufactured (proinfo's date code as YYYYMMDD), cu_reference, bt_declaration,
-                                   fcc_id, serial (ro.serialno, or the IMEI where stock shows that), imei, canada_ic
+                                   fcc_id, serial (ro.serialno, or the IMEI where stock shows that), imei, canada_ic,
+                                   then hac, sar_head, sar_body and part15 (the FCC's statement). The date, CU
+                                   reference and Bluetooth declaration are not named on a model whose label has none
+                                   (its table row); what could not be read, or another model's alone has, is empty.
 """
 import os
 import re
@@ -22,6 +26,10 @@ from flip_device import LABEL, PROPS, TRACE, label, prop
 from sim_reader import SimReader, radio_query, radio_status
 from voicemail_number import decode_adn
 
+PROINFO = '/dev/disk/by-partlabel/proinfo'
+PART15 = ('This device complies with part 15 of the FCC Rules. Operation is subject to the following two conditions: '
+          '(1) This device may not cause harmful interference, and (2) this device must accept any interference '
+          'received, including interference that may cause undesired operation.')          # 47 CFR 15.19(a)(3)
 RECORDS = 4          # EF_MSISDN seldom has more; a missing record ends the search
 
 
@@ -50,13 +58,16 @@ def imei(query):
 
 def status_facts(query):
     """The Status page's facts. Each from its own answer: one that fails leaves the others."""
-    facts = {'imei': imei(query), 'iccid': '', 'ims': ''}
+    facts = {'imei': imei(query), 'iccid': '', 'ims': '', 'baseband': ''}
     found = re.search(r'(?m)^\+ICCID:\s*"?([0-9A-Fa-f]{18,22})"?\s*$', ask(query, 'AT+ICCID?'), re.ASCII)
     if found:
         facts['iccid'] = found[1].upper().rstrip('F')
     found = re.search(r'(?m)^\+CIREG:\s*\d+,\s*([012])\b', ask(query, 'AT+CIREG?'), re.ASCII)
     if found:
         facts['ims'] = 'Registered' if found[1] == '1' else 'Not registered'
+    found = re.search(r'(?m)^(?:\+CGMR:\s*)?"?(MOLY\.[0-9A-Za-z._-]{1,40})', ask(query, 'AT+CGMR'), re.ASCII)
+    if found:
+        facts['baseband'] = found[1]                # as Android's gsm.version.baseband: without the build's date
     return facts
 
 
@@ -81,15 +92,32 @@ def boot_serial(cmdline='/proc/cmdline'):
     return found[-1] if found and re.fullmatch(r'[0-9A-Za-z]{1,32}', found[-1]) else ''
 
 
-def label_facts(query, props=PROPS, trace=TRACE, table=LABEL, cmdline='/proc/cmdline'):
-    """The E-Label's rows, in stock TctElabelInfoActivity's order. The fixed ones from this model's row of the table
-    (fcc_id, bt_declaration, canada_ic; flip_device.label), the date code and the CUREF as flip-model read them
-    from proinfo, the serial number and the IMEI of this phone. A fact that cannot be read is empty."""
+def proinfo_serial(path=PROINFO):
+    """The serial number (MediaTek's barcode) at the start of proinfo, ended by a NUL: what the stock lk passes on."""
+    try:
+        with open(path, 'rb') as source:
+            found = re.match(rb'([0-9A-Za-z]{1,32})\0', source.read(64))
+    except OSError:
+        return ''
+    return found[1].decode('ascii') if found else ''
+
+
+def label_facts(query, props=PROPS, trace=TRACE, table=LABEL, cmdline='/proc/cmdline', proinfo=PROINFO):
+    """The E-Label's rows, in stock TctElabelInfoActivity's order, then what only other phones' labels have. The fixed
+    ones from this model's row of the table (flip_device.label), the date code and the CUREF as flip-model read them
+    from proinfo, the serial number and the IMEI of this phone. A fact that cannot be read is empty; of the
+    rows with a word for that, one this model's label does not have is left out."""
     fixed, number = label(props, table), imei(query)
-    return {'model': prop('ro.product.model', '', props), 'manufactured': manufactured(prop('ro.tct.trace.datahdt', '', trace)),
+    serial = {'imei': lambda: number, 'proinfo': lambda: proinfo_serial(proinfo)}.get(fixed.get('serial'), lambda: boot_serial(cmdline))
+    facts = {'model': prop('ro.product.model', '', props), 'manufactured': manufactured(prop('ro.tct.trace.datahdt', '', trace)),
             'cu_reference': prop('ro.tct.curef', '', trace), 'bt_declaration': fixed.get('bt_declaration', ''),
-            'fcc_id': fixed.get('fcc_id', ''), 'serial': number if fixed.get('serial') == 'imei' else boot_serial(cmdline),
-            'imei': number, 'canada_ic': fixed.get('canada_ic', '')}
+            'fcc_id': fixed.get('fcc_id', ''), 'serial': serial(),
+            'imei': number, 'canada_ic': fixed.get('canada_ic', ''), 'hac': fixed.get('hac', ''), 'sar_head': fixed.get('sar_head', ''),
+            'sar_body': fixed.get('sar_body', ''), 'part15': PART15 if fixed.get('part15') else ''}
+    for key, row in (('bt_declaration', 'bt_declaration'), ('manufactured', 'trace'), ('cu_reference', 'trace')):
+        if fixed and not fixed[row]:
+            del facts[key]
+    return facts
 
 
 def identity(query, status):

@@ -1,0 +1,18 @@
+#!/bin/sh
+# vortex-gpu-run PROGRAM...   start a program that draws with the graphics chip. Every other program draws with the
+# processor. The chip gives wrong results with eight programs at once, so only six get it; the next ones, and all when
+# the chip is off, start as usual.
+if [ -w /dev/dri/renderD128 ] && [ -w /run/vortex-gpu ]; then
+	for n in 1 2 3 4 5 6; do
+		exec 9>/run/vortex-gpu/$n
+		if flock -n 9; then
+			export LD_LIBRARY_PATH=/opt/vortex-gpu/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+			export VK_DRIVER_FILES=/opt/vortex-gpu/share/vulkan/icd.d/powervr_mesa_icd.cortex-a53.json
+			# not certified on this chip; Mesa refuses it otherwise
+			export PVR_I_WANT_A_BROKEN_VULKAN_DRIVER=1 MESA_LOADER_DRIVER_OVERRIDE=zink
+			exec "$@"
+		fi
+	done
+	exec 9>&-
+fi
+exec "$@"

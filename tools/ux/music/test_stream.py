@@ -5,13 +5,17 @@ decoding synthetic files with the phone's own ARM flip-ffmpeg (qemu-user via bin
     python3 -B tools/ux/music/test_stream.py [-v]          MUSIC_AUDIOD=<another flip-audiod.c>
 What reaches the "speaker" is captured (FLIP_AUDIO_TEST_PCM) and compared with the file decoded on the host."""
 import array
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import math
 import os
 from pathlib import Path
+import shutil
 import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import unittest
 
@@ -19,6 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import music_test_support as support
 
 SECOND = 48000 * 4
+STATIONS = str(support.ROOT / "tools/ux/radio/flip-stations")
+LIVE_FFMPEG = os.environ.get("LIVE_FFMPEG") or shutil.which("ffmpeg")
 
 
 class Base(unittest.TestCase):
@@ -235,11 +241,6 @@ class Helper(Base):
                 path = support.synth(self.dir, "tone-" + name + extension, 3, codec, {"title": "Synthetic " + name})
                 self.pcm.unlink(missing_ok=True)
                 done = self.play(path)
-                if name == "flac" and "flac" not in os.environ.get("MUSIC_FFMPEG", ""):
-                    # The phone's flip-ffmpeg has no FLAC demuxer: a clean refusal.
-                    self.assertEqual((done.returncode, done.stdout), (3, "ERROR cannot decode\n"))
-                    results[name] = "refused (no demuxer)"
-                    continue
                 self.assertEqual(done.returncode, 0, done.stdout)
                 self.assertRegex(done.stdout, r"^PLAYING [0-9]+\nOK\n$")
                 heard, expected = self.pcm.read_bytes(), reference(path)
@@ -253,8 +254,6 @@ class Helper(Base):
     def test_seek_lands_where_asked(self):
         errors = {}
         for name, (extension, codec) in support.FORMATS.items():
-            if name == "flac" and "flac" not in os.environ.get("MUSIC_FFMPEG", ""):
-                continue
             with self.subTest(format=name):
                 path = support.synth(self.dir, "seek-" + name + extension, 6, codec)
                 full = reference(path)
@@ -265,9 +264,10 @@ class Helper(Base):
                     lag, score = lag_ms(full, self.pcm.read_bytes(), expected_ms=offset)
                     self.assertGreater(score, 0.98)
                     errors.setdefault(name, []).append(lag - offset)
-                    # docs/ui/music-player.md: ± 100 ms. KNOWN DEFECT: FLAC inside Ogg misses it (measured -235 to
-                    # +286 ms with this FFmpeg; README "Seek accuracy"); only a gross error fails it here.
-                    self.assertLess(abs(lag - offset), 1000 if name == "flac-in-ogg" else 100, (name, offset, lag))
+                    # docs/ui/music-player.md: ± 100 ms. A bare AC-3 file has no index: FFmpeg guesses the place from
+                    # the bit rate (measured +371 ms), so only a gross error fails it here. WMA starts at a packet of its
+                    # file, up to half a second early (measured -49 to -390 ms).
+                    self.assertLess(abs(lag - offset), {"ac3": 1000, "wma": 500}.get(name, 100), (name, offset, lag))
         print("\n  seek error ms: " + "; ".join("%s %s" % (k, ",".join("%+.1f" % e for e in v)) for k, v in errors.items()), file=sys.stderr)
 
     def test_a_file_that_cannot_be_decoded(self):
@@ -518,6 +518,184 @@ class StreamHelper(Base):
         self.assertEqual(done.returncode, 0, done.stdout)
 
 
+class Station(BaseHTTPRequestHandler):
+    """A synthetic station: /live[/title...] sends the MP3 with ICY titles, the other paths fail as stations do."""
+    protocol_version = "HTTP/1.0"
+    TITLES = {"plain": "StreamTitle='Test Artist - First Tune';StreamUrl='http://x.example/';".encode(),
+              "quote": "StreamTitle='Don't Stop - It's 5 o'clock';StreamUrl='';".encode(),
+              "latin": "StreamTitle='Caf\xe9 M\xfcller - \xdcber';".encode("latin-1"),
+              "utf8": "StreamTitle='Café Müller - Über';".encode(),
+              "long": ("StreamTitle='" + "é" * 300 + "';").encode(),
+              "hostile": b"StreamTitle='\x1b[31mRed\x07 \x01OK';"}
+
+    LISTS = {"list.m3u": "#EXTM3U\n#EXTINF:-1,Test\nhttp://HOST/live/plain\n", "near.M3U": "live/plain\n",
+             "list.pls": "[playlist]\nNumberOfEntries=1\nFile1=http://HOST/live/plain\nTitle1=Test\n",
+             "list.asx": '<asx version="3.0"><entry><ref href="http://HOST/live/plain?a=1&amp;b=2" /></entry></asx>',
+             "list.xspf": "<playlist><trackList><track><location>http://HOST/live/plain</location></track></trackList></playlist>",
+             "empty.m3u": "#EXTM3U\n", "local.m3u": "file:///etc/passwd\n"}
+
+    def log_message(self, *_): pass
+
+    def do_GET(self):
+        self.server.seen.append((self.path, self.headers.get("Icy-MetaData")))
+        kind, _, detail = self.path.strip("/").partition("/")
+        if kind == "missing": self.send_error(404); return
+        if kind == "moved": self.send_response(302); self.send_header("Location", "/live/plain"); self.end_headers(); return
+        if kind.partition("?")[0] in self.LISTS:
+            self.send_response(200); self.end_headers()
+            self.wfile.write(self.LISTS[kind.partition("?")[0]].replace("HOST", "127.0.0.1:%d" % self.server.server_port).encode()); return
+        if kind == "file":                                    # what another server sends: whole, whatever its format
+            self.send_response(200); self.end_headers(); self.wfile.write((self.server.files / detail).read_bytes()); return
+        if kind == "page":
+            self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(b"<html>gone</html>"); return
+        self.send_response(200); self.send_header("Content-Type", "audio/mpeg"); self.send_header("icy-name", "Test Radio")
+        with_titles = self.headers.get("Icy-MetaData") == "1" and detail
+        if with_titles: self.send_header("icy-metaint", "8000")
+        self.end_headers()
+        if kind == "silent": self.server.release.wait(30); return
+        if kind == "endless": self.endless(); return
+        data = self.server.sound
+        try:
+            for at in range(0, len(data), 8000):
+                part = data[at:at + 8000]; self.wfile.write(part)
+                if with_titles and len(part) == 8000:
+                    title = self.TITLES[detail.partition("?")[0]] if at == 0 else b""
+                    blocks = (len(title) + 15) // 16
+                    self.wfile.write(bytes([blocks]) + title.ljust(blocks * 16, b"\0"))
+            self.wfile.flush()
+            if kind == "stalls": self.server.release.wait(30)
+        except (BrokenPipeError, ConnectionResetError): pass
+
+    def endless(self):
+        """In real time after 3 s at once, as stations send; silent for good, but open, once the network of it is gone."""
+        number = sum(path == "/endless" for path, _ in self.server.seen); at, started = 0, time.monotonic()
+        data, rate = self.server.sound, len(self.server.sound) / 4
+        try:
+            while not self.server.release.is_set():
+                if number <= self.server.gone: self.server.release.wait(60); return
+                if at < (time.monotonic() - started + 3) * rate: self.wfile.write(data[at % len(data):][:1000]); at += len(data[at % len(data):][:1000])
+                else: time.sleep(.02)
+        except (BrokenPipeError, ConnectionResetError): pass
+
+
+class Live(Base):
+    """flip-music live on a local synthetic station, received by this computer's FFmpeg (the phone's is built from the same
+    source series, tools/build-media.sh; LIVE_FFMPEG=<program> tests another)."""
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.sound = support.synth(cls.build.name, "station.mp3", 4, support.FORMATS["mp3"][1]).read_bytes()
+
+    def setUp(self):
+        super().setUp()
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Station); self.server.daemon_threads = True
+        self.server.sound, self.server.seen, self.server.release = self.sound, [], threading.Event()
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.server.release.set(); self.server.shutdown(); self.server.server_close()
+        super().tearDown()
+
+    def start(self, path, env=None, arguments=()):
+        environment = dict(os.environ, FLIP_AUDIO_SOCK=str(self.daemon.socket), FLIP_FFMPEG_LIVE=LIVE_FFMPEG, FLIP_STATIONS=STATIONS, FLIP_AUDIO_NATIVE="/bin/false")
+        environment.update(env or {})
+        url = path if "://" in path else "http://127.0.0.1:%d%s" % (self.server.server_port, path)
+        return subprocess.Popen([self.helper, "live", *arguments, url], env=environment, stdout=subprocess.PIPE, text=True)
+
+    def play(self, path, env=None, timeout=30):
+        process = self.start(path, env); out, _ = process.communicate(timeout=timeout)
+        return process.returncode, out.splitlines()
+
+    def test_a_station_plays_whole_with_its_name_and_titles(self):
+        status, lines = self.play("/live/plain")
+        self.assertEqual(status, 0, lines)
+        self.assertIn("STATION Test Radio", lines); self.assertIn("TITLE Test Artist - First Tune", lines)
+        self.assertEqual(lines[-1], "OK")
+        self.assertEqual(sum(line.startswith("PLAYING ") for line in lines), 1)
+        self.assertGreaterEqual(self.pcm.stat().st_size, 3.9 * SECOND)
+        self.assertEqual(self.server.seen[0], ("/live/plain", "1"))
+
+    def test_titles_as_stations_send_them(self):
+        for kind, wanted in (("quote", "Don't Stop - It's 5 o'clock"), ("latin", "Café Müller - Über"), ("utf8", "Café Müller - Über"),
+                             ("long", "é" * 100), ("hostile", "?[31mRed? ?OK")):
+            with self.subTest(kind=kind):
+                titles = [line[6:] for line in self.play("/live/" + kind)[1] if line.startswith("TITLE ")]
+                self.assertEqual(titles, [wanted])
+
+    def test_redirects_and_lists_are_followed(self):
+        for path in ("/moved", "/list.m3u", "/near.M3U?now=1", "/list.pls", "/list.asx", "/list.xspf"):
+            with self.subTest(path=path):
+                status, lines = self.play(path); self.assertEqual((status, lines[-1]), (0, "OK"), lines)
+
+    def test_any_format_and_lists_of_pieces(self):
+        """No format is refused, HLS included: 4 s of sound each, heard whole."""
+        self.server.files = self.dir
+        for name, (extension, codec) in support.FORMATS.items():
+            if extension == ".wav" or name == "alac": continue
+            support.synth(self.dir, "live-" + name + extension, 4, codec)
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(self.dir / "live-aac.m4a"), "-c", "copy", "-f", "hls", "-hls_time", "1", "-hls_list_size", "0",
+                        str(self.dir / "pieces.m3u8")], check=True)
+        for path in sorted(p.name for p in self.dir.glob("live-*")) + ["pieces.m3u8"]:
+            with self.subTest(path=path):
+                self.pcm.unlink(missing_ok=True)
+                status, lines = self.play("/file/" + path); self.assertEqual((status, lines[-1]), (0, "OK"), lines)
+                self.assertGreaterEqual(self.pcm.stat().st_size, 3.8 * SECOND)
+
+    def test_an_address_that_does_not_play(self):
+        with socket.socket() as closed:
+            closed.bind(("127.0.0.1", 0)); refused = "http://127.0.0.1:%d/" % closed.getsockname()[1]
+        for path in ("/missing", "/page", "/empty.m3u", "/local.m3u", refused):
+            with self.subTest(path=path):
+                status, lines = self.play(path); self.assertEqual((status, lines[-1]), (3, "ERROR cannot decode"), lines)
+
+    def test_a_silent_connection_is_given_up(self):
+        started = time.monotonic(); status, lines = self.play("/silent", {"FLIP_MUSIC_STALL_MS": "1200"})
+        self.assertEqual((status, lines[-1]), (3, "ERROR cannot decode"), lines); self.assertLess(time.monotonic() - started, 6)
+        status, lines = self.play("/stalls", {"FLIP_MUSIC_STALL_MS": "1200"})
+        self.assertEqual((status, lines[-1]), (5, "ERROR decoder failed"), lines)
+        self.assertGreaterEqual(self.pcm.stat().st_size, 3 * SECOND)      # everything that came was heard first
+
+    def test_a_station_that_was_heard_is_given_up_sooner(self):
+        """Found on the phone: 20 s of silence at every change of network. 4 s of sound, then at most 5 s."""
+        started = time.monotonic(); status, lines = self.play("/stalls")
+        self.assertEqual((status, lines[-1]), (5, "ERROR decoder failed"), lines); self.assertLess(time.monotonic() - started, 14)
+
+    @unittest.skipIf(subprocess.run(["unshare", "-Urn", "true"], capture_output=True).returncode, "no network namespaces here")
+    def test_a_change_of_network_is_not_heard(self):
+        """In a network of its own (unshare): Wi-Fi's route goes, mobile data's stays; then Wi-Fi comes back."""
+        done = subprocess.run(["unshare", "-Urn", sys.executable, "-B", __file__, "--networks", self.helper, str(self.daemon.socket),
+                               str(self.pcm), str(self.tmp.name)], input=self.sound, capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.decode()[-2000:])
+        seen = json.loads(done.stdout)
+        self.assertEqual(seen["joined"], [1, 2, 3, 3])     # once for each change, none for a route that changes nothing
+        self.assertEqual(seen["playing"], 1); self.assertEqual(seen["status"], 2)
+        self.assertGreater(min(seen["seconds"]), 0.6, seen)       # sound in every second, the changes included
+        self.assertEqual(self.pcm.stat().st_size % 4, 0)
+
+    def test_a_stop_leaves_nothing_behind(self):
+        for how in ("term", "stream-stop"):
+            with self.subTest(how=how):
+                token = ("7" if how == "term" else "8") * 32
+                process = self.start("/stalls", arguments=("--session", token))
+                while not process.stdout.readline().startswith("PLAYING "): self.assertIsNone(process.poll())
+                receivers = [pid for pid in os.listdir("/proc") if pid.isdigit() and self.parent(pid) == process.pid]
+                self.assertTrue(receivers)
+                if how == "term": process.terminate()
+                else: self.assertEqual(self.daemon.request("S:%s stream-stop" % token), b"OK\n")
+                process.communicate(timeout=10); self.assertEqual(process.returncode, 2)
+                for pid in receivers: self.assertFalse(os.path.exists("/proc/" + pid))
+
+    @staticmethod
+    def parent(pid):
+        try: return int(Path("/proc/%s/stat" % pid).read_text().rpartition(")")[2].split()[1])
+        except (OSError, IndexError, ValueError): return -1
+
+    def test_only_web_addresses(self):
+        for url in ("file:///etc/passwd", "/etc/passwd", "-", "ftp://x.example/"):
+            process = subprocess.run([self.helper, "live", url], capture_output=True, timeout=5)
+            self.assertEqual(process.returncode, 64, url)
+
+
 class ProductionLimits(unittest.TestCase):
     def test_the_decoder_runs_bounded(self):
         """The production helper (no host-test define) limits the decoder's address space and CPU time."""
@@ -539,5 +717,34 @@ class ProductionLimits(unittest.TestCase):
                 daemon.close()
 
 
+def networks(helper, audio, pcm, home):
+    """The inside of test_a_change_of_network_is_not_heard: prints what the station and the speaker saw."""
+    def ip(*words): subprocess.run(["ip", *words], check=True)
+    ip("link", "set", "lo", "up")
+    for name, address, metric in (("wifi0", "10.1.0.2", "600"), ("lte0", "10.2.0.2", "700")):
+        ip("link", "add", name, "type", "dummy"); ip("address", "add", address + "/24", "dev", name); ip("link", "set", name, "up")
+        ip("route", "add", "default", "dev", name, "src", address, "metric", metric)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Station); server.daemon_threads = True
+    server.sound, server.seen, server.release, server.gone = sys.stdin.buffer.read(), [], threading.Event(), 0
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    output = Path(home, "said").open("w+")
+    process = subprocess.Popen([helper, "live", "http://127.0.0.1:%d/endless" % server.server_port], stdout=output,
+                               env=dict(os.environ, FLIP_AUDIO_SOCK=audio, FLIP_FFMPEG_LIVE=LIVE_FFMPEG, FLIP_STATIONS=STATIONS, FLIP_AUDIO_NATIVE="/bin/false"))
+    while "PLAYING" not in Path(home, "said").read_text(): time.sleep(.05)
+    joined, seconds, size = [], [], Path(pcm).stat().st_size
+    def listen(count):
+        nonlocal size
+        for _ in range(count):
+            time.sleep(1); now = Path(pcm).stat().st_size; seconds.append(round((now - size) / SECOND, 2)); size = now
+        joined.append(len(server.seen))
+    listen(3)
+    server.gone = 1; ip("route", "del", "default", "dev", "wifi0"); listen(12)
+    server.gone = 2; ip("route", "add", "default", "dev", "wifi0", "src", "10.1.0.2", "metric", "600"); listen(12)
+    ip("route", "add", "default", "dev", "lte0", "src", "10.2.0.2", "metric", "900"); listen(3)      # changes nothing
+    process.terminate(); status = process.wait(10); server.release.set()
+    print(json.dumps({"joined": joined, "seconds": seconds, "status": status, "playing": Path(home, "said").read_text().count("PLAYING")}))
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--networks"]: networks(*sys.argv[2:]); sys.exit()
     unittest.main()

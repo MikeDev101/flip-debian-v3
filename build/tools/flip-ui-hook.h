@@ -48,8 +48,9 @@ struct ui_hook_program {
 #define UI_HOOK_LIST(name, ...) static const char *const name[] = {__VA_ARGS__, NULL}
 UI_HOOK_LIST(ui_hook_wifi, "up", "down", "scan", "saved", "forget", "join", "connect", "reconnect");
 UI_HOOK_LIST(ui_hook_hotspot, "status", "start", "stop", "set");
+UI_HOOK_LIST(ui_hook_usb, "set");
 UI_HOOK_LIST(ui_hook_bt, "up", "down");
-UI_HOOK_LIST(ui_hook_bt_peers, "list", "pair", "connect", "disconnect", "forget");
+UI_HOOK_LIST(ui_hook_bt_peers, "scan", "list", "saved", "targets", "visible", "autoconnect", "pair", "connect", "disconnect", "forget");
 UI_HOOK_LIST(ui_hook_flight, "apply");
 UI_HOOK_LIST(ui_hook_nitz, "--apply", "--set-time", "--set-zone");
 UI_HOOK_LIST(ui_hook_modem, "-c-");
@@ -58,10 +59,13 @@ UI_HOOK_LIST(ui_hook_sms, "delete");
 UI_HOOK_LIST(ui_hook_identity, "", "status", "label");   /* About phone; label: the E-Label (*#07#) */
 /* flip-message: only these reach the modem; its other verbs touch only the person's store (the GUI's user's) */
 UI_HOOK_LIST(ui_hook_message, "send", "resend", "download");
-UI_HOOK_LIST(ui_hook_scan, "--timeout", "10", "scan", "on");
+/* visual voicemail; not "texts": the carrier's, from the message store */
+UI_HOOK_LIST(ui_hook_vvm, "open", "on", "again", "off", "heard", "delete");
 UI_HOOK_LIST(ui_hook_wpa, "-i", "wlan0", "status");
 /* the camera's owner (root: it starts the stock camera HAL): its control socket and frame memory as 3 and 4 */
 UI_HOOK_LIST(ui_hook_camera, "3", "4");
+/* the browser's starter: the same two, and the picture's size (flip-web-protocol.h); it runs Firefox as flip-web */
+UI_HOOK_LIST(ui_hook_browser, "3", "4", "240", "272");
 /* the Terminal's root shell (its shells are root's): login on the Terminal's pty */
 UI_HOOK_LIST(ui_hook_login, "-p", "-f", "root");
 UI_HOOK_LIST(ui_hook_terminal_environment, "TERM", "FLIPTERM", "FLIP_MENU_RAN", "COLUMNS", "LINES");
@@ -69,10 +73,10 @@ UI_HOOK_LIST(ui_hook_terminal_environment, "TERM", "FLIPTERM", "FLIP_MENU_RAN", 
 static const struct ui_hook_program ui_hook_programs[] = {
 	{.name = "flip-wifi", .path = "/usr/local/sbin/flip-wifi", .rule = UI_HOOK_VERBS, .list = ui_hook_wifi},
 	{.name = "flip-hotspot", .path = "/usr/local/sbin/flip-hotspot", .rule = UI_HOOK_VERBS, .list = ui_hook_hotspot},
+	{.name = "flip-usb", .path = "/usr/local/sbin/flip-usb", .rule = UI_HOOK_VERBS, .list = ui_hook_usb},
 	{.name = "flip-bt", .path = "/usr/local/sbin/flip-bt", .rule = UI_HOOK_VERBS, .list = ui_hook_bt},
 	{.name = "flip-bt-peers", .path = "/usr/local/sbin/flip-bt-peers", .rule = UI_HOOK_VERBS, .list = ui_hook_bt_peers},
 	{.name = "flip-bt-pair", .path = "/usr/local/sbin/flip-bt-pair", .rule = UI_HOOK_NONE, .descriptors = 1},
-	{.name = "bluetoothctl", .path = "/usr/bin/bluetoothctl", .rule = UI_HOOK_EXACT, .list = ui_hook_scan},
 	{.name = "wpa_cli", .path = "/usr/sbin/wpa_cli", .rule = UI_HOOK_EXACT, .list = ui_hook_wpa},
 	{.name = "flip-flight", .path = "/usr/local/sbin/flip-flight", .rule = UI_HOOK_VERBS, .list = ui_hook_flight},
 	{.name = "flip-nitz", .path = "/usr/local/sbin/flip-nitz", .rule = UI_HOOK_VERBS, .list = ui_hook_nitz},
@@ -82,6 +86,7 @@ static const struct ui_hook_program ui_hook_programs[] = {
 	{.name = "flip-device-identity", .path = "/usr/local/sbin/flip-device-identity", .rule = UI_HOOK_VERBS,
 	 .list = ui_hook_identity},
 	{.name = "flip-voicemail-number", .path = "/usr/local/sbin/flip-voicemail-number", .rule = UI_HOOK_NONE},
+	{.name = "flip-vvm", .path = "/usr/local/sbin/flip-vvm", .rule = UI_HOOK_VERBS, .list = ui_hook_vvm},
 	{.name = "flip-settings-info", .path = "/usr/local/sbin/flip-settings-info", .rule = UI_HOOK_NONE},
 	{.name = "flip-message", .path = "/usr/local/sbin/flip-message", .rule = UI_HOOK_VERBS, .list = ui_hook_message},
 	{.name = "reboot", .path = "/usr/sbin/reboot", .rule = UI_HOOK_NONE},
@@ -90,11 +95,16 @@ static const struct ui_hook_program ui_hook_programs[] = {
 	 .environment = ui_hook_terminal_environment, .terminal = 1},
 	{.name = "flip-camera", .path = "/usr/local/sbin/flip-camera", .rule = UI_HOOK_EXACT, .list = ui_hook_camera,
 	 .descriptors = 2},
+	{.name = "flip-browser", .path = "/usr/local/sbin/flip-browser", .rule = UI_HOOK_EXACT, .list = ui_hook_browser,
+	 .descriptors = 2},
 	/* the media parser, not root: its own user, so a crafted picture or sound reaches nothing but what it is given:
 	 * the file as descriptor 3 (`-fd 3 -i fd:`) and the output as 4 (`-fd 4 fd:`, or /dev/null and its standard
 	 * output) */
 	{.name = "flip-ffmpeg", .path = "/usr/local/bin/flip-ffmpeg", .rule = UI_HOOK_ANY, .descriptors = 2,
 	 .uid = FLIP_PARSE_UID},
+	/* internet radio (flip-music live): receives and decodes a station as the same user, so what a stranger's server
+	 * sends reaches nothing either. Its bound of CPU time is hours of radio; past it the station is joined again. */
+	{.name = "flip-ffmpeg-live", .path = "/usr/local/bin/flip-ffmpeg-live", .rule = UI_HOOK_ANY, .uid = FLIP_PARSE_UID},
 };
 
 static inline int ui_hook_listed(const char *const *list, const char *word)

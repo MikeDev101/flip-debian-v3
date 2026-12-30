@@ -59,6 +59,19 @@ struct fb {
 	bool fake;
 };
 static struct fb fb0, fb1;
+
+#ifdef FLIP_HAVE_NATIVE_DRM
+#include "native_drm.h"
+
+static struct native_drm *drm_inner;
+static struct native_drm *drm_outer;
+
+static struct native_drm *drm_for_fb(struct fb *fb)
+{
+	return fb == &fb0 ? drm_inner : drm_outer;
+}
+#endif
+
 static lv_display_t *disp_main, *disp_outer;
 static bool screen_on = true;
 /* All current animations belong to the inner UI; the cover display uses static
@@ -87,6 +100,7 @@ static struct child_watch child_watches[PLATFORM_WATCHES];
 static unsigned watch_generation;
 /* A published device input (/run/flip-device/KEY, the radio adapter's callback modes): 1 only when set. */
 bool plat_device_flag(const char *key) { return flip_device_read(key,0,0)==1; }
+bool plat_device_known(const char *key) { return flip_device_read(key,-1,-1)>=0; }
 long long plat_device_number(const char *key) { return flip_device_read_number(key,0); }
 int plat_serving_mcc(void)
 {
@@ -114,6 +128,19 @@ bool plat_wifi_address(char *out, size_t size)
 	freeifaddrs(list);
 	return found;
 }
+/* The Wi-Fi signal in dBm from the kernel's wireless statistics (/proc/net/wireless, wlan0's level); 0 when not
+   known. Preview: FLIPUI_WIFI_RSSI. */
+int plat_wifi_rssi(void)
+{
+	if (getenv("FLIPUI_MOCK")) { const char *preview = getenv("FLIPUI_WIFI_RSSI"); return preview ? atoi(preview) : 0; }
+	FILE *f = fopen("/proc/net/wireless", "re");
+	if (!f) return 0;
+	char line[256]; float level = 0; bool found = false;
+	while (!found && fgets(line, sizeof line, f))
+		found = sscanf(line, " wlan0: %*x %*f %f", &level) == 1;
+	fclose(f);
+	return found && level < 0 && level > -128 ? (int)level : 0;
+}
 bool plat_write_file(const char *path,const char *text) { return plat_write_file_group(path,text,(gid_t)-1); }
 /* root, or a member of GROUP, may give a file to GROUP (the GUI as flip-ui is in group radio, privileges.md, The GUI) */
 static bool may_give_to(gid_t group)
@@ -129,7 +156,11 @@ bool plat_write_file_group(const char *path,const char *text,gid_t group)
 	/* the phone's GUI gives the file to the group; host tests run as a user outside it, who keeps it private */
 	enum flip_write_result result=group==(gid_t)-1 || !may_give_to(group) ? flip_write_file(path,text,strlen(text),0600)
 		: flip_write_file_owned(path,text,strlen(text),0640,(uid_t)-1,group);
-	if(result==FLIP_WRITE_FAILED){shell_toast("Could not save");return false;}
+	if(result==FLIP_WRITE_FAILED){
+        int error=errno;
+        fprintf(stderr,"flip-ui: cannot save %s: errno=%d (%s)\n",path,error,strerror(error));
+        shell_toast("Could not save");errno=error;return false;
+    }
 	if(result==FLIP_WRITE_UNCONFIRMED)shell_toast_outcome("Settings sync failed");
 	return true;                    /* published, even if final durability is uncertain */
 }
@@ -373,6 +404,50 @@ static void child_events(int fd,short events,void *user)
 static int fb_open(struct fb *fb, const char *dev, const char *fake, int w, int h, int bpp)
 {
 	memset(fb, 0, sizeof *fb);
+#ifdef FLIP_HAVE_NATIVE_DRM
+	const char *use_drm = getenv("FLIPUI_DRM");
+
+	if (!fake && use_drm && !strcmp(use_drm, "1")) {
+		const char *path = fb == &fb0 ?
+			"/dev/dri/by-path/platform-1400b000.display-dma-card" :
+			"/dev/dri/by-path/platform-1100a000.spi-cs-0-card";
+
+		struct native_drm *drm =
+			native_drm_open(path, w, h, bpp);
+
+		if (!drm)
+			return -1;
+
+		fb->fd = -1;
+		fb->v.xres = fb->v.xres_virtual = w;
+		fb->v.yres = fb->v.yres_virtual = h;
+		fb->v.bits_per_pixel = bpp;
+		fb->f.line_length = w * (bpp / 8);
+
+		fb->v.red.offset = bpp == 32 ? 16 : 11;
+		fb->v.green.offset = bpp == 32 ? 8 : 5;
+		fb->v.blue.offset = 0;
+
+		fb->v.red.length = bpp == 32 ? 8 : 5;
+		fb->v.green.length = bpp == 32 ? 8 : 6;
+		fb->v.blue.length = bpp == 32 ? 8 : 5;
+
+		fb->mem = calloc(h, fb->f.line_length);
+
+		if (!fb->mem) {
+			native_drm_close(drm);
+			return -1;
+		}
+
+		if (fb == &fb0)
+			drm_inner = drm;
+		else
+			drm_outer = drm;
+
+		return 0;
+	}
+#endif
+
 	if (fake) {
 		fb->fake = true;
 		fb->v.xres = w; fb->v.yres = h; fb->v.bits_per_pixel = bpp;
@@ -420,9 +495,68 @@ static void key_latency_shown(void)
 	close(fd);
 }
 
+
+static int fb_present(struct fb *fb)
+{
+#ifdef FLIP_HAVE_NATIVE_DRM
+	struct native_drm *drm = drm_for_fb(fb);
+
+	if (drm)
+		return native_drm_present(
+			drm, fb->mem, fb->f.line_length);
+#endif
+
+	fb->v.yoffset = 0;
+	fb->v.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
+
+	return ioctl(fb->fd, FBIOPAN_DISPLAY, &fb->v);
+}
+
+static int fb_blank(struct fb *fb, bool on)
+{
+#ifdef FLIP_HAVE_NATIVE_DRM
+	struct native_drm *drm = drm_for_fb(fb);
+
+	if (drm)
+		return native_drm_power(drm, on);
+#endif
+
+	return ioctl(fb->fd, FBIOBLANK,
+		on ? FB_BLANK_UNBLANK : FB_BLANK_POWERDOWN);
+}
+
+/* Motion between pages and rows (motion.c): the timer runs only while something moves. */
+static lv_timer_t *motion_timer;
+static int main_present(void)
+{
+	unsigned pitch = fb0.f.line_length / 4;
+	const uint32_t *moving = motion_picture((const uint32_t *)fb0.mem, pitch);
+	if (moving && fb0.fake) {               /* tests: every picture of a motion, appended to a file */
+		FILE *f = fopen(getenv("FLIPUI_SLIDES"), "ab");
+		if (f) { fwrite(moving, fb0.f.line_length, SCR_H, f); fclose(f); }
+	}
+	if (fb0.fake) return 0;
+#ifdef FLIP_HAVE_NATIVE_DRM
+	if (moving && drm_inner) return native_drm_present(drm_inner, moving, fb0.f.line_length);
+#endif
+	motion_stop();                          /* a panel without page flips: the new picture at once */
+	return fb_present(&fb0);
+}
+static void motion_tick(lv_timer_t *timer)
+{
+	(void)timer;
+	if (motion_running() && !main_present()) key_latency_shown();
+	if (motion_running()) return;
+	lv_timer_delete(motion_timer);
+	motion_timer = NULL;
+}
+
 static void flush_main(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
 	if (screen_on) {
+		static bool drawing;            /* at a frame's first part fb0 still holds the last picture */
+		if (!drawing && (!fb0.fake || getenv("FLIPUI_SLIDES"))) motion_frame((const uint32_t *)fb0.mem, fb0.f.line_length / 4);
+		drawing = !lv_display_flush_is_last(d);
 		int w = lv_area_get_width(a);
 		for (int y = a->y1; y <= a->y2; y++) {
 			const uint32_t *src = (const uint32_t *)px + (y - a->y1) * w;
@@ -434,10 +568,14 @@ static void flush_main(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 					 (fb0.v.transp.length ? 0xffu << fb0.v.transp.offset : 0);
 			}
 		}
+		/* what is drawn while something moves shows with its next step */
+		bool under_way = motion_timer && motion_running();
+		if (!drawing && motion_running() && !motion_timer) motion_timer = lv_timer_create(motion_tick, LV_DEF_REFR_PERIOD, NULL);
+		if (!drawing && fb0.fake) main_present();
 		if (lv_display_flush_is_last(d) && !fb0.fake) {
 			fb0.v.yoffset = 0;
 			fb0.v.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
-			int shown = ioctl(fb0.fd, FBIOPAN_DISPLAY, &fb0.v); /* SPI refreshes on pan */
+			int shown = under_way ? -1 : main_present(); /* SPI refreshes on pan */
 			if (!shown) key_latency_shown();
 			static bool home_measured;
 			page_t *page = page_top();
@@ -468,6 +606,15 @@ static void flush_outer(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 	for (int y = a->y1; y <= a->y2; y++)
 		memcpy(fb1.mem + y * fb1.f.line_length + a->x1 * 2, px + (y - a->y1) * w * 2, w * 2);
 	if (lv_display_flush_is_last(d) && !fb1.fake && outer_on) {
+#ifdef FLIP_HAVE_NATIVE_DRM
+		if (drm_outer) {
+			if (fb_present(&fb1))
+				perror("outer DRM present");
+			lv_display_flush_ready(d);
+			return;
+		}
+#endif
+
 		/* fb_write marks the display dirty explicitly. A populated mmap alone
 		 * does not prove that the SPI panel has received the frame. */
 		size_t size = fb1.f.line_length * fb1.v.yres;
@@ -490,21 +637,83 @@ static void write_sysfs(const char *path, const char *val)
 }
 
 static int backlight_level = 120;
+/* A mainline kernel's main backlight (Vortex V3): a few levels of its own, scaled from the setting's 0..255. The
+ * display driver darkens it with the panel, so the level is only ever set for a lit screen. FLIPUI_BACKLIGHT: tests. */
+static const char *main_backlight(void)
+{
+	const char *path = getenv("FLIPUI_BACKLIGHT");
+	return path ? path : fb0.fake ? "" : "/sys/class/backlight/inner-lcd-backlight";
+}
+int plat_backlight_levels(void)
+{
+	static int levels = -1;
+	if (levels >= 0) return levels;
+	char path[160];
+	snprintf(path, sizeof path, "%s/max_brightness", main_backlight());
+	FILE *f = fopen(path, "r");
+	if (!f || fscanf(f, "%d", &levels) != 1 || levels < 0) levels = 0;
+	if (f) fclose(f);
+	return levels;
+}
+static void write_main_level(int raw)
+{
+	int levels = plat_backlight_levels(), level = (raw * levels + 127) / 255;
+	char path[160], value[16];
+	snprintf(path, sizeof path, "%s/brightness", main_backlight());
+	snprintf(value, sizeof value, "%d", level < 1 ? 1 : level > levels ? levels : level);
+	write_sysfs(path, value);
+}
+/* The keypad light: lit with the screen and by every key, dark again after KEYPAD_LIGHT_MS without a key (or with the
+ * screen), so it does not stay on for the whole screen timeout. */
+#define KEYPAD_LIGHT_MS 10000
+static long long keypad_off_at;            /* 0: dark */
+static void keypad_light(bool on)
+{
+	if (on != (keypad_off_at != 0)) write_sysfs("/sys/class/leds/button-backlight/brightness", on ? "255" : "0");
+	keypad_off_at = on ? plat_now_ms() + KEYPAD_LIGHT_MS : 0;
+}
 static unsigned screen_offs;     /* times the main display went dark (lid, timeout, power key): the phone lock counts them */
+int plat_owner_start(const char *path, char *const argv[], bool handed, size_t bytes, int *control, int *memory, void **shared)
+{
+	int pair[2];
+	*control = *memory = -1; *shared = NULL;
+	if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, pair)) return -1;
+	*control = pair[0];
+	*memory = memfd_create(argv[0], MFD_CLOEXEC | MFD_ALLOW_SEALING);
+	if (*memory >= 0 && !ftruncate(*memory, (off_t)bytes) && !fcntl(*memory, F_ADD_SEALS, F_SEAL_GROW | F_SEAL_SHRINK | F_SEAL_SEAL))
+		*shared = mmap(NULL, bytes, PROT_READ, MAP_SHARED, *memory, 0);
+	if (!*shared || *shared == MAP_FAILED) { close(pair[1]); return -1; }
+	int pid = fork();
+	if (!pid) {
+		/* Duplicate away from target descriptors first, so 3/4 can never
+		 * clobber the socket or memfd that has yet to be duplicated. */
+		int own = fcntl(pair[1], F_DUPFD_CLOEXEC, 20), pixels = fcntl(*memory, F_DUPFD_CLOEXEC, 20);
+		if (own < 0 || pixels < 0 || dup2(own, 3) < 0 || dup2(pixels, 4) < 0) _exit(127);
+		/* not root (the GUI as flip-ui): the owner runs in flip-hookd with these two (privileges.md, The GUI) */
+		if (geteuid() && handed) {
+			const int passed[2] = {3, 4};
+			_exit(ui_hook_exit_code(ui_hook_run(argv, passed, 2)));
+		}
+		execv(path, argv); _exit(127);
+	}
+	close(pair[1]);
+	return pid;
+}
 void plat_backlight(bool on)
 {
 	char b[16];
 	FILE *f = fopen("/etc/flip/brightness", "r");
 	if (f) { if (fscanf(f, "%d", &backlight_level) != 1) backlight_level = 120; fclose(f); }
 	snprintf(b, sizeof b, "%d", on ? backlight_level : 0);
+	if (on && plat_backlight_levels()) write_main_level(backlight_level);
 	if (!fb0.fake) {
 		/* The panel and its controller are powered down while the screen is off, as the outer display and stock
 		 * (display power off): with only the backlight at 0 the panel kept scanning, ~62 tearing-effect interrupts
 		 * a second. Power comes back before the backlight, so nothing stale is lit. */
-		if (on && !screen_on && ioctl(fb0.fd, FBIOBLANK, FB_BLANK_UNBLANK) < 0) perror("main display power");
+		if (on && !screen_on && fb_blank(&fb0, true) < 0) perror("main display power");
 		write_sysfs("/sys/class/leds/lcd-backlight/brightness", b);
-		if (!on && screen_on && ioctl(fb0.fd, FBIOBLANK, FB_BLANK_POWERDOWN) < 0) perror("main display power");
-		write_sysfs("/sys/class/leds/button-backlight/brightness", on ? "255" : "0");   /* keypad light */
+		if (!on && screen_on && fb_blank(&fb0, false) < 0) perror("main display power");
+		keypad_light(on);
 		/* screen on = keep the system awake (flip-suspendd); off = allow suspend */
 		write_sysfs(on ? "/sys/power/wake_lock" : "/sys/power/wake_unlock", "flip-ui");
         static int reported=-1;
@@ -516,7 +725,9 @@ void plat_backlight(bool on)
 	lv_timer_t *animation=lv_anim_get_timer();
 	if(!on)lv_timer_pause(animation);
 	else if(!was && lv_anim_count_running())lv_timer_resume(animation);
+	if (!on) motion_dark();
 	if (on && !was) lv_obj_invalidate(lv_display_get_screen_active(disp_main));
+	if (on != was) web_display(on);
 }
 bool plat_screen_on(void) { return screen_on; }
 unsigned plat_screen_offs(void) { return screen_offs; }
@@ -579,9 +790,10 @@ bool plat_modem_status(struct plat_modem *m)
     snprintf(path,sizeof path,"/proc/%ld/comm",pid);
     f=valid && pid>1 ? fopen(path,"r"):NULL;
     if(f){if(!fgets(comm,sizeof comm,f))comm[0]=0;fclose(f);}
-    if(strcmp(comm,"flip-modemd\n") && strcmp(comm,"flip-rild\n"))return false;
+    bool stock=!strcmp(comm,"flip-rild\n");       /* it publishes stock's level; the others the raw rssi */
+    if(!stock && strcmp(comm,"flip-modemd\n") && strcmp(comm,"flip-mm-status\n"))return false;
     *m=(struct plat_modem){.pid=pid,.sim=sim,.registration=registration,.rat=rat,.rssi=rssi,.level=level,
-                           .legacy=!strcmp(comm,"flip-modemd\n")};
+                           .legacy=!stock};
     return true;
 }
 void plat_set_lid(bool closed) {initial_lid_closed=closed;}
@@ -619,7 +831,7 @@ void plat_outer(bool on)
 	if (!fb1.fake) {
 		write_sysfs("/sys/class/leds/subbacklight/brightness", "0");
 		/* Backlight power and LCD controller power are separate. */
-		if (ioctl(fb1.fd, FBIOBLANK, on ? FB_BLANK_UNBLANK : FB_BLANK_POWERDOWN) < 0)
+		if (fb_blank(&fb1, on) < 0)
 			perror("outer display power");
 	}
 	if (on) {
@@ -681,6 +893,8 @@ int plat_charger_online(void)
 	if (fb0.fake) return 1;
 	int value = -1;
 	FILE *f = fopen("/sys/class/power_supply/charger/online", "r");
+	if (!f)
+		f = fopen("/sys/class/power_supply/usb/online", "r");
 	if (f) {
 		if (fscanf(f, "%d", &value) != 1) value = -1;
 		fclose(f);
@@ -773,6 +987,13 @@ static void uevent_init(void)
 	if (uevent_fd >= 0 && (bind(uevent_fd, (struct sockaddr *)&address, sizeof address) < 0 ||
 	    !plat_watch_fd(uevent_fd, uevent_ready, NULL))) watch_close(&uevent_fd);
 	if (uevent_fd < 0) fputs("flip-ui: battery change watch unavailable\n", stderr);
+}
+
+bool plat_file_exists(const char *variable, const char *directory, const char *name)
+{
+	const char *chosen = getenv(variable);
+	char path[512];
+	return snprintf(path, sizeof path, "%s/%s", chosen ? chosen : directory, name) < (int)sizeof path && !access(path, F_OK);
 }
 
 /* ------------------------------------------------------------------- jobs */
@@ -938,6 +1159,7 @@ static void job_spawn(const char *const argv[], job_cb cb, job_cb progress, void
 		 * and exits with its status, so timeouts and cancels work as for any job (privileges.md, step 3) */
 		if (ui_hook_find((char *const *)argv)) _exit(ui_hook_exit_code(ui_hook_run((char *const *)argv, NULL, 0)));
 		execvp(argv[0], (char *const *)argv);
+		perror(argv[0]);
 		_exit(127);
 	}
 	close(p[1]);
@@ -1082,7 +1304,7 @@ static void jobs_poll(void)
  * and a line fits its empty buffer, so nothing here waits; jobs_poll reads the reply when it arrives. The bound is
  * above the daemon's 2 s per-request read limit, so a reply queued behind a stalled peer still counts. */
 #define AUDIO_CONTROL_MS 2500
-static int audio_send(const char *command, size_t length)   /* the socket with the request sent, or -1 */
+static int audio_send(const char *command, size_t length, bool more)   /* the socket with the request sent (MORE: sound follows), or -1 */
 {
 	const char *test_socket = fb0.fake ? getenv("FLIP_AUDIO_SOCK") : NULL;
 	const char *path = test_socket ? test_socket : "/run/flip-audio.sock";
@@ -1091,7 +1313,7 @@ static int audio_send(const char *command, size_t length)   /* the socket with t
 	snprintf(address.sun_path, sizeof address.sun_path, "%s", path);
 	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
 	if (fd >= 0 && !connect(fd, (const struct sockaddr *)&address, sizeof address) &&
-	    send(fd, command, length, MSG_NOSIGNAL) == (ssize_t)length && !shutdown(fd, SHUT_WR)) return fd;
+	    send(fd, command, length, MSG_NOSIGNAL) == (ssize_t)length && (more || !shutdown(fd, SHUT_WR))) return fd;
 	if (fd >= 0) close(fd);
 	return -1;
 }
@@ -1119,7 +1341,7 @@ static bool audio_request(const char *command, job_cb cb, void *user)
 		long ms = delay ? strtol(delay, NULL, 10) : 0;
 		status = 0; due = plat_now_ms() + (ms > 0 && ms <= 5000 ? ms : 0); sent = true;
 	} else {
-		int fd = audio_send(command, length);
+		int fd = audio_send(command, length, false);
 		sent = fd >= 0;
 		if (sent && j) { j->pid = 0; j->fd = fd; j->deadline = plat_now_ms() + AUDIO_CONTROL_MS; return true; }
 		if (sent) { close(fd); return true; }      /* the daemon still reads and acts on it */
@@ -1129,6 +1351,12 @@ static bool audio_request(const char *command, job_cb cb, void *user)
 	j->pid = -1; j->fd = -1; j->mock_status = status; j->deadline = due;
 	if (!(j->mock = strdup(text))) job_finish(j, -1);
 	return sent;
+}
+int plat_audio_stream(unsigned rate, unsigned channels)
+{
+	char line[32]; int length = snprintf(line, sizeof line, "stream %u %u\n", rate, channels);
+	if (mock_dir && !(fb0.fake && getenv("FLIP_AUDIO_SOCK"))) return -1;
+	return audio_send(line, (size_t)length, true);
 }
 bool plat_audio_query(const char *command, job_cb cb, void *user) { return audio_request(command, cb, user); }
 bool plat_audio_control(const char *command)
@@ -1183,11 +1411,46 @@ static void inputs_open(void)
 		    (keys[K_LID / (8 * sizeof(unsigned long))] & (1ul << (K_LID % (8 * sizeof(unsigned long))))))
 			initial_lid_closed = true;
 		unsigned long switches[(SW_MAX + 8 * sizeof(unsigned long)) / (8 * sizeof(unsigned long))] = {0};
-		if (ioctl(fd, EVIOCGSW(sizeof switches), switches) >= 0)   /* the headset jack already in at start */
+		if (ioctl(fd, EVIOCGSW(sizeof switches), switches) >= 0) {   /* the headset jack already in at start */
 			initial_switches |= (unsigned)switches[0] & ((1u << SW_HEADPHONE_INSERT) | (1u << SW_MICROPHONE_INSERT) | (1u << SW_LINEOUT_INSERT));
+			if (switches[0] & (1ul << SW_LID))
+				initial_lid_closed = true;
+		}
 		pfd[ninput].fd = fd; pfd[ninput].events = POLLIN; ninput++;
 	}
 	if (d) closedir(d);
+}
+
+/* Translate Vortex physical keys into the GUI's logical keys. */
+static int platform_keycode(int code)
+{
+#ifdef FLIP_HAVE_NATIVE_DRM
+	if (drm_inner) {
+		switch (code) {
+		/* the row above the D-pad, confirmed on the physical keypad: SOS, Voice Control and Back sit under the
+		 * three softkey labels, so each does what the label above it says */
+		case KEY_F14:              /* SOS */
+			return K_SOFT_LEFT;
+		case KEY_F15:              /* Voice Control */
+			return K_OK;
+		case KEY_BACK:
+			return K_SOFT_RIGHT;
+		case KEY_KBDILLUMDOWN:     /* the Browser key, below SOS */
+			return K_BROWSER;
+		case KEY_KBDILLUMUP:       /* the Messages key, below Back */
+			return K_MAIL;
+		case KEY_F13:              /* the side button by the volume keys */
+			return K_RINGER;
+		case KEY_F24:
+			return K_POWER;
+		case KEY_SWITCHVIDEOMODE:  /* Vortex star key, confirmed on the physical keypad */
+			return K_STAR;
+		default:
+			break;
+		}
+	}
+#endif
+	return code;
 }
 
 static void deadline_min(int *timeout_ms, long long remaining)
@@ -1211,6 +1474,8 @@ bool plat_poll(int timeout_ms)
 	if (plat_quit_at && (timeout_ms < 0 || timeout_ms > 1000)) deadline_min(&timeout_ms, plat_quit_at - now);
 	long long battery_change = fb0.fake ? fake_battery_next() : -1;
 	if (battery_change >= 0) deadline_min(&timeout_ms, battery_change - now);
+	if (keypad_off_at && now >= keypad_off_at) keypad_light(false);
+	if (keypad_off_at) deadline_min(&timeout_ms, keypad_off_at - now);
 	for (int i = 0; i < JOB_SLOTS; i++) if (jobs[i].cb) {
 		if (!jobs[i].mock && jobs[i].fd >= 0) ready[count++] = (struct pollfd){jobs[i].fd, POLLIN, 0};
 		deadline_min(&timeout_ms, jobs[i].deadline - now);
@@ -1225,9 +1490,11 @@ bool plat_poll(int timeout_ms)
 	for (int i = 0; i < ninput; i++) {
 		if (!(pfd[i].revents & POLLIN)) continue;
 		struct input_event ev;
-		while (read(pfd[i].fd, &ev, sizeof ev) == sizeof ev)
-			if (ev.type == EV_KEY) { if (ev.value == 1 && !key_unshown.tv_sec) key_unshown = (struct timeval){ev.input_event_sec, ev.input_event_usec}; shell_key(ev.code, ev.value); }
+		while (read(pfd[i].fd, &ev, sizeof ev) == sizeof ev) {
+			if (ev.type == EV_KEY && ev.value == 1 && screen_on && !fb0.fake) keypad_light(true);
+			if (ev.type == EV_KEY) { if (ev.value == 1 && !key_unshown.tv_sec) key_unshown = (struct timeval){ev.input_event_sec, ev.input_event_usec}; shell_key(platform_keycode(ev.code), ev.value); }
 			else if (ev.type == EV_SW) shell_switch(ev.code, ev.value);   /* headset jack (accdet): SW_HEADPHONE_INSERT */
+		}
 	}
 	long long t = plat_now_ms();
 	if (ks_i < ks_n && t >= ks_next) {
@@ -1266,6 +1533,19 @@ bool plat_poll(int timeout_ms)
 static void request_quit(int sig) { quit_requested = 1; child_signal(sig); }
 void plat_shutdown(void)
 {
+#ifdef FLIP_HAVE_NATIVE_DRM
+	if (drm_inner) {
+		native_drm_close(drm_inner);
+		drm_inner = NULL;
+		free(fb0.mem);
+	}
+	if (drm_outer) {
+		native_drm_close(drm_outer);
+		drm_outer = NULL;
+		free(fb1.mem);
+	}
+#endif
+
 	job_cancel_all();
 	/* Global refresh is query intent: backend catch-up may write. Final exit relies on spool/SQLite recovery, not a mutation confirmation. */
 	if (jobs[MAXJOBS].cb) job_stop(&jobs[MAXJOBS],false);
@@ -1305,7 +1585,7 @@ void plat_init(void)
 	if (!fb0.fake) {        /* mtkfb ignores the very first pan after boot: prime it */
 		fb0.v.yoffset = 0;
 		fb0.v.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
-		ioctl(fb0.fd, FBIOPAN_DISPLAY, &fb0.v);
+		fb_present(&fb0);
 	}
 	disp_main = lv_display_create(SCR_W, SCR_H);
 	lv_display_set_color_format(disp_main, LV_COLOR_FORMAT_XRGB8888);

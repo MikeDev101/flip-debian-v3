@@ -1,0 +1,16 @@
+#!/bin/sh
+# What the phone is, in /run/android-props, where the shared programs read a phone's identity (flip_device.py,
+# flip-settings-info, flip-bt); on the TCL phones flip-model writes the family's stock properties there. The names are
+# stock's (ro.product.model V3; "Vortex V3" is what the phone calls itself to others). The build is that of the stock
+# system still on this phone, whose IMS programs and modem firmware are in use: its build.prop, read from system_a
+# inside super (byte 714080256, as vortex-ims has it) by debugfs, which opens it read-only and mounts nothing. A phone
+# whose stock system cannot be read has no such line, and Settings shows "Unavailable".
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+PROPS=${VORTEX_PROPS:-/run/android-props}
+SYSTEM=${VORTEX_SYSTEM:-/dev/mmcblk0p44?offset=714080256}
+build=$(debugfs -R 'cat /system/build.prop' "$SYSTEM" 2>/dev/null | grep -a -m1 -E '^ro\.build\.display\.id=[A-Za-z0-9._ -]{1,64}$' || true)
+new=$(mktemp "$PROPS.XXXXXX")
+printf '%s\n' ro.product.model=V3 ro.product.device=V3 'ro.product.publicname=Vortex V3' ${build:+"$build"} >"$new"
+chmod 0644 "$new"
+mv -f "$new" "$PROPS"

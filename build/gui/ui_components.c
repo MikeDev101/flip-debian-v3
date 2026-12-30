@@ -186,9 +186,10 @@ lv_obj_t *page_dialog_text(page_t *p,const char *text)
 	lv_obj_set_flex_align(p->root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	bool name = text && text[0] && strlen(text) <= 20 && !strchr(text, '\n');
 	lv_obj_t *label = page_label(p->root, text ? text : "", name ? &lv_font_montserrat_20 : NULL);
-	page_text_role(label, PAGE_TEXT_CENTRED);
+	if (!text || !strstr(text, "\xe2\x80\xa2")) page_text_role(label, PAGE_TEXT_CENTRED);      /* a list with bullets keeps its left edge */
 	if (text && !name) {
-		lv_obj_set_style_max_height(label, 3 * lv_obj_get_style_text_font(label, 0)->line_height + 4, 0);
+		lv_obj_set_style_max_height(label, 11 * lv_obj_get_style_text_font(label, 0)->line_height + 4, 0);
+		lv_obj_update_layout(label);           /* or the dots are put where the text ended before it was laid out */
 		lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
 	}
 	return label;
@@ -412,8 +413,13 @@ lv_obj_t *page_setting_row(page_t *p, lv_obj_t *list, const char *icon, const ch
     lv_obj_t *b = lv_button_create(list);
     page_row_style(b,true);
     lv_obj_add_style(b, &setting_row_style, 0);
-    lv_obj_t *ic = lv_label_create(b); lv_label_set_text(ic, icon); lv_obj_set_width(ic, 22);
-    page_text_role(ic, PAGE_TEXT_CENTRED);
+    if (page_symbol_drawn(icon)) page_drawn_icon(b, icon, 0);
+    else {
+        lv_obj_t *ic = lv_label_create(b); lv_label_set_text(ic, icon ? icon : "");
+        lv_obj_update_flag(ic, LV_OBJ_FLAG_HIDDEN, !icon);       /* no icon (NULL): the title begins where the page's other titles do */
+        page_text_role(ic, PAGE_TEXT_CENTRED);
+    }
+    lv_obj_set_width(lv_obj_get_child(b, 0), 22);
     lv_obj_t *text = lv_obj_create(b); *text_out=text; lv_obj_remove_style_all(text); lv_obj_set_flex_grow(text, 1);
     lv_obj_set_height(text,LV_SIZE_CONTENT); lv_obj_set_flex_flow(text, LV_FLEX_FLOW_COLUMN); lv_obj_set_style_pad_row(text, 2, 0);
     lv_obj_t *label = lv_label_create(text); lv_label_set_text(label, title);
@@ -431,6 +437,22 @@ lv_obj_t *page_setting_row(page_t *p, lv_obj_t *list, const char *icon, const ch
         lv_obj_set_style_bg_color(*switch_control, lv_color_hex(0x0b0e12), LV_PART_KNOB | LV_STATE_CHECKED);
     }
     return b;
+}
+/* The row is as high as its text, never lower than it was made (a set height: LVGL centres nothing in a row that is
+ * as high as its content but held up by a minimum). Two lines of summary fit the row's own height. */
+static void summary_resized(lv_event_t *e)
+{
+    lv_obj_t *text = lv_event_get_target(e), *row = lv_obj_get_parent(text);
+    int32_t needed = lv_obj_get_height(text) + 6, least = lv_obj_get_style_min_height(row, 0);
+    lv_obj_set_height(row, needed > least ? needed : least);
+}
+lv_obj_t *page_row_summary(lv_obj_t *row) { return lv_obj_get_child(lv_obj_get_child(row, 1), 1); }
+void page_summary_whole(lv_obj_t *summary)
+{
+    lv_obj_t *text = lv_obj_get_parent(summary), *row = lv_obj_get_parent(text);
+    lv_label_set_long_mode(summary, LV_LABEL_LONG_WRAP); lv_obj_set_height(summary, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(row, lv_obj_get_style_height(row, 0), 0); lv_obj_set_style_pad_ver(row, 3, 0);
+    lv_obj_add_event_cb(text, summary_resized, LV_EVENT_SIZE_CHANGED, NULL);
 }
 
 enum { WIFI_MARK_SECURED=4 };          /* with the level (0..3) in the drawing's user data */
@@ -609,6 +631,7 @@ int page_search_collect(const char *digits,const char *output,struct page_search
  return page_search_collect_rows(digits,output,scan,false);
 }
 
+void page_set_opacity(void *part,int32_t opacity){lv_obj_set_style_opa(part,(lv_opa_t)opacity,0);}   /* an animation's step */
 /* A transient heads-up and conversation row use the same sender/preview hierarchy. */
 lv_obj_t *page_notice_card(lv_obj_t *parent,const char *sender,const char *preview)
 {
@@ -982,8 +1005,8 @@ lv_obj_t *page_slider_row(page_t *page, const char *title, int min, int max, int
 	if (value_label) *value_label = shown;
 	return slider;
 }
-/* A title and a drop-down of choices ("a\nb\nc") below it. */
-void page_choice_row(page_t *page, const char *title, const char *options, unsigned selected, lv_event_cb_t changed)
+/* A title and a drop-down of choices ("a\nb\nc") below it: the drop-down. */
+lv_obj_t *page_choice_row(page_t *page, const char *title, const char *options, unsigned selected, lv_event_cb_t changed)
 {
 	page_label(page->root, title, NULL);
 	lv_obj_t *choice = lv_dropdown_create(page->root);
@@ -992,6 +1015,13 @@ void page_choice_row(page_t *page, const char *title, const char *options, unsig
 	lv_dropdown_set_selected(choice, selected);
 	lv_obj_add_event_cb(choice, changed, LV_EVENT_VALUE_CHANGED, NULL);
 	page_add_focusable(page, choice);
+	return choice;
+}
+/* A choice that is not used now: greyed with its title, and passed over by the keys */
+void page_choice_enable(lv_obj_t *choice, bool enabled)
+{
+	lv_obj_set_state(choice, LV_STATE_DISABLED, !enabled);
+	lv_obj_set_style_text_opa(lv_obj_get_sibling(choice, -1), enabled ? LV_OPA_COVER : LV_OPA_50, 0);
 }
 static void field_focused(lv_event_t *event)
 {
@@ -1280,9 +1310,7 @@ lv_obj_t *page_grid_tile(page_t *page, lv_obj_t *grid, int side, const char *sym
 		lv_obj_set_style_pad_all(tile, 2, 0);
 		lv_obj_set_flex_flow(tile, LV_FLEX_FLOW_COLUMN);
 		lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-		if (!strcmp(symbol, FLIP_SYMBOL_CAMERA)) camera_icon(tile, lv_font_montserrat_28.line_height);
-		else if (!strcmp(symbol, FLIP_SYMBOL_PERSON)) person_icon(tile, lv_font_montserrat_28.line_height);
-		else if (!strcmp(symbol, FLIP_SYMBOL_MIC)) mic_icon(tile, lv_font_montserrat_28.line_height);
+		if (page_symbol_drawn(symbol)) page_drawn_icon(tile, symbol, lv_font_montserrat_28.line_height);
 		else lv_obj_set_style_text_font(grid_label(tile, symbol), &lv_font_montserrat_28, 0);
 		lv_obj_t *label = grid_label(tile, name);
 		lv_obj_set_width(label, lv_pct(100));
@@ -1416,19 +1444,38 @@ static void drawn_icon(lv_obj_t *parent,int width,int height,lv_event_cb_t draw)
     lv_obj_move_to_index(icon,0);
 }
 void person_icon(lv_obj_t *parent,unsigned size) { drawn_icon(parent,(int)(size&~1u),(int)size,person_icon_draw); }
-static void camera_icon_draw(lv_event_t *event)
+/* An icon of boxes in 28ths of its height: the first `solid` in the text colour, the others cut out of them. */
+#define ROUND 255
+struct icon_box { unsigned char x, y, w, h, radius; };
+static void icon_boxes(lv_event_t *event,const struct icon_box *boxes,unsigned count,unsigned solid)
 {
     lv_obj_t *icon=lv_event_get_target(event),*parent=lv_event_get_user_data(event);
     lv_color_t foreground=lv_obj_get_style_text_color(parent,LV_PART_MAIN),background=lv_obj_get_style_bg_color(parent,LV_PART_MAIN);
     lv_area_t bounds;lv_obj_get_coords(icon,&bounds);unsigned size=lv_obj_get_height(icon);
-    const unsigned boxes[4][4]={{0,5,30,20},{5,1,12,6},{9,9,12,12},{24,8,3,3}};
-    for(unsigned i=0;i<4;i++) {
+    for(unsigned i=0;i<count;i++) {
         lv_draw_rect_dsc_t rectangle;lv_draw_rect_dsc_init(&rectangle);
-        rectangle.bg_color=i<2?foreground:background;rectangle.bg_opa=LV_OPA_COVER;rectangle.radius=i>=2?LV_RADIUS_CIRCLE:2;
-        lv_area_t area={bounds.x1+(int)(boxes[i][0]*size/28),bounds.y1+(int)(boxes[i][1]*size/28),0,0};
-        area.x2=area.x1+(int)(boxes[i][2]*size/28)-1;area.y2=area.y1+(int)(boxes[i][3]*size/28)-1;
+        rectangle.bg_color=i<solid?foreground:background;rectangle.bg_opa=LV_OPA_COVER;
+        rectangle.radius=boxes[i].radius==ROUND?LV_RADIUS_CIRCLE:boxes[i].radius;
+        lv_area_t area={bounds.x1+(int)(boxes[i].x*size/28),bounds.y1+(int)(boxes[i].y*size/28),0,0};
+        area.x2=area.x1+(int)(boxes[i].w*size/28)-1;area.y2=area.y1+(int)(boxes[i].h*size/28)-1;
         lv_draw_rect(lv_event_get_layer(event),&rectangle,&area);
     }
+}
+static void camera_icon_draw(lv_event_t *event)
+{
+    static const struct icon_box boxes[]={{0,5,30,20,2},{5,1,12,6,2},{9,9,12,12,ROUND},{24,8,3,3,ROUND}};
+    icon_boxes(event,boxes,4,2);
+}
+/* A table radio: its aerial, the case, the speaker and the dial (Radio). */
+static void radio_icon_draw(lv_event_t *event)
+{
+    static const struct icon_box boxes[]={{0,9,30,18,3},{4,13,10,10,ROUND},{17,13,10,3,0},{17,19,4,4,ROUND},{23,19,4,4,ROUND}};
+    icon_boxes(event,boxes,5,1);
+    lv_obj_t *icon=lv_event_get_target(event);lv_area_t bounds;lv_obj_get_coords(icon,&bounds);int size=lv_obj_get_height(icon);
+    lv_draw_line_dsc_t aerial;lv_draw_line_dsc_init(&aerial);aerial.width=size>=24?3:2;aerial.round_start=aerial.round_end=1;
+    aerial.color=lv_obj_get_style_text_color(lv_event_get_user_data(event),LV_PART_MAIN);
+    aerial.p1.x=bounds.x1+size*5/28;aerial.p1.y=bounds.y1+size*10/28;aerial.p2.x=bounds.x1+size*23/28;aerial.p2.y=bounds.y1+size*2/28;
+    lv_draw_line(lv_event_get_layer(event),&aerial);
 }
 void camera_icon(lv_obj_t *parent,unsigned size) { drawn_icon(parent,(int)(size*6/5),(int)size,camera_icon_draw); }
 /* A microphone in the text colour (the Recorder's icon, as stock's): capsule, cradle, stem and base, in 28ths. */
@@ -1450,6 +1497,44 @@ static void mic_icon_draw(lv_event_t *event)
     lv_area_t base={cx-size*6/28,bounds.y1+size-stroke,cx+size*6/28,bounds.y1+size-1};lv_draw_rect(layer,&rectangle,&base);
 }
 void mic_icon(lv_obj_t *parent,unsigned size) { drawn_icon(parent,(int)(size*4/5),(int)size,mic_icon_draw); }
+static void radio_icon(lv_obj_t *parent,unsigned size) { drawn_icon(parent,(int)(size*15/14),(int)size,radio_icon_draw); }
+/* A globe: the rim, the equator and one meridian on each side */
+static void globe_icon_draw(lv_event_t *event)
+{
+    lv_obj_t *icon=lv_event_get_target(event);lv_area_t bounds;lv_obj_get_coords(icon,&bounds);
+    int size=lv_obj_get_height(icon),radius=size/2,bend=radius*4/3,middle=radius*9/20,x=bounds.x1+radius,y=bounds.y1+radius;
+    lv_layer_t *layer=lv_event_get_layer(event);lv_draw_arc_dsc_t arc;lv_draw_arc_dsc_init(&arc);
+    arc.color=lv_obj_get_style_text_color(lv_event_get_user_data(event),LV_PART_MAIN);arc.width=size>=24?3:2;
+    arc.center.x=x;arc.center.y=y;arc.radius=(uint16_t)radius;arc.start_angle=0;arc.end_angle=360;lv_draw_arc(layer,&arc);
+    arc.width=size>=24?2:1;arc.radius=(uint16_t)bend;
+    for(int side=-1;side<=1;side+=2) {
+        arc.center.x=x+side*(middle-bend);arc.start_angle=side>0?312:132;arc.end_angle=side>0?48:228;lv_draw_arc(layer,&arc);
+    }
+    lv_draw_line_dsc_t line;lv_draw_line_dsc_init(&line);line.color=arc.color;line.width=arc.width;
+    line.p1.x=bounds.x1;line.p2.x=bounds.x1+size-1;line.p1.y=line.p2.y=y;lv_draw_line(layer,&line);
+}
+static void globe_icon(lv_obj_t *parent,unsigned size) { drawn_icon(parent,(int)size,(int)size,globe_icon_draw); }
+/* Voicemail: the two reels of a tape and the line under them, as the status bar's */
+static void voicemail_icon_draw(lv_event_t *event)
+{
+    lv_obj_t *icon=lv_event_get_target(event);lv_area_t bounds;lv_obj_get_coords(icon,&bounds);
+    int size=lv_obj_get_height(icon),width=lv_obj_get_width(icon),radius=size*9/28;
+    lv_layer_t *layer=lv_event_get_layer(event);lv_draw_arc_dsc_t arc;lv_draw_arc_dsc_init(&arc);
+    arc.color=lv_obj_get_style_text_color(lv_event_get_user_data(event),LV_PART_MAIN);arc.width=size>=24?3:2;
+    arc.radius=(uint16_t)radius;arc.start_angle=0;arc.end_angle=360;arc.center.y=bounds.y1+size/2;
+    arc.center.x=bounds.x1+radius;lv_draw_arc(layer,&arc);arc.center.x=bounds.x1+width-1-radius;lv_draw_arc(layer,&arc);
+    lv_draw_rect_dsc_t line;lv_draw_rect_dsc_init(&line);line.bg_color=arc.color;line.bg_opa=LV_OPA_COVER;
+    lv_area_t under={bounds.x1+radius,arc.center.y+radius-arc.width,bounds.x1+width-1-radius,arc.center.y+radius-1};
+    lv_draw_rect(layer,&line,&under);
+}
+static void voicemail_icon(lv_obj_t *parent,unsigned size) { drawn_icon(parent,(int)(size*9/7),(int)size,voicemail_icon_draw); }
+static const struct { const char *symbol; void (*icon)(lv_obj_t *,unsigned); unsigned row; } DRAWN[] = {   /* row: its height in a list row */
+    {FLIP_SYMBOL_CAMERA,camera_icon,18},{FLIP_SYMBOL_PERSON,person_icon,16},{FLIP_SYMBOL_MIC,mic_icon,16},{FLIP_SYMBOL_RADIO,radio_icon,18},{FLIP_SYMBOL_GLOBE,globe_icon,18},{FLIP_SYMBOL_VOICEMAIL,voicemail_icon,18}};
+bool page_symbol_drawn(const char *symbol) { return symbol && symbol[0]=='\001'; }
+void page_drawn_icon(lv_obj_t *parent,const char *symbol,unsigned size)
+{
+    for(unsigned i=0;i<sizeof DRAWN/sizeof *DRAWN;i++)if(!strcmp(symbol,DRAWN[i].symbol))DRAWN[i].icon(parent,size?size:DRAWN[i].row);
+}
 
 void microphone_icon(lv_obj_t *parent)
 {
@@ -1485,22 +1570,22 @@ bool sound_notify(const char *path)
 }
 
 /* ---- sound list: Ringtone and Message tone (Settings), alarm Sound (Clock) ---------------------------- */
-const char *const flip_tone_names[FLIP_TONES] = {"Rotary", "Kitchen Bell", "Pocket 8-bit"};
-#define SOUND_PICKER_MAX 32
+#define SOUND_PICKER_MAX 64
 struct sound_picker { unsigned count; char name[SOUND_PICKER_MAX][48], path[SOUND_PICKER_MAX][160];
-		      bool (*chosen)(unsigned, void *); void *user; };
+		      bool (*chosen)(unsigned, void *); void (*added)(int, void *); const char *select; void *user; };
+static page_t *sound_asked;             /* the list whose row was last chosen, while it is open */
 static unsigned sound_focus(page_t *page)
 {
 	lv_obj_t *focused = lv_group_get_focused(page->group);
 	struct sound_picker *s = page->ctx;
 	for (unsigned i = 0; i < s->count; i++) if (lv_group_get_obj_by_index(page->group, i) == focused) return i;
-	return 0;
+	return s->added ? s->count : 0;          /* its last row: Add sound */
 }
 static void sound_keys(page_t *page)
 {
 	struct sound_picker *s = page->ctx;
-	const char *left = apps_sound_preview_active(page) ? "Stop" : s->path[sound_focus(page)][0] ? "Play" : "";
-	page_set_softkeys(page, left, "Select", "Back");
+	const char *left = apps_sound_preview_active(page) ? "Stop" : sound_focus(page) < s->count && s->path[sound_focus(page)][0] ? "Play" : "";
+	page_set_softkeys(page, left, s->added && sound_focus(page) == s->count ? "Add" : s->select, "Back");
 }
 static void sound_focused(lv_event_t *event)
 {
@@ -1513,7 +1598,7 @@ static bool sound_key(page_t *page, int key)
 	if (key != K_SOFT_LEFT) return false;
 	struct sound_picker *s = page->ctx;
 	if (apps_sound_preview_active(page)) apps_sound_preview_cancel(page);
-	else if (s->path[sound_focus(page)][0]) apps_sound_preview_play(page, s->path[sound_focus(page)], sound_keys);
+	else if (sound_focus(page) < s->count && s->path[sound_focus(page)][0]) apps_sound_preview_play(page, s->path[sound_focus(page)], sound_keys);
 	return true;
 }
 static void sound_selected(lv_event_t *event)
@@ -1521,10 +1606,32 @@ static void sound_selected(lv_event_t *event)
 	unsigned index = (unsigned)(uintptr_t)lv_event_get_user_data(event);
 	page_t *page = page_top();
 	struct sound_picker *s = page ? page->ctx : NULL;
-	if (!s || index >= s->count) return;
+	if (!s) return;
+	sound_asked = page;
+	if (index >= s->count) { tone_add(s->added, s->user); return; }
 	if (!s->chosen || s->chosen(index, s->user)) page_pop();
 }
-static void sound_destroy(page_t *page) { apps_sound_preview_cancel(page); free(page->ctx); }
+static void sound_destroy(page_t *page) { if (sound_asked == page) sound_asked = NULL; apps_sound_preview_cancel(page); free(page->ctx); }
+static void sound_row(page_t *page, lv_obj_t *list, const char *icon, const char *text, unsigned index)
+{
+	lv_obj_t *item = list_item(page, list, icon, text, sound_selected, (void *)(uintptr_t)index);
+	lv_obj_add_event_cb(item, sound_focused, LV_EVENT_FOCUSED, page);
+}
+void page_sound_more(const char *select, void (*added)(int number, void *user))
+{
+	page_t *page = page_top();
+	if (!page || page->on_destroy != sound_destroy) return;
+	struct sound_picker *s = page->ctx;
+	s->select = select; s->added = added;
+	sound_row(page, lv_obj_get_child(page->root, 0), LV_SYMBOL_PLUS, "Add sound", s->count);
+	sound_keys(page);
+}
+bool page_sound_close(void)
+{
+	if (!sound_asked || page_top() != sound_asked) return false;
+	page_pop();
+	return true;
+}
 void page_sound_picker(const char *title, const struct page_sound *sounds, unsigned count, unsigned selected,
 		       bool (*chosen)(unsigned index, void *user), void *user)
 {
@@ -1532,14 +1639,13 @@ void page_sound_picker(const char *title, const struct page_sound *sounds, unsig
 	if (!s) { shell_toast("Memory unavailable"); return; }
 	page_t *page = page_push(title);
 	if (!page) { free(s); return; }
-	s->count = count < SOUND_PICKER_MAX ? count : SOUND_PICKER_MAX; s->chosen = chosen; s->user = user;
+	s->count = count < SOUND_PICKER_MAX ? count : SOUND_PICKER_MAX; s->chosen = chosen; s->user = user; s->select = "Select";
 	page->ctx = s; page->on_key = sound_key; page->on_hide = apps_sound_preview_cancel; page->on_destroy = sound_destroy;
 	lv_obj_t *list = page_list(page);
 	for (unsigned i = 0; i < s->count; i++) {
 		snprintf(s->name[i], sizeof s->name[i], "%s", sounds[i].name);
 		snprintf(s->path[i], sizeof s->path[i], "%s", sounds[i].path ? sounds[i].path : "");
-		lv_obj_t *item = list_item(page, list, i == selected ? LV_SYMBOL_OK : "", s->name[i], sound_selected, (void *)(uintptr_t)i);
-		lv_obj_add_event_cb(item, sound_focused, LV_EVENT_FOCUSED, page);
+		sound_row(page, list, i == selected ? LV_SYMBOL_OK : "", s->name[i], i);
 	}
 	lv_obj_t *focus = lv_group_get_obj_by_index(page->group, selected < s->count ? selected : 0);
 	if (focus) {        /* the current sound in view at once, however far down (laid out first: nothing to scroll by before) */
@@ -1684,30 +1790,52 @@ void page_columns_options(page_t *p, unsigned column, const char *options)
 	lv_roller_set_selected(c->roller[column], selected < count ? selected : count - 1, LV_ANIM_OFF);
 }
 
-/* ---- a name typed on its own page (Rename, New playlist) */
-struct name_entry { lv_obj_t *field; void (*save)(void *, const char *); void *user; void (*release)(void *); };
-static void name_destroy(page_t *p) {struct name_entry *e=p->ctx;if(e->release)e->release(e->user);free(e);}
-static void name_typed(lv_event_t *event)
+/* ---- an app's first screen */
+bool page_home_open(page_t **home,const char *title,page_fn closed)
 {
-	page_t *p=page_top();struct name_entry *e=lv_event_get_user_data(event);
+	if (*home) {page_reveal(*home);return false;}
+	page_t *p=page_push(title);if (!p) return false;
+	*home=p;p->on_destroy=closed;page_list(p);return true;
+}
+
+/* ---- one line typed on its own page (Rename, New playlist, a search, an address) */
+struct text_entry { lv_obj_t *field; bool file_name; void (*done)(void *, const char *); void *user; void (*release)(void *); };
+static void entry_destroy(page_t *p) {struct text_entry *e=p->ctx;if(e->release)e->release(e->user);free(e);}
+static void entry_typed(lv_event_t *event)
+{
+	page_t *p=page_top();struct text_entry *e=lv_event_get_user_data(event);
 	if(!p || p->ctx!=e)return;
-	const char *typed=lv_textarea_get_text(e->field);char name[256];
+	const char *typed=lv_textarea_get_text(e->field);
 	while (*typed==' ') typed++;
 	size_t n=strlen(typed);while (n && typed[n-1]==' ') n--;
-	if (!n || n>200 || typed[0]=='.' || memchr(typed,'/',n)) {shell_toast("Invalid name");return;}
-	snprintf(name,sizeof name,"%.*s",(int)n,typed);
-	e->save(e->user,name);
+	if (e->file_name && (!n || n>200 || typed[0]=='.' || memchr(typed,'/',n))) {shell_toast("Invalid name");return;}
+	char *text=n ? strndup(typed,n) : NULL;            /* done() may close the page, and its field with it */
+	if (text) e->done(e->user,text);
+	free(text);
+}
+static void entry_open(const struct page_entry *entry,bool file_name,void (*done)(void *,const char *),void *user,void (*release)(void *))
+{
+	struct text_entry *e=calloc(1,sizeof *e);page_t *p=e ? page_push(entry->title) : NULL;
+	if (!p) {free(e);if(release)release(user);return;}
+	*e=(struct text_entry){NULL,file_name,done,user,release};
+	p->ctx=e;p->on_destroy=entry_destroy;p->sk_left="";p->sk_mid=entry->verb;p->sk_right="Back";
+	e->field=page_textarea(p,p->root,entry->placeholder,entry->numeric,entry->secret,true);lv_textarea_set_max_length(e->field,entry->max ? entry->max : 100);
+	if (entry->address) lv_obj_add_flag(e->field,LV_OBJ_FLAG_USER_3);          /* starts with small letters (shell glue) */
+	lv_textarea_set_text(e->field,entry->initial ? entry->initial : "");
+	lv_obj_add_event_cb(e->field,entry_typed,LV_EVENT_READY,e);
+	page_refresh_softkeys();
+}
+void page_text_entry(const struct page_entry *entry,void (*done)(void *user,const char *text),void *user,void (*release)(void *user))
+{
+	entry_open(entry,false,done,user,release);
+}
+void page_address_entry(const char *title,const char *placeholder,const char *verb,const char *initial,unsigned max,void (*done)(void *user,const char *text))
+{
+	entry_open(&(struct page_entry){.title=title,.placeholder=placeholder,.verb=verb,.initial=initial,.max=max,.address=true},false,done,NULL,NULL);
 }
 void page_name_entry(const char *title,const char *initial,void (*save)(void *user,const char *name),void *user,void (*release)(void *user))
 {
-	struct name_entry *e=calloc(1,sizeof *e);page_t *p=e ? page_push(title) : NULL;
-	if (!p) {free(e);if(release)release(user);return;}
-	*e=(struct name_entry){NULL,save,user,release};
-	p->ctx=e;p->on_destroy=name_destroy;p->sk_left="";p->sk_mid="Save";p->sk_right="Back";
-	e->field=page_textarea(p,p->root,"Name",false,false,true);lv_textarea_set_max_length(e->field,100);
-	lv_textarea_set_text(e->field,initial ? initial : "");
-	lv_obj_add_event_cb(e->field,name_typed,LV_EVENT_READY,e);
-	page_refresh_softkeys();
+	entry_open(&(struct page_entry){.title=title,.placeholder="Name",.verb="Save",.initial=initial},true,save,user,release);
 }
 
 /* ---- the volume panel (stock JoySystemUI VolumeDialogImpl with smart_volume_dialog_row): a card in the middle of

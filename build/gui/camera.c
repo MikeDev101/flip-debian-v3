@@ -201,27 +201,8 @@ static void start(struct camera *c)
         if(f)fclose(f);
         if(loaded)frame_ready(c);else unavailable(c);return;
     }
-    int pair[2];
-    if(socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC|SOCK_NONBLOCK,0,pair)){unavailable(c);return;}
-    c->memory=memfd_create("flip-camera-frame",MFD_CLOEXEC|MFD_ALLOW_SEALING);
-    if(c->memory<0 || ftruncate(c->memory,FCAM_BYTES) || fcntl(c->memory,F_ADD_SEALS,F_SEAL_GROW|F_SEAL_SHRINK|F_SEAL_SEAL)) {
-        close(pair[0]);close(pair[1]);unavailable(c);return;
-    }
-    c->shared=mmap(NULL,FCAM_BYTES,PROT_READ,MAP_SHARED,c->memory,0);
-    if(c->shared==MAP_FAILED){close(pair[0]);close(pair[1]);unavailable(c);return;}
-    int pid=fork();
-    if(!pid) {
-        /* Duplicate away from target descriptors first, so3/4 can never
-         * clobber the socket or memfd that has yet to be duplicated. */
-        int control=fcntl(pair[1],F_DUPFD_CLOEXEC,20),pixels=fcntl(c->memory,F_DUPFD_CLOEXEC,20);
-        if(control<0 || pixels<0 || dup2(control,3)<0 || dup2(pixels,4)<0)_exit(127);
-        /* not root (the GUI as flip-ui): the owner runs as root in flip-hookd with these two (privileges.md, The GUI) */
-        if(geteuid() && !strcmp(CAMERA_OWNER,"/usr/local/sbin/flip-camera")){   /* a test's own owner runs itself */
-            char *const owner[]={"flip-camera","3","4",NULL};const int passed[2]={3,4};
-            _exit(ui_hook_exit_code(ui_hook_run(owner,passed,2)));}
-        execl(CAMERA_OWNER,"flip-camera","3","4",(char*)NULL);_exit(127);
-    }
-    close(pair[1]);c->fd=pair[0];
+    char *const owner[]={"flip-camera","3","4",NULL};
+    int pid=plat_owner_start(CAMERA_OWNER,owner,!strcmp(CAMERA_OWNER,"/usr/local/sbin/flip-camera"),FCAM_BYTES,&c->fd,&c->memory,&c->shared);   /* a test's own owner runs itself */
     if(pid<0){unavailable(c);return;}
     c->pid=pid;c->closing=false;
     if(!plat_watch_child(pid,exited,c)) {kill(pid,SIGKILL);waitpid(pid,NULL,0);c->pid=0;unavailable(c);return;}

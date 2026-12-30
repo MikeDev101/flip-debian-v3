@@ -1,1 +1,2 @@
 *.rgb565 binary
+kernel-patches/vortex-v3/*.patch -whitespace

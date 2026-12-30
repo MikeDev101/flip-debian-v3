@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Execute shell commands over the Vortex V3 USB serial console."""
+
+import argparse
+import base64
+import os
+from pathlib import Path
+import re
+import select
+from secrets import token_hex
+import sys
+import termios
+import time
+import tty
+
+
+def discover_port():
+	products = {
+		"Vortex AArch64 Diagnostic",
+	}
+
+	ports = []
+
+	for port in Path("/sys/class/tty").glob("ttyACM*"):
+		for parent in port.resolve().parents:
+			product = parent / "product"
+
+			if not product.is_file():
+				continue
+
+			if product.read_text().strip() in products:
+				ports.append("/dev/" + port.name)
+				break
+
+	if len(ports) != 1:
+		raise RuntimeError(
+			f"Expected one Vortex USB console, found {ports}"
+		)
+
+	return ports[0]
+
+
+def send(fd, data, deadline, delay):
+	while data:
+		if time.monotonic() >= deadline:
+			raise TimeoutError("Serial transmission timed out")
+
+		if select.select([], [fd], [], 0.1)[1]:
+			try:
+				n = os.write(fd, data[:32])
+				data = data[n:]
+			except BlockingIOError:
+				continue
+
+			if delay:
+				time.sleep(delay)
+
+
+def receive(fd, deadline):
+	remaining = deadline - time.monotonic()
+
+	if remaining <= 0:
+		raise TimeoutError("Serial response timed out")
+
+	if not select.select(
+		[fd], [], [], min(remaining, 0.25)
+	)[0]:
+		return b""
+
+	try:
+		data = os.read(fd, 16384)
+	except BlockingIOError:
+		return b""
+
+	if not data:
+		raise ConnectionError("Serial console disconnected")
+
+	return data
+
+
+def drain(fd, duration=0.3):
+	deadline = time.monotonic() + duration
+
+	while time.monotonic() < deadline:
+		if select.select([fd], [], [], 0.05)[0]:
+			try:
+				os.read(fd, 16384)
+			except BlockingIOError:
+				pass
+
+
+def main():
+	parser = argparse.ArgumentParser()
+
+	parser.add_argument("command", nargs="?")
+	parser.add_argument("-p", "--port")
+	parser.add_argument("-t", "--timeout", type=float, default=120)
+	parser.add_argument("--delay", type=float, default=0.015)
+	parser.add_argument("-v", "--verbose", action="store_true")
+
+	args = parser.parse_args()
+
+	command = args.command
+
+	if command is None:
+		if sys.stdin.isatty():
+			parser.error("Supply a command or pipe a script into stdin")
+
+		command = sys.stdin.read()
+
+	if not command.strip():
+		parser.error("Empty command")
+
+	port = args.port or discover_port()
+
+	fd = os.open(
+		port,
+		os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK
+	)
+
+	old_termios = termios.tcgetattr(fd)
+	nonce = token_hex(8)
+
+	begin = f"__VORTEX_BEGIN_{nonce}__".encode()
+	end = f"__VORTEX_END_{nonce}__".encode()
+
+	remote = f"/tmp/vortex-serial-{nonce}.sh"
+	encoded = base64.b64encode(command.encode()).decode()
+
+	deadline = time.monotonic() + args.timeout
+
+	def transmit(line):
+		if args.verbose:
+			print(f"> {line}", file=sys.stderr)
+
+		send(
+			fd,
+			(line + "\r").encode(),
+			deadline,
+			args.delay
+		)
+
+		time.sleep(0.05)
+
+	try:
+		tty.setraw(fd)
+
+		drain(fd)
+		transmit("")
+		drain(fd)
+
+		# Upload the script in short, shell-safe chunks.
+		transmit("mkdir -p /tmp")
+		transmit(f": > {remote}.b64")
+
+		for offset in range(0, len(encoded), 64):
+			chunk = encoded[offset:offset + 64]
+
+			transmit(
+				f"echo {chunk} >> {remote}.b64"
+			)
+
+		# Synchronize with the shell before executing.
+		ready = f"__VORTEX_READY_{nonce}__".encode()
+
+		transmit(
+			f"echo; echo {ready.decode()}"
+		)
+
+		pending = b""
+
+		while True:
+			pending += receive(fd, deadline)
+			pending = pending.replace(b"\r", b"")
+
+			while b"\n" in pending:
+				line, pending = pending.split(b"\n", 1)
+
+				if args.verbose:
+					print(
+						line.decode(errors="replace"),
+						file=sys.stderr
+					)
+
+				if line == ready:
+					break
+			else:
+				continue
+
+			break
+
+		# Decode and execute, preserving script newlines.
+		transmit(
+			f"base64 -d {remote}.b64 > {remote}; "
+			f"echo; echo {begin.decode()}; "
+			f"sh {remote}; rc=$?; "
+			f"rm -f {remote} {remote}.b64; "
+			f"echo; echo {end.decode()}:$rc"
+		)
+
+		started = False
+		pending = b""
+
+		while True:
+			pending += receive(fd, deadline)
+			pending = pending.replace(b"\r", b"")
+
+			while b"\n" in pending:
+				line, pending = pending.split(b"\n", 1)
+
+				if line == begin:
+					started = True
+					continue
+
+				if not started:
+					continue
+
+				match = re.fullmatch(
+					re.escape(end) + rb":(\d+)",
+					line
+				)
+
+				if match:
+					return int(match.group(1))
+
+				sys.stdout.buffer.write(line + b"\n")
+				sys.stdout.buffer.flush()
+
+	finally:
+		try:
+			termios.tcsetattr(
+				fd, termios.TCSANOW, old_termios
+			)
+		except (OSError, termios.error):
+			pass
+
+		os.close(fd)
+
+
+if __name__ == "__main__":
+	try:
+		sys.exit(main())
+	except ConnectionError as exc:
+		print(f"native-serial: {exc}; remote result unknown",
+			file=sys.stderr)
+		sys.exit(125)
+	except (RuntimeError, TimeoutError, OSError, termios.error) as exc:
+		print(f"native-serial: {exc}", file=sys.stderr)
+		sys.exit(1)

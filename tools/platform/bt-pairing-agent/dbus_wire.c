@@ -933,9 +933,9 @@ int dbus_conn_call_sync(struct dbus_conn *c, struct dbus_writer *req, int timeou
 			return -1;
 		struct pollfd pfd = { .fd = c->fd, .events = POLLIN };
 		int prc = poll(&pfd, 1, (int)(rem > 5000 ? 5000 : rem));
-		if (prc < 0 && errno == EINTR)
-			continue;
-		if (prc <= 0)
+		if (prc == 0 || (prc < 0 && errno == EINTR))
+			continue;               /* the deadline above ends the wait, also past one 5 s poll */
+		if (prc < 0)
 			return -1;
 		if (dbus_conn_pump_rx(c) < 0)
 			return -1;

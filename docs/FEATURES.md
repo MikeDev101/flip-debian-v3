@@ -12,7 +12,9 @@ firmware unless a line says otherwise; the design notes say how stock was traced
 | Hold and two calls | Hold and resume; Add call (the first call is held), Swap call, and a waiting call answered beside the active one, with the waiting tone | Phone (journey two_calls); merging calls not built |
 | Call settings | Answer options, speed dial, call forwarding, call waiting and caller ID, as stock's pages ([design](telephony/S-call-settings.md)) | Phone for reading; changing forwarding untested (the test carrier refuses it) |
 | Speed dial | Hold 2-9 on Home or in Phone; assign and remove in Settings | Phone |
+| Blocked calls | Calls from anyone, anyone except unknown or restricted numbers, or contacts only; blocked numbers ([design](telephony/call-screening-plan.md)) | Phone |
 | Voicemail | Hold 1; the waiting icon and its notification from the radio's count ([design](telephony/I-voicemail-mwi.md)) | Phone |
+| Visual voicemail | Vortex V3: voicemails listed with caller, time and length; play, call back, delete; needs a carrier that offers it ([design](telephony/visual-voicemail.md)) | Phone, at T-Mobile US |
 | Emergency calls | Typed emergency numbers always routed as emergency, also in airplane mode and on a locked phone ([design](telephony/J-emergency-dial-abi.md)) | Host; a real emergency call needs a carrier-arranged test |
 | Emergency alerts | Stock channels per carrier, the warning page and outer banner, alert history ([design](telephony/D-emergency-alerts.md)) | Phone for setup and pages; no real alert received |
 
@@ -34,6 +36,7 @@ firmware unless a line says otherwise; the design notes say how stock was traced
 | Carriers | Stock APN database plus AOSP's: 1,579 networks configure themselves; stock carrier config and SBP ([design](telephony/carrier-pack-lifecycle.md)) | Phone on one carrier; others from data only |
 | Mobile data | The internet context when Wi-Fi has no address, stock linger and retry schedule ([design](telephony/L-mobile-data.md)) | Phone up to the network; the test line refuses data, so no session is proven |
 | Wi-Fi | Scan, join, saved networks, the phone's own calibration and MAC, dhcpcd with privilege separation ([design](platform/wifi-saved-networks.md)) | Phone (2.4 GHz) |
+| USB file transfer (MTP), networking and tethering | Vortex V3: three switches in Settings > USB, beside ADB and the serial console ([USB](platform/vortex-v3/USB.md)) | Phone |
 | Hotspot | hostapd and dnsmasq under a small supervisor, stock defaults, undone after a crash or power loss | Host |
 | Bluetooth | Pair, disconnect, forget; stock chip setup with the phone's stored address ([design](platform/bluetooth-audio.md)) | Phone; PIN/passkey prompts and headset audio not proven |
 | Airplane mode | Radio, Wi-Fi and Bluetooth off and back as they were; emergency numbers still dial (the radio is powered for them) | Phone; the emergency path host-tested |
@@ -45,8 +48,11 @@ firmware unless a line says otherwise; the design notes say how stock was traced
 |---|---|---|
 | Camera and Gallery | Keypad preview, 2 MP photos saved atomically, Gallery grid, Zoom/Fit, Share, Details, Delete ([design](platform/camera.md)) | Phone; dim-light quality, zoom while shooting and video recording not done |
 | Music | Songs, artists, albums, folders, playlists, album art, search, Now playing on both displays | Phone |
+| Radio | Internet radio (MP3 stations) in the Music player: saved stations, a public directory, typed addresses, titles, reconnecting ([design](ui/radio.md)); no FM tuner | Phone (Vortex V3), partly: STATUS December 21 |
+| Minimal mode | Leaves out radio, hotspot, USB networking, Terminal and Bluetooth files except contact cards, in the interface and in the services under it ([design](ui/minimal-mode.md)) | Phone (Vortex V3); a running hotspot or station ended by it and a transfer from another phone not tried there |
 | Recorder | Record, keep, discard, play, rename, share, delete | Phone |
 | Sounds | Stock ringtones and message tones, Silent and Vibrate from the volume keys, stock's volume panel, sound test | Phone |
+| Own sounds, system sounds | Any sound file as a ringtone, message tone or alarm; call ended, lock, start up, power off and key sounds with switches ([ui/sounds.md](ui/sounds.md)) | Phone, in part |
 | Wired headset | Media and calls move to the headset, ring on both, the headset button ([design](platform/headset.md)) | Phone with simulated plug events; no physical headset yet |
 
 ## Apps

@@ -27,6 +27,8 @@ that no longer exists leaves every other page alone.
 | Bluetooth discovery | "Scanning..." | yes: "Scan stopped", Scan on the centre key | stopping a scan changes nothing |
 | Bluetooth on or off | "Turning off..." | no | |
 | Bluetooth pairing | "Pairing..." | yes: the pairing is asked to stop ("Cancelling..."), and the result says what happened ("Pairing cancelled", or the pairing's own outcome if it completed first) | half a pairing is a state, so the cancel goes to the pairing agent, not to a process kill |
+| Browser starting | "Starting browser..." | yes: the page is left | nothing is lost |
+| Browser closing | "Closing browser..." | no; End goes Home at once | it ends either way |
 | Restart, Power off | | no | a non-zero exit or timeout ends the busy state and says "Could not reboot" / "Could not power off"; on success the page stays until the system stops, and the request cannot be submitted twice |
 
 Restart and Power off first ask with the shared confirmation: the left key names the action, the centre is empty,

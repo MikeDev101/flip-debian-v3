@@ -43,7 +43,7 @@ def call_states():
         producer = Path(f"/proc/{lines[0]}/comm").read_text().strip()
     except FileNotFoundError:
         return None
-    if producer != "flip-rild":
+    if producer not in ("flip-rild", "ModemManager"):    # ModemManager: the Vortex V3's plugin (vortex-service.c)
         return None
     if lines[1:] == ["+FLIPCALL: idle"]:
         return []
@@ -53,7 +53,7 @@ def call_states():
 
 def caller_tone():
     """The ringing caller's own ringtone (stock Contacts "Set ringtone", CallerInfo customRingtone): 0 the phone's,
-    1..3 a shipped tone, 255 none. Any failure is 0: a lookup problem never stops a call from ringing."""
+    1..3 a shipped tone, 10..32 one the person added (flip-tone), 255 none. Any failure is 0: a lookup problem never stops a call from ringing."""
     try:
         lines = Path("/run/flip-modem.sock.calls").read_text().splitlines()[1:]
     except (OSError, UnicodeError):
@@ -67,7 +67,34 @@ def caller_tone():
         tone = int(result.stdout.strip()) if result.returncode == 0 else 0
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return 0
-    return tone if tone in (1, 2, 3, 255) else 0
+    return tone if tone == 255 or tone_file(tone) else 0
+
+
+def tone_file(number):
+    """The file of ringtone NUMBER, as the interface numbers them (build/gui/tones.c); None: there is none."""
+    if number in (1, 2, 3):
+        return f"/usr/share/flip/ringtones/{number}.wav"
+    added = f"/var/lib/flip/tones/{number}.wav"
+    return added if 10 <= number <= 32 and Path(added).exists() else None
+
+
+def end_tone(lost):
+    """How the audio service says that a call is over (Settings, System sounds, Call ended): nothing, or "ended", or
+    "dropped" when the phone has no service now (nor Wi-Fi calling) or lost its radio."""
+    try:
+        if Path("/etc/flip/call_end_sound").read_text().strip() == "0":
+            return []
+    except (OSError, UnicodeError):
+        pass
+    try:
+        served = Path("/run/flip-modem.sock.status").read_text().split()[2] in ("1", "5")
+    except (OSError, UnicodeError, IndexError):
+        served = True                                # not known: say no more than "ended"
+    try:
+        vowifi = Path("/run/flip-device/vowifi").read_text().strip() == "1"
+    except (OSError, UnicodeError):
+        vowifi = False
+    return ["dropped" if lost or not (served or vowifi) else "ended"]
 
 
 ROUTED = "/run/flip-call-routed"              # one file per call being ended unanswered
@@ -96,26 +123,28 @@ def ringing_identities():
     return current
 
 
-def route_to_voicemail():
-    """Stock Contacts "Route to voicemail" (CallerInfo shouldSendToVoicemail, AOSP DirectToVoicemailCallFilter): a
-    ringing call from such a contact is ended unanswered, once, by its identity, and logged Missed (no decline is
-    noted). Returns how many ringing calls are routed: those never ring. A failed lookup, or a call this hook cannot
+def screen_calls():
+    """Stock Contacts "Route to voicemail" (CallerInfo shouldSendToVoicemail, AOSP DirectToVoicemailCallFilter), and the
+    callers the person blocks (fc_screen in tools/ux/contacts, the one place that decides): a ringing call from such a
+    caller is ended unanswered, once, by its identity, and logged Missed (no decline is noted) or Blocked. Returns how
+    many ringing calls are screened: those never ring. A failed lookup, or a call this hook cannot
     name, rings as any other: a call is never hidden by a lookup problem."""
     try:
         lines = Path("/run/flip-modem.sock.calls").read_text().splitlines()[1:]
     except (OSError, UnicodeError):
         return 0
-    ringing = [m for m in map(CALL.fullmatch, lines) if m and m[1] in ("4", "5") and m[2] == "1" and m[4]]
+    ringing = [m for m in map(CALL.fullmatch, lines) if m and m[1] in ("4", "5") and m[2] == "1"]
     identities = ringing_identities() if ringing else {}
     routed = 0
     for call in ringing:
         try:
-            result = subprocess.run(["flip-contacts", "voicemail", call[4]], capture_output=True, text=True,
+            result = subprocess.run(["flip-contacts", "screen", call[4]], capture_output=True, text=True,
                                     timeout=2, env=dict(os.environ, LC_ALL="C"))
         except (OSError, subprocess.TimeoutExpired):
             continue
         instance = identities.get(int(call[3]))
-        if result.returncode or result.stdout.strip() != "1" or not instance:
+        verb = {"1": "route", "2": "block"}.get(result.stdout.strip())
+        if result.returncode or not verb or not instance:
             continue
         routed += 1
         try:
@@ -123,7 +152,7 @@ def route_to_voicemail():
             os.close(os.open(Path(ROUTED) / instance, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
         except (FileExistsError, flip_run.Refused):
             continue                                  # already being ended, or refused (in the kernel log)
-        subprocess.Popen(["flip-call", "route", "--call", instance], stdin=subprocess.DEVNULL,
+        subprocess.Popen(["flip-call", verb, "--call", instance], stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     return routed
 
@@ -180,14 +209,14 @@ def ringer_mode():
     return mode if mode in (0, 1) else NORMAL
 
 
-def apply_audio():
+def apply_audio(lost=False):
     # Re-read under the lock: a delayed old hook applies the latest state.
     with open(AUDIO_LOCK, "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         states = call_states()
         if states is None:
             return
-        routed = route_to_voicemail() if any(state >= 4 for state in states) else 0
+        routed = screen_calls() if any(state >= 4 for state in states) else 0
         if any(state < 4 for state in states):
             status = audio("status")
             # Any speech route counts: earpiece 1, loudspeaker 2, headset 4, headphones 8 (flip-audiod).
@@ -209,7 +238,7 @@ def apply_audio():
                 if audio("ringback-stop").returncode:
                     raise RuntimeError("ringback stop failed")
         elif states and routed == len(states):
-            return                                  # every ringing call goes to voicemail: no ring
+            return                                  # every ringing call is screened: no ring
         elif states:
             # Only ringing calls: no call has speech, so speech still open is left from a call that has ended
             # (or an answer or dial that failed). Close it first, or the ring is refused ("call in progress").
@@ -232,16 +261,16 @@ def apply_audio():
                     choice = 1
                 if not choice:
                     return
-                if choice not in (1, 2, 3):
+                if not tone_file(choice):
                     choice = 1
             # The worker acknowledges the first write, then loops until the
             # matching call state moves to speech or idle, or the user silences it.
-            if audio("ring", f"/usr/share/flip/ringtones/{choice}.wav").returncode not in (0, 2):
+            if audio("ring", tone_file(choice)).returncode not in (0, 2):
                 raise RuntimeError("ring playback failed")
         elif not states:
             Path("/run/flip-ui/call-silenced").unlink(missing_ok=True)
             shutil.rmtree(Path(ROUTED), ignore_errors=True)
-            if process_exists("flip-audiod") and audio("call-idle").returncode:
+            if process_exists("flip-audiod") and audio("call-idle", *end_tone(lost)).returncode:
                 raise RuntimeError("speech close failed")
 
 
@@ -256,7 +285,7 @@ def main():
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
         print(f"radio loss event: {error}", file=sys.stderr)
     try:
-        apply_audio()
+        apply_audio(sys.argv[1:] == ["--radio-lost"])
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
         print(f"call audio event: {error}", file=sys.stderr)
     # SQLite or another reader may be slow or fail. Sync independently, with

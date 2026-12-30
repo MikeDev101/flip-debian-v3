@@ -20,7 +20,8 @@ SOUND = "28:900,7,28:900,108,108,108,28:900"                      # Menu, Settin
 SOUND_PAGE = SOUND + ",28:900"                                    # its first row: Volume
 
 
-def run(keys, settings=None, events=(), seconds=None):
+def run(keys, settings=None, events=(), seconds=None, prepare=None, **extra):
+    """PREPARE(work) adds to the fixtures; EXTRA are environment variables, "{work}" in them the fixtures' folder."""
     parts = [p for p in keys.split(",") if p]
     if seconds is None:
         seconds = str(3 + sum(int(p.split(":")[1]) if ":" in p else 200 for p in parts) // 1000 + (2 if events else 0))
@@ -36,6 +37,9 @@ def run(keys, settings=None, events=(), seconds=None):
                    FLIPUI_KEYSCRIPT=keys, FLIPUI_STATE_DUMP=str(work / "dump"), FLIP_CONTACTS=str(work / "contacts"),
                    FLIP_LOCK_DIR=str(work / "lock"), FLIPUI_EVENTS=str(work / "events"), FLIPUI_JOB_LOG=str(work / "jobs"),
                    FLIPUI_DEVICE_LOG=str(work / "device"), FLIP_MESSAGE_TONES=str(work / "tones/notifications"))
+        env.update({name: value.replace("{work}", tmp) for name, value in extra.items()})
+        if prepare:
+            prepare(work)
         def send():
             start = time.monotonic()
             for when, event in events:
@@ -52,6 +56,7 @@ def run(keys, settings=None, events=(), seconds=None):
                     toasts=[i["text"] for s in states for i in s["items"] if i.get("role") == "toast"],
                     panels=[" ".join(i["text"] for i in s["items"] if i.get("role") == "volume" and i.get("text", "").isascii())
                             for s in states if s.get("volume")],
+                    settings={p.name: p.read_text().strip() for p in (work / "settings").iterdir() if p.is_file()},
                     mode=read("ringer_mode"), volume=read("volume"),
                     jobs=(work / "jobs").read_text() if (work / "jobs").exists() else "",
                     device=(work / "device").read_text() if (work / "device").exists() else "")

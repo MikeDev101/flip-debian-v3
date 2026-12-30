@@ -4,6 +4,7 @@
 #include "t9.h"
 #include "multitap.h"
 #include "../tools/flip-jack.h"
+#include "wifi_quality.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,17 +12,15 @@
 #include <signal.h>
 #include <unistd.h>
 
-#define STATUS_H 18
 #define TITLE_H 22
-#define SOFT_H 30
 #define HOLD_DELAY_MS 350
 #define HOLD_STEP_MS 140
 
 static lv_obj_t *scr, *status_bar, *st_time, *st_right, *title_bar, *title_lbl, *input_badge;
 enum { TITLE_BAR_HEX = 0x161b23, TITLE_WARNING_HEX = 0xb42318 };    /* the title bar; under an emergency alert's title */
 static lv_obj_t *content, *soft_bar, *sk_l, *sk_m, *sk_r, *toast_lbl, *busy_box, *busy_lbl, *busy_spinner;
-static lv_obj_t *sk_l_icon, *sk_r_icon;
-static lv_obj_t *cell_text, *cell_signal, *cell_bars[4], *cell_cross, *airplane_icon, *headset_icon, *hotspot_icon, *ringer_icon, *voicemail_icon;
+static lv_obj_t *sk_l_icon, *sk_r_icon, *bell_count;
+static lv_obj_t *cell_text, *cell_signal, *cell_cross, *cell_voice, *wifi_icon, *bluetooth_icon, *media_icon, *airplane_icon, *headset_icon, *hotspot_icon, *ringer_icon, *voicemail_icon;
 static lv_indev_t *indev;
 static long long toast_until;
 static unsigned toast_page, page_serials;   /* the page a toast belongs to; the last page identity given out */
@@ -38,24 +37,12 @@ static long long last_input;
 static bool busy;
 static void busy_refresh(page_t *page);
 static void stop_key_hold(void);
-static lv_obj_t *notice_card;
-static long long notice_until;
-static void (*notice_action)(bool open);
-bool shell_notice_visible(void){return notice_card!=NULL;}
-void shell_notice_hide(void)
+/* Whether a notice may come in now; a held key's page is no longer what is in front then. */
+bool shell_notice_ready(void)
 {
- if(notice_card){lv_obj_delete(notice_card);notice_card=NULL;}
- notice_until=0;notice_action=NULL;
- if(page_top())page_refresh_softkeys();
+ if(plat_lid_closed() || busy || lock_hides_notifications())return false;
+ stop_key_hold();return true;
 }
-void shell_notice_show(const char *sender,const char *preview,void (*action)(bool open))
-{
- shell_notice_hide();if(plat_lid_closed() || busy || lock_hides_notifications())return;
- stop_key_hold();
- notice_card=page_notice_card(lv_layer_top(),sender,preview);notice_action=action;
- notice_until=plat_now_ms()+8000;page_refresh_softkeys();
-}
-void shell_notice_dismiss(void (*action)(bool open)){if(notice_card && notice_action==action)shell_notice_hide();}
 /* Stock PowerManagerService: while the flip is covered the screen timeout is DEFAULT_SUB_SCREEN_OFF_TIMEOUT,
  * 10 s on this device (30 s / 6 s only on the Gflip6_GC / Gflip6_TMO builds). A notice, a call, a key or closing
  * the lid lights the outer display for that long; a call keeps it lit while it rings or lasts. */
@@ -78,7 +65,7 @@ void shell_wake_for_notice(void)
  last_input=plat_now_ms();
  if(!plat_screen_on())plat_backlight(true);
 }
-static char status_extra[40], status_marks[STATUS_MARKS][16];
+static bool wifi_up, media_mark;
 static unsigned switch_bits;                   /* EV_SW bits as reported */
 static int jack;                               /* flip-jack.h: 0, FLIP_JACK_HEADSET, FLIP_JACK_HEADPHONE */
 static bool dark_mode;
@@ -222,7 +209,6 @@ static void defer_key(page_t *p, int key)
 
 /* ------------------------------------------------------------ styling */
 static lv_style_t st_focus, st_bar, st_motion, st_border_reserve, st_row_divider, st_slider_knob, st_placeholder;
-static lv_style_transition_dsc_t focus_transition;
 static void shell_theme_styles(bool report)
 {
 	lv_style_set_bg_color(&st_focus, lv_color_hex(dark_mode ? 0x26354f : 0x1b212b));
@@ -238,17 +224,13 @@ static void shell_theme_styles(bool report)
 }
 static void screen_theme(const page_t *p)
 {
-	bool show_title = !p || (p->title[0] != '\0' && !p->fullscreen);
+	bool show_title = !p || (p->title[0] != '\0' && !p->fullscreen && !p->untitled);
 	lv_obj_set_style_bg_color(scr, lv_color_hex(!show_title ? 0x1d2430 : dark_mode ? 0x0e1116 : 0xffffff), 0);
 	lv_obj_set_style_text_color(scr, lv_color_hex(!show_title || dark_mode ? 0xffffff : 0x111827), 0);
 }
 static void styles_init(void)
 {
-	/* Switch the text and fill together to keep both rows readable while moving focus. */
-	static const lv_style_prop_t properties[] = {LV_STYLE_BORDER_OPA, 0};
-	lv_style_transition_dsc_init(&focus_transition, properties, lv_anim_path_ease_out, 90, 0, NULL);
 	lv_style_init(&st_motion);
-	lv_style_set_transition(&st_motion, &focus_transition);
 	lv_style_set_anim_duration(&st_motion, 140);
 	lv_style_init(&st_border_reserve);
 	lv_style_set_border_width(&st_border_reserve,1);
@@ -337,21 +319,16 @@ void shell_init(void)
 	st_time = bar_label(status_bar, LV_ALIGN_LEFT_MID, 4, &lv_font_montserrat_12);
 	st_right = bar_label(status_bar, LV_ALIGN_RIGHT_MID, -4, &lv_font_montserrat_12);
 	cell_text = bar_label(status_bar, LV_ALIGN_LEFT_MID, 40, &lv_font_montserrat_12);
-	cell_signal = lv_obj_create(status_bar);
-	lv_obj_remove_style_all(cell_signal);
-	lv_obj_remove_flag(cell_signal, LV_OBJ_FLAG_SCROLLABLE);
-	lv_obj_set_size(cell_signal, 18, 12);
-	for (int i = 0; i < 4; i++) {
-		cell_bars[i] = lv_obj_create(cell_signal);
-		lv_obj_remove_style_all(cell_bars[i]);
-		lv_obj_set_size(cell_bars[i], 3, 3 * (i + 1));
-		lv_obj_set_pos(cell_bars[i], i * 4, 12 - 3 * (i + 1));
-		lv_obj_set_style_bg_opa(cell_bars[i], LV_OPA_COVER, 0);
-	}
-	cell_cross = lv_label_create(cell_signal);
-	lv_obj_set_style_text_font(cell_cross, &lv_font_montserrat_12, 0);
+	media_icon = bar_label(status_bar, LV_ALIGN_LEFT_MID, 0, &lv_font_montserrat_12);
+	lv_label_set_text(media_icon, LV_SYMBOL_AUDIO);
+	bluetooth_icon = bar_label(status_bar, LV_ALIGN_LEFT_MID, 0, &lv_font_montserrat_12);
+	lv_label_set_text(bluetooth_icon, LV_SYMBOL_BLUETOOTH);
+	wifi_icon = lv_image_create(status_bar);                    /* status_icons.c, with the next two */
+	cell_signal = lv_image_create(status_bar);
+	cell_voice = lv_image_create(status_bar);
+	cell_cross = bar_label(cell_signal, LV_ALIGN_BOTTOM_RIGHT, 1, &lv_font_montserrat_12);
+	lv_obj_align(cell_cross, LV_ALIGN_BOTTOM_RIGHT, 1, 1);
 	lv_label_set_text(cell_cross, "x");
-	lv_obj_align(cell_cross, LV_ALIGN_BOTTOM_RIGHT, 1, 2);
 	airplane_icon = lv_image_create(status_bar);
 	lv_image_set_src(airplane_icon, &stock_airplane_icon);
 	lv_obj_add_flag(airplane_icon, LV_OBJ_FLAG_HIDDEN);
@@ -410,6 +387,16 @@ void shell_init(void)
 	lv_obj_set_style_text_color(sk_l_icon, lv_color_white(), 0);
 	lv_obj_set_style_text_font(sk_l_icon, &lv_font_montserrat_16, 0);
 	lv_obj_align(sk_l_icon, LV_ALIGN_LEFT_MID, 14, 0);
+	/* how many notifications, at the bell's top right; hidden with the bell */
+	lv_obj_add_flag(sk_l_icon, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+	bell_count = lv_label_create(sk_l_icon);
+	lv_obj_set_style_text_font(bell_count, &lv_font_montserrat_12, 0);
+	lv_obj_set_style_text_color(bell_count, lv_color_white(), 0);
+	lv_obj_set_style_text_align(bell_count, LV_TEXT_ALIGN_CENTER, 0);
+	lv_obj_set_style_bg_color(bell_count, lv_color_hex(0xc62828), 0); lv_obj_set_style_bg_opa(bell_count, LV_OPA_COVER, 0);
+	lv_obj_set_style_radius(bell_count, LV_RADIUS_CIRCLE, 0); lv_obj_set_style_pad_hor(bell_count, 4, 0);
+	lv_obj_set_style_min_width(bell_count, lv_font_montserrat_12.line_height, 0);
+	lv_obj_align(bell_count, LV_ALIGN_TOP_LEFT, 9, -5);
 	sk_r_icon = lv_image_create(soft_bar);
 	lv_image_set_src(sk_r_icon, &stock_shortcut_icon);
 	lv_obj_set_style_image_recolor(sk_r_icon, lv_color_white(), 0);
@@ -462,6 +449,7 @@ void shell_set_dark_mode(bool dark)
 
 /* --------------------------------------------------------------- pages */
 page_t *page_top(void) { return depth ? stack[depth - 1] : NULL; }
+int page_depth(void) { return depth; }
 
 /* The title as its bar shows it. A warning page (an emergency alert): the alert red of the shared roles' light
  * appearance under white text, which reads in both appearances, and the warning mark before the words, as stock's
@@ -491,7 +479,7 @@ void page_title_warning(page_t *p)
 }
 static void page_apply(page_t *p)
 {
-	bool show_title = p->title[0] != '\0' && !p->fullscreen;
+	bool show_title = p->title[0] != '\0' && !p->fullscreen && !p->untitled;
 	screen_theme(p);
 	if (show_title) lv_obj_remove_flag(title_bar, LV_OBJ_FLAG_HIDDEN);
 	else lv_obj_add_flag(title_bar, LV_OBJ_FLAG_HIDDEN);
@@ -515,6 +503,8 @@ void page_set_fullscreen(page_t *p,bool fullscreen)
 	p->fullscreen=fullscreen;
 	if(p==page_top())page_apply(p);
 }
+
+void page_set_untitled(page_t *p) { p->untitled = true; if (p == page_top()) page_apply(p); }
 
 static page_t *page_allocate(void)
 {
@@ -730,6 +720,9 @@ void page_refresh_softkeys(void)
 	fit_page_lists(p);
 	bool home = !p->title[0];
 	if (home) {
+		unsigned count = apps_notifications_count();
+		if (count > 99) lv_label_set_text(bell_count, "99+"); else lv_label_set_text_fmt(bell_count, "%u", count);
+		if (count) lv_obj_remove_flag(bell_count, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(bell_count, LV_OBJ_FLAG_HIDDEN);
 		lv_obj_add_flag(sk_l, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(sk_r, LV_OBJ_FLAG_HIDDEN);
 		lv_obj_remove_flag(sk_l_icon, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(sk_r_icon, LV_OBJ_FLAG_HIDDEN);
 	} else {
@@ -746,7 +739,7 @@ void page_refresh_softkeys(void)
 	/* Erase only while there is something to erase; an empty field leaves the page's own right key (Back). */
 	bool erasable = f && lv_obj_check_type(f, &lv_textarea_class) && lv_textarea_get_text(f)[0];
 	lv_label_set_text(sk_r, (erasable || (p->searchable && p->search[0])) ? "Erase" : p->sk_right ? p->sk_right : "");
- if(busy || notice_card){
+ if(busy || shell_notice_visible()){
   lv_obj_remove_flag(sk_l,LV_OBJ_FLAG_HIDDEN);lv_obj_remove_flag(sk_r,LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(sk_l_icon,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(sk_r_icon,LV_OBJ_FLAG_HIDDEN);
   lv_label_set_text(sk_l,"");lv_label_set_text(sk_m,busy?"":"Open");lv_label_set_text(sk_r,busy?(p->busy_cancel?"Cancel":""):"Dismiss");
@@ -832,22 +825,19 @@ void page_row_style(lv_obj_t *row, bool two_lines)
 lv_obj_t *list_item(page_t *p, lv_obj_t *list, const char *icon, const char *text,
 		    lv_event_cb_t cb, void *user)
 {
-	bool is_camera=icon && !strcmp(icon,FLIP_SYMBOL_CAMERA),is_person=icon && !strcmp(icon,FLIP_SYMBOL_PERSON),
-	     is_mic=icon && !strcmp(icon,FLIP_SYMBOL_MIC);
+	bool drawn=page_symbol_drawn(icon);
 	/* "" keeps the icon column empty (a list of choices that marks only the chosen one): an icon drawn with no
 	 * opacity, so the row lays out exactly as a marked one. "" itself never reaches the toolkit as an image: an
 	 * empty string reads as an image descriptor, past its end (ASan sweep). */
 	bool blank=icon && !icon[0];
-	lv_obj_t *b = lv_list_add_button(list, (is_camera || is_person || is_mic)?NULL:blank?LV_SYMBOL_OK:icon, text);
-	if(is_camera)camera_icon(b,18);
-	else if(is_person)person_icon(b,16);
-	else if(is_mic)mic_icon(b,16);
+	lv_obj_t *b = lv_list_add_button(list, drawn?NULL:blank?LV_SYMBOL_OK:icon, text);
+	if(drawn)page_drawn_icon(b,icon,0);
 	else if(blank)lv_obj_set_style_opa(lv_obj_get_child(b,0),LV_OPA_TRANSP,0);
 	page_row_style(b,strchr(text,'\n')!=NULL);
 	if(icon) {
 		lv_obj_t *glyph=lv_obj_get_child(b,0);
 		lv_obj_set_width(glyph,22);
-		if(!is_camera && !is_person)lv_obj_set_style_text_align(glyph,LV_TEXT_ALIGN_CENTER,0);
+		if(!drawn)lv_obj_set_style_text_align(glyph,LV_TEXT_ALIGN_CENTER,0);
 	}
 	lv_obj_t *lbl = lv_obj_get_child(b, -1);
 	if (lbl && lv_obj_check_type(lbl, &lv_label_class)) {
@@ -967,7 +957,6 @@ void page_busy(page_t *page,const char *text,page_fn cancel)
  if(page==page_top()){if(text){stop_key_hold();shell_notice_hide();}page_refresh_softkeys();}
 }
 
-/* Status-bar marks, left of the battery in a fixed order: media playing, then connectivity. */
 /* A stock status-bar icon: shown to the left of the one before it, or hidden. */
 static void status_icon(lv_obj_t *icon, bool shown, lv_obj_t **right)
 {
@@ -976,21 +965,49 @@ static void status_icon(lv_obj_t *icon, bool shown, lv_obj_t **right)
 	lv_obj_align_to(icon, *right, LV_ALIGN_OUT_LEFT_MID, -4, 0);
 	*right = icon;
 }
-void shell_set_status_mark(unsigned slot, const char *glyph)
+static void mark_set(bool *mark, bool on)
 {
-	if (slot >= STATUS_MARKS || !strcmp(status_marks[slot], glyph ? glyph : "")) return;
-	snprintf(status_marks[slot], sizeof status_marks[slot], "%s", glyph ? glyph : "");
-	status_extra[0] = 0;
-	for (unsigned i = 0; i < STATUS_MARKS; i++) if (status_marks[i][0])
-		snprintf(status_extra + strlen(status_extra), sizeof status_extra - strlen(status_extra), "%s%s", status_extra[0] ? "  " : "", status_marks[i]);
+	if (*mark == on) return;
+	*mark = on;
 	shell_tick();
 }
-void shell_set_status_extra(const char *s) { shell_set_status_mark(STATUS_MARK_CONNECTIVITY, s); }
+void shell_set_wifi(bool connected) { mark_set(&wifi_up, connected); }
+bool shell_wifi_connected(void) { return wifi_up; }
+void shell_set_media_mark(bool playing) { mark_set(&media_mark, playing); }
+/* The Bluetooth icon (owner, 2026-12-25): hidden while Bluetooth is off, grey with nothing connected, white with a device,
+ * in turn grey and white while a scan, a pairing or a file is under way. The timer lives only then, and only while the
+ * screen is lit; the next tick starts it again. */
+static lv_timer_t *bluetooth_blink;
+static bool bluetooth_lit;
+static void bluetooth_show(void)
+{
+	enum bt_status status = bt_status();
+	bool lit = status == BT_STATUS_BUSY ? bluetooth_lit : status == BT_STATUS_CONNECTED;
+	lv_obj_set_style_text_color(bluetooth_icon, lv_color_hex(lit ? STATUS_LIT_HEX : STATUS_UNLIT_HEX), 0);
+}
+static void bluetooth_turn(lv_timer_t *timer)
+{
+	bluetooth_lit = !bluetooth_lit;
+	if (bt_status() != BT_STATUS_BUSY || !plat_screen_on()) { lv_timer_delete(timer); bluetooth_blink = NULL; }
+	bluetooth_show();
+}
+static void bluetooth_status(lv_obj_t **right)
+{
+	enum bt_status status = bt_status();
+	if (status == BT_STATUS_BUSY && !bluetooth_blink && plat_screen_on()) bluetooth_blink = lv_timer_create(bluetooth_turn, 500, NULL);
+	bluetooth_show();
+	status_icon(bluetooth_icon, status != BT_STATUS_OFF, right);
+}
 /* The wired jack (MT6357 ACCDET switches; flip-jack.h). The audio owner reads the same events and moves the sound;
  * here the status bar shows it (stock PhoneStatusBarPolicy.updateHeadsetPlug: stat_sys_headset_mic with a
  * microphone, stat_sys_headset without) and the pages that play or call follow it. */
 void shell_switch(int code, int value)
 {
+	if (code == SW_LID) {
+		shell_key(K_LID, !!value);
+		return;
+	}
+
 	if (code < 0 || code > SW_LINEOUT_INSERT) return;
 	switch_bits = value ? switch_bits | 1u << code : switch_bits & ~(1u << code);
 	int next = flip_jack_device(switch_bits);
@@ -1185,8 +1202,10 @@ static void input_focus(lv_obj_t *ta)
 {
 	if (ta == mode_ta) return;
 	input_finish(); mode_ta = ta;
-	/* A field marked LV_OBJ_FLAG_USER_1 starts with digits (PIN or a reply to a network menu); # still switches. */
-	tmode = ta && lv_obj_has_flag(ta, LV_OBJ_FLAG_USER_1) ? M_123 : ta && lv_textarea_get_password_mode(ta) ? M_abc : M_T9;
+	/* A field marked LV_OBJ_FLAG_USER_1 starts with digits (PIN or a reply to a network menu), a secret or an address
+	 * (LV_OBJ_FLAG_USER_3) with small letters, neither being words; # still switches. */
+	tmode = ta && lv_obj_has_flag(ta, LV_OBJ_FLAG_USER_1) ? M_123 :
+		ta && (lv_textarea_get_password_mode(ta) || lv_obj_has_flag(ta, LV_OBJ_FLAG_USER_3)) ? M_abc : M_T9;
 }
 static void pred_remove(void)
 {
@@ -1247,20 +1266,26 @@ static void end_hold_elapsed(lv_timer_t *timer)
 	if (end_down && !lid_closed) end_open_power();
 }
 
-static void go_home(void)
+void shell_home(void)
 {
 	shell_notice_hide();
-	if (toast_until && !toast_outcome) toast_hide();   /* End: a page's toast goes, even on Home */
 	shell_clear_pending_keys();
 	returning_home = true;
 	job_cancel_all();
-	alerts_ack_visible();
 	input_finish();
-	apps_end_call();
+	motion_home();
 	while (depth > 1) page_pop();
 	returning_home = false;
 	page_busy(page_top(),NULL,NULL);
 	sim_lock_home();          /* a locked SIM's unlock screen is the floor, as stock's keyguard */
+}
+static void go_home(void)     /* End */
+{
+	if (toast_until && !toast_outcome) toast_hide();   /* a page's toast goes, even on Home */
+	alerts_ack_visible();
+	music_end_key();                       /* before the call ends: one it waits for goes on after it */
+	apps_end_call();
+	shell_home();
 	plat_backlight(true);
 }
 
@@ -1294,7 +1319,7 @@ static void finish_phone_zero(void)
  lv_obj_t *field=held_phone_field;
  bool focused=page && page==held_page && lv_group_get_focused(page->group)==field;
  stop_key_hold();
- if(!focused || !plat_screen_on() || lid_closed || busy || notice_card ||
+ if(!focused || !plat_screen_on() || lid_closed || busy || shell_notice_visible() ||
     lv_textarea_get_cursor_pos(field)!=1 || lv_textarea_get_text(field)[0]!='0')return;
  lv_textarea_delete_char(field);
  lv_textarea_add_char(field,'+');
@@ -1302,7 +1327,7 @@ static void finish_phone_zero(void)
 
 static bool may_hold(page_t *p,int code)
 {
- if(!p || p==stack[0] || !plat_screen_on() || lid_closed || notice_card || busy || p->input_pending || deferred_count)
+ if(!p || p==stack[0] || !plat_screen_on() || lid_closed || shell_notice_visible() || busy || p->input_pending || deferred_count)
   return false;
  if(code==K_UP || code==K_DOWN || code==K_LEFT || code==K_RIGHT)return true;
  if(code!=K_SOFT_RIGHT)return false;
@@ -1313,6 +1338,7 @@ static bool may_hold(page_t *p,int code)
 
 static void direction_step(page_t *p,int count,bool repeat)
 {
+ motion_select();
  lv_obj_t *focused=lv_group_get_focused(p->group);
  if(!focused) {
   lv_obj_t *scroll=p->list?p->list:p->root;
@@ -1392,21 +1418,20 @@ static void dispatch_key(int code,int value)
 			if (!end_handled && !lid_closed && plat_now_ms()-end_pressed_at >= END_HOLD_MS)
 				end_open_power();
 			cancel_end_hold();
-			if (!end_handled && !end_wake_only && !lid_closed) go_home();
+			if (!end_handled && !end_wake_only && !lid_closed) {
+				page_t *p = page_top();
+				if (busy || shell_notice_visible() || !p || !p->on_end || !p->on_end(p)) go_home();
+			}
 		}
 		last_input = plat_now_ms();
 		return;
 	}
 	if (value == 0) return;
 	bool repeat = value == 2;
-    if(notice_card){
-        void (*action)(bool)=notice_action;bool handled=code==K_OK || code==K_SOFT_RIGHT || code==K_BACK || code==K_SOFT_LEFT;
-        shell_notice_hide();
-        /* Opening one while the keyguard is up asks for the unlock first, then opens it (stock); dismissing does not */
-        if(handled){if(!repeat && action && code!=K_SOFT_LEFT){if(code==K_OK && sim_lock_restricted())sim_lock_after_unlock(action);else action(code==K_OK);}return;}
-    }
+	if (notice_key(code, repeat)) return;
 	last_input = plat_now_ms();
 	if (lid_closed && !plat_outer_on() && !repeat) outer_wake();
+	if (code == K_RINGER) { if (!repeat) apps_ringer_key(); return; }
 	if (code == K_VOLUP || code == K_VOLDOWN) {
 		page_t *top = page_top();
 		if (!(top && top->volume_keys && top->on_key && plat_screen_on() && top->on_key(top, code))) apps_volume_key(code);
@@ -1433,6 +1458,16 @@ static void dispatch_key(int code,int value)
 	bool is_ta = f && lv_obj_check_type(f, &lv_textarea_class);
 	bool numeric = is_ta && numeric_field(f);
 	input_focus(is_ta ? f : NULL);
+
+#ifdef FLIP_HAVE_NATIVE_DRM
+	const char *native = getenv("FLIPUI_DRM");
+
+	if (native && !strcmp(native, "1") &&
+	    code == K_BACK && is_ta &&
+	    (prediction.length || lv_textarea_get_text(f)[0]))
+		code = K_SOFT_RIGHT;
+#endif
+
 	if (code == K_BACK) {
 		shell_clear_pending_keys();
 		input_finish();
@@ -1457,10 +1492,10 @@ static void dispatch_key(int code,int value)
 	if (edits && !early && (delivering_deferred ? replaying_loading_key : p->input_pending && !deferred_count)) {
 		shell_clear_pending_keys(); shell_toast("Loading"); return;
 	}
-	if (code == K_CALL || code == K_CONTACTS || (code == K_MESSAGES && !is_ta)) shell_clear_pending_keys();
+	if (code == K_CALL || code == K_CONTACTS || code == K_BROWSER || code == K_MAIL || (code == K_MESSAGES && !is_ta)) shell_clear_pending_keys();
 	else if (code == K_SOFT_RIGHT && !erases && !repeat) shell_clear_pending_keys();
 	else if (!early && !delivering_deferred && (p->input_pending || deferred_count)) { defer_key(p, code); return; }
-	if (code == K_SOFT_LEFT || code == K_CALL || code == K_CONTACTS) input_finish();
+	if (code == K_SOFT_LEFT || code == K_CALL || code == K_CONTACTS || code == K_BROWSER || code == K_MAIL) input_finish();
 
 	if (!is_ta && (!repeat || code==K_SOFT_RIGHT) && page_search_key(p, code)) return;
 	if (p->on_key && p->on_key(p, code)) return;
@@ -1546,8 +1581,10 @@ static void dispatch_key(int code,int value)
 	if (sim_lock_restricted()) return;
 	switch (code) {
 	case K_MESSAGES: apps_open_messages(); return;
+	case K_MAIL: apps_open_inbox(); return;
 	case K_CONTACTS: contacts_open(); return;
 	case K_CAMERA: camera_open(); return;
+	case K_BROWSER: apps_open_browser(); return;
 	}
 }
 
@@ -1613,15 +1650,19 @@ void shell_key(int code,int value)
   dispatch_key(code,value);return;
  }
  if(value!=1)return;
+ key_sound(code,false);
  stop_key_hold();
  page_t *p=page_top();
  bool arm=!delivering_deferred && may_hold(p,code);
  dispatch_key(code,value);
+ key_sound(code,true);
  if(!arm || p!=page_top() || !may_hold(p,code))return;
  arm_key_hold(p,code,HOLD_DELAY_MS);
 }
 
-static void cellular_status(bool typing)
+/* What stands left of the battery, from the right; the clock is never touched: the network's name (or the words for no
+ * service) goes first when there is no room, then R, then the note of playing media. */
+static void status_pictures(void)
 {
 	struct plat_modem modem;
 	plat_modem_status(&modem);
@@ -1630,31 +1671,49 @@ static void cellular_status(bool typing)
 	bool connected = sim != 0 && sim != 2 && (registration == 1 || registration == 5);
 	int bars=!connected ? 0:level>=0 && level<=4 ? level:legacy && rssi!=99 ?
 		rssi<3 ? 0:rssi<8 ? 1:rssi<15 ? 2:rssi<22 ? 3:4:0;
-	const char *text = connected ? (rat == 7 || rat == 9 ? "LTE" : rat >= 2 ? "3G" : "2G") :
-		sim == 0 ? "No SIM" : sim == 2 ? (sim_lock_unusable() ? "Unusable SIM" : "SIM locked") : registration == 2 ? "Searching" : "No service";
+	/* Calls and signal are two pictures (owner's design, 2026-12-24). Calls: IMS over Wi-Fi (/run/flip-device/vowifi, the
+	 * modem's handover report; airplane mode too), the Wi-Fi link's quality in its waves, or IMS on LTE
+	 * (/run/flip-device/volte). The signal's bars are always the cellular ones; the network's name beside them is that of
+	 * mobile data, so it goes while Mobile data is off (owner, 2026-12-25). R: roaming, with mobile data off too. */
+	bool vowifi = plat_device_flag("vowifi"), lte = rat == 7 || rat == 9, volte = !vowifi && connected && lte && plat_device_flag("volte");
+	static int quality = -1;
+	quality = wifi_up || vowifi ? wifi_quality(plat_wifi_rssi(), quality) : -1;
 	/* Airplane mode (stock stat_sys_airplane_mode): the plane, and no cellular state beside it. If the radio is
 	 * still registered (it could not be switched off), its bars stay: the bar never hides what is true. */
 	bool airplane = settings_read_int("flight_mode", 0) == 1, cellular = !airplane || connected;
-	lv_obj_t *right = st_right;
+	bool data = connected && settings_read_int("mobile_data", 1), roaming = connected && registration == 5;
+	const char *network = data ? lte ? "LTE" : rat >= 2 ? "3G" : "2G" : "";
 	int ringer = apps_ringer_mode();
 	if (jack) lv_image_set_src(headset_icon, jack == FLIP_JACK_HEADSET ? &stock_headset_mic_icon : &stock_headset_icon);
 	if (ringer != RINGER_NORMAL) lv_image_set_src(ringer_icon, ringer == RINGER_VIBRATE ? &stock_ringer_vibrate_icon : &stock_ringer_silent_icon);
-	status_icon(headset_icon, jack != 0, &right);
-	/* Wi-Fi hotspot on (stock StatusBarSignalPolicy: the hotspot icon while tethering). flip-hotspot publishes
-	 * /run/flip-device/tether while the access point is up. */
-	status_icon(hotspot_icon, plat_device_flag("tether"), &right);
-	status_icon(ringer_icon, ringer != RINGER_NORMAL, &right);       /* stock: the mark while not Normal */
-	status_icon(voicemail_icon, voicemail_waiting() != 0, &right);   /* the radio's count (voicemail_notice.c) */
-	status_icon(airplane_icon, airplane, &right);
-	if (cellular) lv_obj_remove_flag(cell_signal, LV_OBJ_FLAG_HIDDEN);
-	else lv_obj_add_flag(cell_signal, LV_OBJ_FLAG_HIDDEN);
-	lv_label_set_text(cell_text, typing || !cellular ? "" : text);
-	lv_obj_align_to(cell_signal, right, LV_ALIGN_OUT_LEFT_MID, -4, 0);
-	lv_obj_align_to(cell_text, cell_signal, LV_ALIGN_OUT_LEFT_MID, -4, 0);
-	for (int i = 0; i < 4; i++) lv_obj_set_style_bg_color(cell_bars[i],
-		lv_color_hex(i < bars ? 0xffffff : 0x526277), 0);
-	if (connected) lv_obj_add_flag(cell_cross, LV_OBJ_FLAG_HIDDEN);
-	else lv_obj_remove_flag(cell_cross, LV_OBJ_FLAG_HIDDEN);
+	if (wifi_up) status_icon_wifi(wifi_icon, quality);
+	status_icon_signal(cell_signal, bars, connected, data && settings_mobile_data_problem()[0]);
+	lv_obj_update_flag(cell_cross, LV_OBJ_FLAG_HIDDEN, connected);
+	if (vowifi || volte) status_icon_voice(cell_voice, vowifi, quality < 0 ? 0 : quality);
+	char text[24];
+	snprintf(text, sizeof text, "%s%s%s", network, network[0] && roaming ? " " : "", roaming ? "R" : "");
+	if (!connected) snprintf(text, sizeof text, "%s", sim == 0 ? "No SIM" : sim == 2 ? (sim_lock_unusable() ? "Unusable SIM" : "SIM locked") :
+		registration == 2 ? "Searching" : "No service");
+	const char *const texts[] = {text, roaming ? "R" : "", "", ""};
+	for (unsigned i = 0; i < sizeof texts / sizeof *texts; i++) {
+		lv_obj_t *right = st_right;
+		status_icon(wifi_icon, wifi_up, &right);
+		bluetooth_status(&right);
+		status_icon(media_icon, media_mark && i < 3, &right);            /* the last to go: Music says it too */
+		status_icon(headset_icon, jack != 0, &right);
+		/* Wi-Fi hotspot on (stock StatusBarSignalPolicy: the hotspot icon while tethering). flip-hotspot publishes
+		 * /run/flip-device/tether while the access point is up. */
+		status_icon(hotspot_icon, plat_device_flag("tether"), &right);
+		status_icon(ringer_icon, ringer != RINGER_NORMAL, &right);       /* stock: the mark while not Normal */
+		status_icon(voicemail_icon, voicemail_waiting() != 0, &right);   /* the radio's count (voicemail_notice.c) */
+		status_icon(airplane_icon, airplane, &right);
+		status_icon(cell_signal, cellular, &right);
+		lv_label_set_text(cell_text, cellular ? texts[i] : "");
+		status_icon(cell_text, lv_label_get_text(cell_text)[0] != 0, &right);
+		status_icon(cell_voice, vowifi || volte, &right);
+		lv_obj_update_layout(status_bar);
+		if (right == st_right || lv_obj_get_x(right) > lv_obj_get_x2(st_time) + 2) break;
+	}
 }
 
 /* -------------------------------------------------------- once a second */
@@ -1672,11 +1731,12 @@ void shell_tick(void)
 	lv_obj_t *f = p ? lv_group_get_focused(p->group) : NULL;
 	input_focus(f && lv_obj_check_type(f, &lv_textarea_class) ? f : NULL);
 	page_refresh_softkeys();
-	lv_label_set_text_fmt(st_right,"%s%s%s",status_extra,status_extra[0] && battery[0]?"  ":"",battery);
-	cellular_status(false);
+	lv_label_set_text(st_right,battery);
+	bt_status_tick();
+	status_pictures();
 
 	long long now = plat_now_ms();
-	if(notice_until && now>=notice_until)shell_notice_hide();
+	notice_tick(now);
 	if (toast_until && now > toast_until) toast_hide();
 	if (!last_input) last_input = now;
 	int to = settings_read_int("screen_timeout", 60);
@@ -1684,6 +1744,9 @@ void shell_tick(void)
 	if (tap_key >= 0 && now > tap_deadline) tap_end();
 	low_battery_tick(capacity,battery_status);
 	hotspot_tick();
+	bt_receive_tick();
+	web_notice_tick();
+	visual_voicemail_tick();
 	if (lid_closed && (apps_call_in_progress() || screen_kept)) last_input = now;   /* the 10 s count from the call's or alarm's end */
 	long long outer_off = shell_outer_deadline();
 	if (outer_off >= 0 && now >= outer_off) plat_outer(false);
@@ -1699,6 +1762,6 @@ int shell_state_roles(const lv_obj_t *objects[7])
  objects[3]=sk_r;
  objects[4]=toast_lbl;
  objects[5]=busy_box;
- objects[6]=notice_card;
+ objects[6]=notice_front();
  return depth;
 }

@@ -1,0 +1,86 @@
+#!/bin/bash
+# The IMS link, as the stock RIL's NetAgent sets it up; run by the ModemManager plugin (mm-plugin-vortex.c).
+#
+#   vortex-ims-link up <interface> <address type> <rest of the +EIF ifup report>
+#       an interface with IPv6 (type 2, or 3 with IPv4 too) that no data context uses. Its link (wwan0 or
+#       wwan0-<interface % 100>; ccmni<interface % 100> to the stock IMS programs) comes up with the link-local
+#       address from the report (a link that nobody configures gets none) and the IPv4 one if any, the guard against
+#       incoming connections is lifted on it (the network calls in to the IMS programs there), and once router advertisement has given it a global address the modem is told that address:
+#       AT+EIF=<interface>, "ipupdate", 2, "<16 bytes as XX:XX:...>". The modem holds the IMS programs' connection until
+#       then (other address forms are answered OK and ignored). IPv6 is switched back on for the link first: mobile
+#       data, whose IPv6 is off, switches it off on the link it used last, and the modem may give that link to IMS
+#       next (VoWiFi never came up so: seen on the phone, 2026-12-24).
+#   vortex-ims-link down <interface>
+#       the reverse, when the modem reports it down (only the interface set up here).
+#
+# Addresses are never logged.
+set -uo pipefail
+export PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
+R=${VORTEX_ROOT:-}
+STATE=$R/run/vortex-modem/ims-link
+RA_WAIT_S=${VORTEX_IMS_RA_WAIT_S:-60}
+
+say() { echo "vortex-ims-link: $*"; }
+
+guard() {	# guard add|del DEV: the rules vortex-modem's links_up sets for every link
+	local v proto
+	for v in -4 -6; do
+		for proto in tcp udp; do
+			ip $v rule "$1" pref 1 iif "$2" ipproto $proto dport 1-32767 blackhole 2>/dev/null
+		done
+	done
+	return 0
+}
+
+up() {
+	local id=$1 type=$2 rest=$3 dev ll v4 field global hex i
+	dev=wwan0; [ $((id % 100)) = 0 ] || dev=wwan0-$((id % 100))
+	for field in ${rest//,/ }; do
+		[[ $field =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && v4=$field
+		[[ $field =~ ^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){15}$ ]] && ll=$field
+	done
+	[ -n "${ll:-}" ] || { say "interface $id: no IPv6 link-local address in the report"; return 1; }
+	[ "$type" != 3 ] || [ -n "${v4:-}" ] || { say "interface $id: no IPv4 address in the report"; return 1; }
+	[ -e "$R/sys/class/net/$dev" ] || { say "interface $id: no link $dev"; return 1; }
+	mkdir -p "${STATE%/*}"
+	echo "$id $dev" >"$STATE"
+	ll=$(python3 -c 'import ipaddress,sys; print(ipaddress.IPv6Address(bytes(int(x, 16) for x in sys.argv[1].split(":"))))' "$ll") ||
+		{ say "interface $id: bad link-local address"; return 1; }
+	guard del "$dev"
+	echo 0 >"$R/proc/sys/net/ipv6/conf/$dev/disable_ipv6" || { say "interface $id: IPv6 not switched on for $dev"; return 1; }
+	ip link set "$dev" up || { say "interface $id: $dev not brought up"; return 1; }
+	ip -6 addr replace "$ll/64" dev "$dev" || { say "interface $id: link-local address not added to $dev"; return 1; }
+	[ -z "${v4:-}" ] || ip addr replace "$v4/32" dev "$dev" || { say "interface $id: IPv4 address not added to $dev"; return 1; }
+	for ((i = 0; i < RA_WAIT_S; i++)); do
+		global=$(ip -6 -o addr show dev "$dev" scope global | sed -n 's/.*inet6 \([0-9a-f:]*\)\/.*/\1/p' | head -n 1)
+		[ -n "$global" ] && break
+		# reported down meanwhile
+		[ "$(cat "$STATE" 2>/dev/null)" = "$id $dev" ] || { say "interface $id went down"; return 1; }
+		sleep 1
+	done
+	[ -n "$global" ] || { say "interface $id: no global IPv6 address after ${RA_WAIT_S} s"; return 1; }
+	hex=$(python3 -c 'import ipaddress,sys; print(":".join("%02X" % x for x in ipaddress.IPv6Address(sys.argv[1]).packed))' "$global")
+	if echo "AT+EIF=$id, \"ipupdate\", 2, \"$hex\"" | flip-modemd -c- | grep -qx OK; then
+		say "IMS interface $id on $dev: address confirmed to the modem"
+	else
+		say "IMS interface $id on $dev: the modem did not take the address"
+		return 1
+	fi
+}
+
+down() {
+	local id=$1 have dev
+	read -r have dev 2>/dev/null <"$STATE" || return 0
+	[ "$have" = "$id" ] || return 0
+	rm -f "$STATE"
+	ip addr flush dev "$dev" 2>/dev/null
+	ip link set "$dev" down 2>/dev/null
+	guard add "$dev"
+	say "IMS interface $id on $dev: down"
+}
+
+case "${1:-}" in
+up) [ $# = 4 ] && up "$2" "$3" "$4" ;;
+down) [ $# -ge 2 ] && down "$2" ;;
+*) sed -n '3,12s/^# \?//p' "$0" >&2; exit 2 ;;
+esac

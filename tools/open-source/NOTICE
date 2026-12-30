@@ -71,6 +71,9 @@ AOSP bionic headers, android-11.0.0_r48 (tools/fetch-bionic-headers.sh)
     BSD and Apache 2.0 licences, as marked in each header.
 FFmpeg 7.1.5 and zlib 1.3.1 (tools/build-media.sh)
     FFmpeg is configured without --enable-gpl: GNU LGPL 2.1 or later. zlib licence.
+uMTP-Responder at commit 2727e787 (build/targets/vortex-v3/umtprd/build.sh)
+    GNU GPL version 3 or later; Vortex V3 only, with the patches beside build.sh. Its licence is installed as
+    /usr/share/doc/umtprd/copyright.
 Debian 13 (trixie) packages (debootstrap, build/configure-rootfs.sh)
     Each under its own licence, installed with its /usr/share/doc/*/copyright file.
 lv_font_conv 1.5.3 (npx, tools/fonts/)

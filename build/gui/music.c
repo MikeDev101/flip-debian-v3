@@ -1,9 +1,11 @@
 /* Music: library (Songs, Artists, Albums, Playlists, Folders), Now playing, background playback, outer-display card.
+ * The same player, Now playing and card play stations (internet radio); their lists are radio.c's.
  * Rules live in music_core.c (host-tested); this file is screens and effects only. Stock reference: TclMusic
  * (com.android.music) on this phone. Playback: flip-music (a decoder streaming PCM into
  * flip-audiod); library: flip-music-index (one published file, read here, kept current by inotify). */
 #define _GNU_SOURCE
 #include "flipui.h"
+#include "web.h"
 #include "music_core.h"
 #include "music_volume.h"
 #include <limits.h>
@@ -36,10 +38,11 @@ static enum music_view queue_view; static char queue_key[PATH_MAX];   /* where t
 static int notify_fd = -1, mounts_fd = -1;
 static lv_timer_t *index_due, *release_timer, *retry_timer, *clock_timer, *mock_timer;
 static long long index_first_event;
+static bool heard;                             /* the queue has played; false: only put back at the start */
 static char saved_state[4 * PATH_MAX + 512];   /* a playlist key and a path, each escaped (at most twice as long) */
 
 static const char *mock_dir(void) { return getenv("FLIPUI_MOCK"); }
-static const char *data_path(char *out, size_t size, const char *mock_name, const char *variable, const char *fallback)
+const char *music_data_path(char *out, size_t size, const char *mock_name, const char *variable, const char *fallback)
 {
     if (mock_dir()) snprintf(out, size, "%s/%s", mock_dir(), mock_name);
     else snprintf(out, size, "%s", getenv(variable) ? getenv(variable) : fallback);
@@ -64,23 +67,36 @@ static struct music_list *lists;
 static page_t *home_page, *now_page;
 static lv_obj_t *now_title, *now_artist, *now_progress, *now_time, *now_mode, *now_art;
 static char now_art_path[PATH_MAX];
+/* What a web page plays (web.c) is in Now playing, and has the keys, from when it begins until music does. */
+static bool web_shown;
+static const struct web_media *now_web(void) { return web_shown ? web_media() : NULL; }
 static void lists_refresh(bool library_changed);
 static void home_render(void);
 static void now_refresh(void);
 static void now_open(void);
+static void music_rows_refresh(void);
 
 /* ------------------------------------------------------------------ playback effects */
 /* One stream at a time, owned by a token minted for this start and never reused (the audio service's stream protocol): every
  * stream-pause / stream-resume / stream-stop carries it, so an answer or a late Stop can only ever reach this
  * stream. `generation` (ours, not the daemon's) drops what an old helper process still reports. */
-static struct { pid_t pid; int fd; uintptr_t generation; char token[33], buffer[256]; size_t used; } stream = {0, -1, 0, "", "", 0};
+static struct { pid_t pid; int fd; uintptr_t generation; char token[33], buffer[512]; size_t used; } stream = {0, -1, 0, "", "", 0};
+static char station_title[256];           /* what the station says it plays now; "" when nothing plays, or it says nothing */
 static char control_owner;                /* the job owner of the pause/resume in flight: cancelled with the stream */
+static void station_says(const char *title)
+{
+    snprintf(station_title, sizeof station_title, "%.*s", (int)sizeof station_title - 1, title);
+    now_refresh(); music_rows_refresh();
+    if (plat_lid_closed()) outer_draw();
+}
 static void stream_lines(void)
 {
     char *newline;
     while ((newline = memchr(stream.buffer, '\n', stream.used))) {
         *newline = 0;
         if (!strncmp(stream.buffer, "PLAYING ", 8)) music_stream_playing(&player, atoll(stream.buffer + 8));
+        else if (!strncmp(stream.buffer, "STATION ", 8)) radio_heard(music_current(&player), stream.buffer + 8);
+        else if (!strncmp(stream.buffer, "TITLE ", 6)) station_says(stream.buffer + 6);
         size_t rest = stream.used - (size_t)(newline + 1 - stream.buffer);
         memmove(stream.buffer, newline + 1, rest); stream.used = rest;
     }
@@ -108,32 +124,42 @@ static void stream_readable(int fd, short events, void *user)
 static void stream_exited(int status, void *user)
 {
     if ((uintptr_t)user != stream.generation) return;     /* a stream already given up: reaped, nothing else */
-    stream_drain(); stream_close(); stream.pid = 0;
+    stream_drain(); stream_close(); stream.pid = 0; station_title[0] = 0;
     job_cancel_user(&control_owner);                    /* its pause or resume answer no longer matters */
     /* flip-music's status is the outcome, one each: played, stopped, broken file, refused by a call or ring, decoder
      * failed after part of it, output failed, service ended (restart), refused by an alert. */
     int how = WIFEXITED(status) ? WEXITSTATUS(status) : MUSIC_END_INTERRUPTED;
     music_stream_ended(&player, how >= 0 && how <= MUSIC_END_ALERT ? (enum music_end)how : MUSIC_END_UNAVAILABLE);
 }
+/* A preview's "playing". For a station, FLIPUI_MOCK/flip-music.live is what the helper says: its lines, or "#exit N". */
 static void mock_playing(lv_timer_t *timer)
 {
-    if ((uintptr_t)lv_timer_get_user_data(timer) == stream.generation) music_stream_playing(&player, plat_now_ms());
     mock_timer = NULL;
+    if ((uintptr_t)lv_timer_get_user_data(timer) != stream.generation) return;
+    char path[600]; FILE *f = music_live(&player) ? fopen(music_data_path(path, sizeof path, "flip-music.live", "FLIPUI_MOCK", ""), "re") : NULL;
+    stream.used = f ? fread(stream.buffer, 1, sizeof stream.buffer - 1, f) : 0; stream.buffer[stream.used] = 0;
+    if (f) fclose(f);
+    int how;
+    if (sscanf(stream.buffer, "#exit %d", &how) == 1) { stream.used = 0; music_stream_ended(&player, (enum music_end)how); return; }
+    music_stream_playing(&player, plat_now_ms()); stream_lines();
 }
 static const struct music_song *song_of(const char *path);
 static void fx_start(void *context, const char *path, unsigned offset)
 {
     (void)context;
+    web_shown = false; heard = true;
+    if (web_media() && web_media()->state == FWEB_MEDIA_PLAYS) web_media_do(FWEB_MEDIA_PAUSE);     /* one at a time */
     char seek[16], identity[80] = ""; snprintf(seek, sizeof seek, "%u", offset);
     const struct music_song *s = song_of(path);
     if (s) snprintf(identity, sizeof identity, "%llu:%llu:%llu", s->ino, s->size, s->mtime_ns);
-    stream.generation++; job_cancel_user(&control_owner);
+    bool live = music_path_live(path);
+    station_title[0] = 0; stream.generation++; job_cancel_user(&control_owner);
     if (!plat_random_token(stream.token)) { music_stream_ended(&player, MUSIC_END_UNAVAILABLE); return; }
     /* Host previews have no audio service: the start is logged and "playing" follows. With FLIP_AUDIO_SOCK the
      * real daemon (fake HAL) and the real helper (FLIP_MUSIC_HELPER) are used, as on the phone. */
     bool simulated = mock_dir() && !getenv("FLIP_AUDIO_SOCK");
     if (simulated) {
-        char line[800]; snprintf(line, sizeof line, "flip-music play --session %s %s %s", stream.token, seek, path); job_log(line);
+        char line[800]; snprintf(line, sizeof line, "flip-music %s --session %s %s%s%s", live ? "live" : "play", stream.token, live ? "" : seek, live ? "" : " ", path); job_log(line);
         timer_once(&mock_timer, 60, mock_playing, (void *)stream.generation);
         return;
     }
@@ -146,7 +172,8 @@ static void fx_start(void *context, const char *path, unsigned offset)
         if (null < 0 || dup2(null, 0) < 0 || dup2(out[1], 1) < 0 || dup2(null, 2) < 0) _exit(127);
         setsid();
         if (!mock_dir()) setenv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", 1);
-        if (identity[0]) execlp(helper, "flip-music", "play", "--session", stream.token, "--identity", identity, seek, path, (char *)NULL);
+        if (live) execlp(helper, "flip-music", "live", "--session", stream.token, path, (char *)NULL);
+        else if (identity[0]) execlp(helper, "flip-music", "play", "--session", stream.token, "--identity", identity, seek, path, (char *)NULL);
         else execlp(helper, "flip-music", "play", "--session", stream.token, seek, path, (char *)NULL);
         _exit(127);
     }
@@ -163,7 +190,7 @@ static void fx_start(void *context, const char *path, unsigned offset)
 static void fx_stop(void *context)
 {
     (void)context;
-    stream.generation++;                  /* whatever the old stream still says is not heard */
+    station_title[0] = 0; stream.generation++;   /* whatever the old stream still says is not heard */
     job_cancel_user(&control_owner);
     /* Scoped: it can only stop the stream this token started, never a newer one (or a voice note, or an alert). */
     plat_audio_control_session(stream.token, "stream-stop\n", NULL, NULL);
@@ -180,7 +207,7 @@ static void control_done(int status, const char *output, void *user)
 static void fx_pause(void *context) { (void)context; plat_audio_control_session(stream.token, "stream-pause\n", control_done, &control_owner); }
 static void fx_resume(void *context) { (void)context; plat_audio_control_session(stream.token, "stream-resume\n", control_done, &control_owner); }
 static void release_due(lv_timer_t *timer) { (void)timer; release_timer = NULL; music_release(&player); }
-static void fx_release_timer(void *context, bool armed) { (void)context; timer_once(&release_timer, armed ? 60000 : 0, release_due, NULL); }
+static void fx_release_timer(void *context, bool armed) { (void)context; timer_once(&release_timer, armed ? MUSIC_RELEASE_MS : 0, release_due, NULL); }
 static void retry_due(lv_timer_t *timer) { (void)timer; retry_timer = NULL; music_retry(&player); }
 static void fx_retry_timer(void *context, unsigned ms) { (void)context; timer_once(&retry_timer, ms, retry_due, NULL); }
 static void fx_notice(void *context, const char *text) { (void)context; shell_toast(text); }
@@ -189,6 +216,21 @@ static const struct music_song *song_of(const char *path)
 {
     int found = path ? music_library_find(&library, path) : -1;
     return found >= 0 ? &library.songs[found] : NULL;
+}
+/* What plays, and by whom: a song and its artist, or a station and what it says it plays. */
+static const char *current_title(char *buffer, size_t size)
+{
+    if (now_web()) return now_web()->title;
+    const char *current = music_current(&player); const struct music_song *s = song_of(current);
+    if (!current || music_live(&player)) return current ? radio_name(current) : "";
+    if (s) return music_song_title(s, buffer, size);
+    const char *base = strrchr(current, '/'); return base ? base + 1 : current;
+}
+static const char *current_by(void)
+{
+    if (now_web()) return now_web()->by;
+    const struct music_song *s = song_of(music_current(&player));
+    return s ? music_song_artist(s) : station_title;
 }
 static unsigned fx_duration(void *context, const char *path) { (void)context; const struct music_song *s = song_of(path); return s ? s->duration_ms : 0; }
 static const char *phone_root(void) { const char *v = getenv("FLIP_FILE_ROOT"); return v ? v : "/var/lib/flip/media"; }
@@ -212,6 +254,7 @@ static void file_unavailable(void) { shell_toast("File unavailable"); index_soon
 static bool fx_playable(void *context, const char *path)
 {
     (void)context;
+    if (music_path_live(path)) return true;           /* a station: only joining it can tell */
     bool current = song_current(song_of(path), NULL);
     if (!current) index_soon();                       /* the library is behind the storage: bring it up to date */
     return current;
@@ -257,21 +300,42 @@ static void state_save(void)
     field_put(&o, end, s->volume);
     snprintf(o, (size_t)(line + sizeof line - o), "%llu\t%llu\t%llu\n", s->ino, s->size, s->mtime_ns);
     if (!strcmp(line, saved_state)) return;
-    char path[600]; data_path(path, sizeof path, "music-state", "FLIP_MUSIC_STATE", "/var/lib/flip/music/state");
+    char path[600]; music_data_path(path, sizeof path, "music-state", "FLIP_MUSIC_STATE", "/var/lib/flip/music/state");
     if (plat_write_file(path, line)) snprintf(saved_state, sizeof saved_state, "%s", line);
+}
+/* Stop: nothing plays or waits, now or after a restart of the interface; only the play mode is kept. */
+static void music_end(void)
+{
+    char path[600]; music_data_path(path, sizeof path, "music-state", "FLIP_MUSIC_STATE", "/var/lib/flip/music/state");
+    music_stop(&player); heard = false;
+    char line[64]; snprintf(line, sizeof line, "3\t%d\t0\t\t\t0\t\t0\t0\t0\n", (int)player.mode);
+    if (plat_write_file(path, line)) snprintf(saved_state, sizeof saved_state, "%s", line);
+}
+/* End, going Home: a song or station the person paused is over. One only put back at the start waits on. */
+void music_end_key(void) { if (player_ready && heard && music_paused(&player)) music_end(); }
+static void now_changed(void)
+{
+    shell_set_media_mark(music_playing());
+    if (plat_lid_closed()) outer_draw();
+    now_refresh(); music_rows_refresh(); lists_refresh(false);
 }
 static void fx_changed(void *context)
 {
     (void)context;
-    shell_set_status_mark(STATUS_MARK_MEDIA, music_active(&player) ? LV_SYMBOL_AUDIO : "");
-    if (plat_lid_closed()) outer_draw();
-    now_refresh(); home_render(); lists_refresh(false);
+    now_changed();
     if (player.state != MUSIC_STARTING) state_save();
+}
+void music_web_changed(void)
+{
+    const struct web_media *w = web_media(); bool plays = w && w->state == FWEB_MEDIA_PLAYS;
+    if (plays && music_active(&player)) music_pause(&player);
+    if (plays) web_shown = true; else if (!w) web_shown = false;
+    now_changed();
 }
 /* ---- plays (Most played, Recently played): counted as stock counts them, written at most every 5 s and when the
  * interface stops, through the platform's durable write; never per second. */
 static struct music_stats stats; static bool stats_read; static lv_timer_t *stats_due;
-static const char *stats_path(char *out, size_t size) { return data_path(out, size, "music-plays", "FLIP_MUSIC_PLAYS", "/var/lib/flip/music/plays"); }
+static const char *stats_path(char *out, size_t size) { return music_data_path(out, size, "music-plays", "FLIP_MUSIC_PLAYS", "/var/lib/flip/music/plays"); }
 static void stats_load(void)
 {
     if (stats_read) return;
@@ -342,7 +406,7 @@ static struct { bool read, pending; int mode, view; char key[PATH_MAX], path[PAT
                 unsigned position; unsigned long long ino, size, mtime; } saved;
 static void state_read(void)
 {
-    char path[600], text[sizeof saved_state]; data_path(path, sizeof path, "music-state", "FLIP_MUSIC_STATE", "/var/lib/flip/music/state");
+    char path[600], text[sizeof saved_state]; music_data_path(path, sizeof path, "music-state", "FLIP_MUSIC_STATE", "/var/lib/flip/music/state");
     FILE *f = fopen(path, "re"); size_t n = f ? fread(text, 1, sizeof text - 1, f) : 0; if (f) fclose(f);
     text[n] = 0; text[strcspn(text, "\n")] = 0;
     char *field[10]; unsigned count = 0;
@@ -363,6 +427,7 @@ static void state_read(void)
     char *end; unsigned long values[3]; unsigned long long identity[3];
     for (unsigned i = 0; i < 3; i++) { values[i] = strtoul(field[i == 2 ? 5 : i + 1], &end, 10); if (*end || !field[i == 2 ? 5 : i + 1][0]) return; }
     for (unsigned i = 0; i < 3; i++) { identity[i] = strtoull(field[7 + i], &end, 10); if (*end || !field[7 + i][0]) return; }
+    if (values[0] <= MUSIC_SHUFFLE && !field[4][0]) { music_set_mode(&player, (enum music_mode)values[0]); return; }   /* stopped */
     if (values[0] > MUSIC_SHUFFLE || values[1] > MUSIC_RECENTLY_PLAYED || field[4][0] != '/' || !field[6][0]) return;
     saved.mode = (int)values[0]; saved.view = (int)values[1]; saved.position = (unsigned)values[2];
     snprintf(saved.key, sizeof saved.key, "%s", field[3]); snprintf(saved.path, sizeof saved.path, "%s", field[4]);
@@ -396,7 +461,7 @@ static void state_restore(void)
 }
 static void library_load(void)
 {
-    char path[600]; data_path(path, sizeof path, "music-library.tsv", "FLIP_MUSIC_LIBRARY", "/var/lib/flip/music/library.tsv");
+    char path[600]; music_data_path(path, sizeof path, "music-library.tsv", "FLIP_MUSIC_LIBRARY", "/var/lib/flip/music/library.tsv");
     int fd = open(path, O_RDONLY | O_CLOEXEC); struct stat info; char *text = NULL; ssize_t got = -1;
     if (fd >= 0 && !fstat(fd, &info) && S_ISREG(info.st_mode) && info.st_size <= 16 * 1024 * 1024 && (text = malloc((size_t)info.st_size + 1))) {
         size_t used = 0; ssize_t n;
@@ -549,6 +614,17 @@ static void queue_play(const unsigned *items, unsigned count, unsigned first, en
     free(paths);
     if (started) now_open(); else shell_toast("Playback unavailable");
 }
+/* Stations take the player over from the songs: where those were is saved first, as when the interface stops. */
+bool music_play_stations(const char *const *urls, unsigned count, unsigned first)
+{
+    player_init(); state_save();
+    if (!music_play(&player, urls, count, first)) { shell_toast("Playback unavailable"); return false; }
+    now_open();
+    return true;
+}
+const char *music_station(void) { return music_live(&player) ? music_current(&player) : NULL; }
+void music_station_end(void) { if (player_ready) music_stations_removed(&player); }
+void music_station_renamed(void) { now_refresh(); music_rows_refresh(); }
 static void song_play(struct music_list *c, unsigned position) { queue_play(c->items, c->count, position, c->view, c->key); }
 static void list_open(enum music_view view, bool groups, const char *key, const char *title);
 static void list_shown(page_t *p);
@@ -973,31 +1049,47 @@ static void option_mode(void *user)
     if (focus) lv_group_focus_obj(focus);
     page_set_softkeys(p, "", "Select", "Back");
 }
+static void option_stop(void *user) { (void)user; music_end(); }
+static void option_web(void *user) { (void)user; web_view(NULL); }
 static void now_options(page_t *p)
 {
     (void)p;
+    if (now_web()) {
+        static const struct page_option page[] = {{LV_SYMBOL_EYE_OPEN, "Open page", option_web}};
+        page_options(page, 1, NULL); return;
+    }
     const char *current = music_current(&player); if (!current) return;
-    static const struct page_option items[] = {        /* stock MediaPlaybackActivity .line 234-239 */
+    if (music_live(&player)) { radio_options(current, option_stop); return; }
+    static const struct page_option items[] = {        /* Stop, then stock MediaPlaybackActivity .line 234-239 */
+        {LV_SYMBOL_STOP, "Stop", option_stop},
         {LV_SYMBOL_SHUFFLE, "Play mode", option_mode}, {LV_SYMBOL_PLUS, "Add to playlist", option_add},
         {LV_SYMBOL_UPLOAD, "Share", option_share}, {LV_SYMBOL_FILE, "Details", option_details}, {LV_SYMBOL_TRASH, "Delete", option_delete}};
     struct music_pick *k = pick_new(song_of(current), true);
-    if (k) page_options_owned(items, 5, k, free);
-    else page_options(items, 1, NULL);              /* the file is not the one played: only the play mode */
+    if (k) page_options_owned(items, 6, k, free);
+    else page_options(items, 2, NULL);              /* the file is not the one played: only Stop and the play mode */
 }
 static struct { int code; long long since; unsigned from, target; bool scanning; } scan;
+static bool now_any(void) { return now_web() || music_current(&player); }
+static bool now_active(void) { return now_web() ? now_web()->state == FWEB_MEDIA_PLAYS : music_active(&player); }
 /* Nothing left to play (the last song was deleted or vanished): Now playing closes, once it is on top. */
-static void now_close(void *user) { (void)user; if (now_page && now_page == page_top() && !music_current(&player)) page_pop(); }
+static void now_close(void *user) { (void)user; if (now_page && now_page == page_top() && !now_any()) page_pop(); }
+static bool clock_runs(void) { return !now_web() && ((music_active(&player) && !music_live(&player)) || scan.scanning); }   /* a page or a station shows no time */
+static void label_text(lv_obj_t *label, const char *text) { if (strcmp(lv_label_get_text(label), text)) lv_label_set_text(label, text); }
 static void now_refresh(void)
 {
     if (!now_page) return;
-    const char *current = music_current(&player); const struct music_song *s = song_of(current);
-    if (!current && now_page == page_top()) lv_async_call(now_close, NULL);
-    char title[256] = "", time[40], at[16], total[16];
-    if (s) { char buffer[256]; snprintf(title, sizeof title, "%s", music_song_title(s, buffer, sizeof buffer)); }
-    else if (current) { const char *base = strrchr(current, '/'); snprintf(title, sizeof title, "%s", base ? base + 1 : current); }
-    if (strcmp(lv_label_get_text(now_title), title)) lv_label_set_text(now_title, title);
-    const char *artist = s ? music_song_artist(s) : "";
-    if (strcmp(lv_label_get_text(now_artist), artist)) lv_label_set_text(now_artist, artist);
+    const struct web_media *w = now_web(); const char *current = w ? NULL : music_current(&player);
+    if (!w && !current && now_page == page_top()) lv_async_call(now_close, NULL);
+    bool live = w || music_live(&player);
+    char title[256], time[40], at[16], total[16];
+    if (lv_obj_has_flag(now_progress, LV_OBJ_FLAG_HIDDEN) != live) {     /* a station: no length, no play mode; its long titles have room */
+        lv_obj_t *songs_only[] = {now_progress, now_mode};
+        for (unsigned i = 0; i < 2; i++) { if (live) lv_obj_add_flag(songs_only[i], LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(songs_only[i], LV_OBJ_FLAG_HIDDEN); }
+        lv_obj_set_height(now_artist, lv_font_get_line_height(lv_obj_get_style_text_font(now_artist, LV_PART_MAIN)) * (live ? 2 : 1));
+        lv_obj_update_layout(now_page->root);           /* a dotted label measures the height it already has */
+    }
+    label_text(now_title, current_title(title, sizeof title));
+    label_text(now_artist, current_by());
     /* The song's picture, else its album's (stock MediaPlaybackActivity AlbumArtHandler); the note when none. */
     static char art_song[PATH_MAX]; static const char *art_library; static const char *art;   /* looked up once per song */
     if (strcmp(art_song, current ? current : "") || art_library != library.text) {
@@ -1014,16 +1106,16 @@ static void now_refresh(void)
             if (art) { lv_obj_update_layout(now_page->root); inline_photos_load(NULL); }   /* laid out: it is visible */
         }
     }
-    unsigned position = scan.scanning ? scan.target : music_position(&player), duration = player.duration_ms;
+    unsigned position = scan.scanning ? scan.target : music_position(&player), duration = w ? 0 : player.duration_ms;
     music_format_time(at, sizeof at, position);
     if (duration) { music_format_time(total, sizeof total, duration); snprintf(time, sizeof time, "%s / %s", at, total); }
-    else snprintf(time, sizeof time, "%s", at);
-    if (strcmp(lv_label_get_text(now_time), time)) lv_label_set_text(now_time, time);
+    else snprintf(time, sizeof time, "%s", w ? now_active() ? "Playing" : "Paused" : live ? player.state == MUSIC_PLAYING ? "Live" : music_active(&player) ? "Connecting" : "Paused" : at);
+    label_text(now_time, time);
     lv_bar_set_value(now_progress, duration ? (int32_t)((unsigned long long)position * 1000 / duration) : 0, LV_ANIM_OFF);
     const char *mode = player.mode == MUSIC_SHUFFLE ? LV_SYMBOL_SHUFFLE : player.mode == MUSIC_REPEAT_ONE ? LV_SYMBOL_LOOP " 1" : LV_SYMBOL_LOOP;
-    if (strcmp(lv_label_get_text(now_mode), mode)) lv_label_set_text(now_mode, mode);
-    page_set_softkeys(now_page, current ? "Options" : "", !current ? "" : music_active(&player) ? "Pause" : "Play", "Back");
-    if (clock_timer) { if (music_active(&player) || scan.scanning) lv_timer_resume(clock_timer); else lv_timer_pause(clock_timer); }
+    label_text(now_mode, mode);
+    page_set_softkeys(now_page, now_any() ? "Options" : "", !now_any() ? "" : now_active() ? "Pause" : "Play", "Back");
+    if (clock_timer) { if (clock_runs()) lv_timer_resume(clock_timer); else lv_timer_pause(clock_timer); }
 }
 static void now_tick(lv_timer_t *timer)
 {
@@ -1032,12 +1124,15 @@ static void now_tick(lv_timer_t *timer)
     if (scan.scanning) scan.target = music_scan_target(scan.from, (unsigned)(plat_now_ms() - scan.since), scan.code == K_RIGHT, player.duration_ms);
     if (plat_screen_on()) now_refresh();
 }
+static void now_toggle(void) { if (now_web()) web_media_do(now_active() ? FWEB_MEDIA_PAUSE : FWEB_MEDIA_PLAY); else music_toggle(&player); }
 static bool now_key(page_t *p, int code)
 {
     (void)p;
-    if (code == K_OK) { music_toggle(&player); return true; }
+    if (code == K_OK) { now_toggle(); return true; }
     if (code != K_LEFT && code != K_RIGHT) return false;
+    if (now_web()) { scan.code = code; scan.scanning = false; return true; }
     if (scan.code != code) { scan.code = code; scan.since = plat_now_ms(); scan.from = music_position(&player); scan.scanning = false; return true; }
+    if (music_live(&player)) return true;             /* no seeking in a station */
     /* the shell repeats a held left/right: the stock seek while held, shown at once, applied on release */
     if (!scan.scanning) { scan.scanning = true; if (clock_timer) lv_timer_resume(clock_timer); }
     scan.target = music_scan_target(scan.from, (unsigned)(plat_now_ms() - scan.since), code == K_RIGHT, player.duration_ms);
@@ -1050,6 +1145,10 @@ static void now_key_release(page_t *p, int code)
     if ((code != K_LEFT && code != K_RIGHT) || code != scan.code) return;   /* only the release of the press it saw */
     bool scanned = scan.scanning; unsigned target = scan.target;
     scan.code = 0; scan.scanning = false;
+    if (now_web()) {
+        if (code == K_RIGHT ? now_web()->next : now_web()->previous) web_media_do(code == K_RIGHT ? FWEB_MEDIA_NEXT : FWEB_MEDIA_PREVIOUS);
+        return;
+    }
     if (scanned) music_seek(&player, target);
     else if (code == K_RIGHT) music_next(&player);
     else music_previous(&player);
@@ -1092,19 +1191,23 @@ static void open_artists(lv_event_t *event) { (void)event; list_open(MUSIC_ARTIS
 static void open_albums(lv_event_t *event) { (void)event; list_open(MUSIC_ALBUM, true, "", "Albums"); }
 static void open_playlists(lv_event_t *event) { (void)event; playlists_open(); }
 static void open_folders(lv_event_t *event) { (void)event; list_open(MUSIC_FOLDER, true, "", "Folders"); }
+/* What is in Now playing, as the first row of Music and of Radio. */
+void music_now_row(page_t *page)
+{
+    if (!now_any()) return;
+    lv_obj_t *text, *summary; char title[256];
+    lv_obj_t *row = page_setting_row(page, page->list, now_active() ? LV_SYMBOL_PLAY : LV_SYMBOL_PAUSE,
+                                     current_title(title, sizeof title), false, &text, &summary, NULL);
+    lv_label_set_text(summary, current_by());
+    page_add_focusable(page, row); lv_obj_add_event_cb(row, open_now, LV_EVENT_CLICKED, NULL);
+}
+static void music_rows_refresh(void) { home_render(); radio_changed(); }
 static void home_render(void)
 {
     if (!home_page) return;
     struct page_place place = page_place_note(home_page);
     lv_obj_t *list = home_page->list; lv_obj_clean(list);
-    const char *current = music_current(&player); const struct music_song *s = song_of(current);
-    if (current) {
-        lv_obj_t *text, *summary; char title[256];
-        lv_obj_t *row = page_setting_row(home_page, list, music_active(&player) ? LV_SYMBOL_PLAY : LV_SYMBOL_PAUSE,
-                                         s ? music_song_title(s, title, sizeof title) : strrchr(current, '/') + 1, false, &text, &summary, NULL);
-        lv_label_set_text(summary, s ? music_song_artist(s) : "");
-        page_add_focusable(home_page, row); lv_obj_add_event_cb(row, open_now, LV_EVENT_CLICKED, NULL);
-    }
+    music_now_row(home_page);
     list_item(home_page, list, LV_SYMBOL_AUDIO, "Songs", open_songs, NULL);
     list_item(home_page, list, LV_SYMBOL_LIST, "Artists", open_artists, NULL);
     list_item(home_page, list, LV_SYMBOL_IMAGE, "Albums", open_albums, NULL);
@@ -1114,15 +1217,12 @@ static void home_render(void)
     page_place_restore(home_page, place, NULL);
 }
 static void home_destroy(page_t *p) { (void)p; home_page = NULL; }
-bool music_playing(void) { return music_active(&player); }
+bool music_playing_own(void) { return music_active(&player); }
+bool music_playing(void) { return music_active(&player) || (web_media() && web_media()->state == FWEB_MEDIA_PLAYS); }
 void music_open(void)
 {
-    if (home_page) { page_reveal(home_page); return; }
-    player_init();
-    page_t *p = page_push("Music"); if (!p) return;
-    home_page = p; p->on_destroy = home_destroy;
-    page_list(p);
-    library_start();
+    if (!page_home_open(&home_page, "Music", home_destroy)) return;
+    player_init(); library_start();
     home_render();
 }
 /* ------------------------------------------------------------------ the rest of the OS */
@@ -1131,30 +1231,34 @@ void music_open(void)
 void music_tick(void)
 {
     if (!clock_timer || !now_page || page_top() != now_page || !plat_screen_on()) return;
-    if (music_active(&player) || scan.scanning) { lv_timer_resume(clock_timer); now_refresh(); }
+    if (clock_runs()) { lv_timer_resume(clock_timer); now_refresh(); }
 }
 bool music_outer_draw(const char *time)
 {
-    if (!player_ready || !music_active(&player)) return false;
-    const struct music_song *s = song_of(music_current(&player)); char title[256];
-    const char *base = strrchr(music_current(&player), '/');
-    outer_card(LV_SYMBOL_AUDIO, s ? music_song_title(s, title, sizeof title) : base ? base + 1 : "", s ? music_song_artist(s) : "", time);
+    if (!now_active()) return false;
+    char title[256];
+    outer_card(LV_SYMBOL_AUDIO, current_title(title, sizeof title), current_by(), time);
     return true;
 }
-void music_call_changed(bool active) { if (player_ready) music_call(&player, active); }
+static bool calling; static unsigned sounding;
+void music_call_changed(bool active) { calling = active; web_media_silence(calling || sounding); if (player_ready) music_call(&player, active); }
 /* An alarm or an emergency alert sounding (each says when it starts and stops): music resumes when none does. */
 void music_interruption(unsigned source, bool active)
 {
-    static unsigned sounding;
     sounding = active ? sounding | source : sounding & ~source;
+    web_media_silence(calling || sounding);
     if (player_ready && player.in_transient != (sounding != 0)) music_transient(&player, sounding != 0);
 }
-void music_headset_changed(bool plugged) { if (player_ready) music_headset(&player, plugged); }
+void music_headset_changed(bool plugged)
+{
+    if (!plugged && web_media() && web_media()->state == FWEB_MEDIA_PLAYS) web_media_do(FWEB_MEDIA_PAUSE);
+    if (player_ready) music_headset(&player, plugged);
+}
 /* The headset button with no call and no viewer on top: Music plays or pauses its queue (TclMusic
  * MediaButtonIntentReceiver: KEYCODE_HEADSETHOOK / MEDIA_PLAY_PAUSE). Nothing to play: false. */
 bool music_media_button(void)
 {
-    if (!player_ready || !player.count) return false;
-    music_toggle(&player);
+    if (!now_web() && (!player_ready || !player.count)) return false;
+    now_toggle();
     return true;
 }

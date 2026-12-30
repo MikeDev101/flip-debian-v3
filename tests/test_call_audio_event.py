@@ -65,7 +65,7 @@ class CallAudioEvent(unittest.TestCase):
         self.trace.append(("close history",))
 
     def process_lookup(self, args, **kwargs):
-        if args[:2] == ["flip-contacts", "voicemail"]:           # not routed (tests/test_route_to_voicemail.py)
+        if args[:2] == ["flip-contacts", "screen"]:              # not screened (tests/test_route_to_voicemail.py)
             return subprocess.CompletedProcess(args, 0, "0\n", "")
         if args[:2] == ["flip-contacts", "ringtone"]:            # the caller's own tone
             self.trace.append(("contact tone", args[2]))
@@ -135,7 +135,7 @@ class CallAudioEvent(unittest.TestCase):
         self.history_failure = OSError("fixture storage unavailable")
         self.path(SILENCED).touch()
         error = self.dispatch("123\n+FLIPCALL: idle\n")
-        self.assertEqual(self.trace[0], ("call-idle",))
+        self.assertEqual(self.trace[0], ("call-idle", "ended"))
         self.assertFalse(self.path(SILENCED).exists())
         self.assertIn("call history event", error)
 
@@ -157,7 +157,7 @@ class CallAudioEvent(unittest.TestCase):
 
         self.trace.clear()
         self.assertEqual(self.dispatch("123\n+FLIPCALL: idle\n"), "")
-        self.assertEqual(self.trace[0], ("call-idle",))
+        self.assertEqual(self.trace[0], ("call-idle", "ended"))
 
     def test_a_headset_route_is_speech_already_set_up(self):
         """flip-audiod reports a call on the headset as call=4 and on headphones as call=8: a later snapshot
@@ -181,11 +181,50 @@ class CallAudioEvent(unittest.TestCase):
     def test_backend_loss_releases_call_audio_only_when_owner_is_present(self):
         self.backend_present = False
         self.assertEqual(self.dispatch(), "")
-        self.assertEqual(self.trace[0], ("call-idle",))
+        self.assertEqual(self.trace[0], ("call-idle", "ended"))
         self.owner_present = False
         self.trace.clear()
         self.assertEqual(self.dispatch(), "")
         self.assertEqual(self.trace[0], ("open history",))
+
+    def test_how_a_call_ended_is_said_by_its_tone(self):
+        idle, status = "123\n+FLIPCALL: idle\n", self.path("/run/flip-modem.sock.status")
+        vowifi, setting = self.path("/run/flip-device/vowifi"), self.path("/etc/flip/call_end_sound")
+        for registration, wifi, switch, said in (("1", None, None, ("ended",)), ("5", None, "1", ("ended",)), ("0", None, None, ("dropped",)),
+                                                 ("2", "0", None, ("dropped",)), ("0", "1", None, ("ended",)), ("0", None, "0", ())):
+            with self.subTest(registration=registration, wifi=wifi, switch=switch):
+                self.trace.clear()
+                status.write_text(f"123 1 {registration} 7 99 3\n")
+                for path, text in ((vowifi, wifi), (setting, switch)):
+                    path.unlink(missing_ok=True)
+                    if text is not None:
+                        path.write_text(text + "\n")
+                self.assertEqual(self.dispatch(idle), "")
+                self.assertEqual(self.trace[0], ("call-idle", *said))
+        status.write_text("cut"); setting.unlink(); self.trace.clear()
+        self.dispatch(idle)
+        self.assertEqual(self.trace[0], ("call-idle", "ended"))
+        self.trace.clear()
+        with patch.object(sys, "argv", ["flip-call-event", "--radio-lost"]):
+            self.dispatch(idle)
+        self.assertEqual(self.trace[0], ("call-idle", "dropped"))
+
+    def test_an_added_sound_rings_and_a_removed_one_gives_way(self):
+        ringing, setting = '123\n+FLIPCALL: 4,1,1,"+15550100100"\n', self.path("/etc/flip/call_sound")
+        added = "/var/lib/flip/tones/12.wav"
+        setting.write_text("12\n")
+        self.path(added).touch()
+        self.dispatch(ringing)
+        self.assertIn(("ring", str(added)), self.trace)
+        self.trace.clear(); self.path(added).unlink()
+        self.dispatch(ringing)
+        self.assertIn(RING, self.trace)
+        self.trace.clear(); setting.write_text("2\n"); self.contact_tone = "12"      # a contact's own, removed: the phone's
+        self.dispatch(ringing)
+        self.assertIn(("ring", "/usr/share/flip/ringtones/2.wav"), self.trace)
+        self.trace.clear(); self.path(added).touch()
+        self.dispatch(ringing)
+        self.assertIn(("ring", added), self.trace)
 
     def test_silenced_ringing_keeps_history_without_restarting_ringtone(self):
         self.path(SILENCED).touch()

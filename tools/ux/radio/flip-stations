@@ -1,0 +1,119 @@
+#!/usr/bin/python3 -B
+"""Internet radio stations from the public directory radio-browser.info, one a line, for the Radio app.
+
+    flip-stations popular            the stations people play most
+    flip-stations search TEXT        the ones whose name holds TEXT, most played first
+    flip-stations address URL        the stream a list (.m3u, .pls, .asx, .xspf) names first, one line (flip-music live)
+
+Output: "address TAB name TAB info" (tools/ux/radio/stations.h), at most ROWS lines; info is "Country, AAC, 128 kbps",
+the format only when it is not MP3. Every format: flip-music live plays them all. Exit 0 with no line: none found; 1: no server answered in TIME
+seconds. The servers are tried in turn. Nothing about the phone or its user is sent, and no play is reported.
+Environment (tests): FLIP_STATIONS_SERVERS, base addresses separated by spaces."""
+import html
+import json
+import os
+import random
+import re
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+SERVERS = ["https://%s.api.radio-browser.info" % name for name in ("de1", "de2", "at1", "fi1")]
+COUNTRIES = {"US": "United States", "GB": "United Kingdom"}      # the directory's names for them fill the row
+ROWS, TIME, SIZE = 40, 15, 2 * 1024 * 1024
+LIST = 64 * 1024
+
+
+def clean(text, limit):
+    """One field: no controls (a tab or a newline would start another), no runs of spaces, a bounded length."""
+    text = "".join(c if c.isprintable() else " " for c in str(text or ""))
+    return " ".join(text.split()).encode("utf-8", "ignore")[:limit].decode("utf-8", "ignore")
+
+
+def line(station):
+    """The station's line, or None when it is not one the phone can play."""
+    if not isinstance(station, dict):
+        return None
+    url = str(station.get("url_resolved") or station.get("url") or "").strip()
+    if not url.startswith(("http://", "https://")) or len(url.encode()) > 500 or any(c.isspace() or not c.isprintable() for c in url):
+        return None
+    name = clean(station.get("name"), 200)
+    if not name:
+        return None
+    bitrate = station.get("bitrate")
+    country = COUNTRIES.get(station.get("countrycode")) or clean(station.get("country"), 60)
+    codec = clean(station.get("codec"), 12).upper().partition(",")[0]       # "AAC,H.264": a station with a picture
+    info = [country, "" if codec in ("MP3", "UNKNOWN") else codec, "%d kbps" % bitrate if isinstance(bitrate, int) and 0 < bitrate < 1000 else ""]
+    return url, "%s\t%s\t%s" % (url, name, ", ".join(part for part in info if part))
+
+
+def get(url, left, size):
+    """What it sends, at most `size` bytes, and where that came from."""
+    request = urllib.request.Request(url, headers={"User-Agent": "flip-radio/1.0"})
+    with urllib.request.urlopen(request, timeout=min(left, 6)) as answer:
+        return answer.read(size), answer.geturl()
+
+
+def address(url):
+    """The stream a list names. A list of pieces (HLS) is itself the stream, and so is what turns out to be sound."""
+    data, url = get(url, TIME, LIST)
+    text = data.decode("utf-8-sig", "replace")
+    if "#EXT-X-" in text or "\0" in text:
+        return url
+    for pattern in (r"^\s*File\d+\s*=\s*(\S+)", r"<ref\s+href\s*=\s*[\"']([^\"']+)", r"<location>\s*([^<\s]+)", r"^\s*(?![#\[<])(\S+)\s*$"):
+        found = re.search(pattern, text, re.IGNORECASE | re.MULTILINE)
+        if found:
+            stream = urllib.parse.urljoin(url, html.unescape(found.group(1)))
+            return stream if stream.startswith(("http://", "https://")) and stream.isprintable() else None
+    return None
+
+
+def ask(server, query, left):
+    text, _ = get("%s/json/stations/search?%s" % (server, query), left, SIZE + 1)
+    found = json.loads(text) if len(text) <= SIZE else None
+    if not isinstance(found, list):
+        raise ValueError("not a list of stations")
+    return found
+
+
+def main(arguments):
+    if arguments[:1] == ["address"] and len(arguments) == 2 and arguments[1].startswith(("http://", "https://")):
+        try:
+            stream = address(arguments[1])
+        except (OSError, ValueError) as error:
+            print("%s" % error, file=sys.stderr)
+            stream = None
+        print(stream or "", end="\n" if stream else "")
+        return 0 if stream else 1
+    if arguments[:1] == ["popular"] and len(arguments) == 1:
+        name = {}
+    elif arguments[:1] == ["search"] and len(arguments) == 2 and arguments[1].strip():
+        name = {"name": arguments[1].strip()}
+    else:
+        print(__doc__, file=sys.stderr)
+        return 64
+    query = urllib.parse.urlencode({**name, "hidebroken": "true", "order": "clickcount", "reverse": "true", "limit": ROWS * 2})
+    servers = os.environ.get("FLIP_STATIONS_SERVERS", "").split() or random.sample(SERVERS, len(SERVERS))
+    end = time.monotonic() + TIME
+    for server in servers:
+        left = end - time.monotonic()
+        if left < 1:
+            break
+        try:
+            found = ask(server, query, left)
+        except (OSError, ValueError) as error:      # no connection, an HTTP error, or something that is not the directory
+            print("%s: %s" % (server, error), file=sys.stderr)
+            continue
+        rows = {}
+        for station in found:
+            row = line(station)
+            if row:
+                rows.setdefault(*row)
+        sys.stdout.buffer.write("".join(row + "\n" for row in list(rows.values())[:ROWS]).encode())
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

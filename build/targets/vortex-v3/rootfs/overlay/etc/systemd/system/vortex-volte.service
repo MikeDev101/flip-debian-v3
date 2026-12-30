@@ -1,0 +1,11 @@
+[Unit]
+Description=HD Calling as the switch says
+After=ModemManager.service vortex-modem.service
+# A switch played with must not lock it out
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/vortex-volte apply
+TimeoutStartSec=60
+UMask=0077

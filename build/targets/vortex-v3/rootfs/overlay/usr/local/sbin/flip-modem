@@ -1,0 +1,13 @@
+#!/bin/sh
+# The modem for the phone's shared helpers (flip-call):  flip-modem at COMMAND
+# On this phone ModemManager's plugin owns the modem's port and takes their commands on /run/flip-modem.sock
+# (vortex-service.h), the socket flip-modemd's client speaks to. The rest of the other phone's flip-modem (its stock
+# daemons, NVRAM partitions) does not exist here.
+case "${1:-}" in
+at)
+	shift
+	[ -S /run/flip-modem.sock ] || { echo "flip-modem: radio backend unavailable" >&2; exit 1; }
+	exec /usr/local/sbin/flip-modemd -c "$*" ;;
+*)
+	echo "usage: flip-modem at COMMAND" >&2; exit 2 ;;
+esac

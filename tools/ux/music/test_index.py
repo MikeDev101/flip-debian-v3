@@ -123,20 +123,17 @@ class Index(unittest.TestCase):
         paths = {name: self.put(name, self.phone / "Music") for name in self.files}
         result = self.update()
         rows = self.rows()
-        flac_native = "flac" in os.environ.get("MUSIC_FFMPEG", "")
         for name, path in paths.items():
             row = rows[str(path)]
-            if name == "flac" and not flac_native:
-                self.assertEqual(row["state"], "bad")      # the phone's decoder has no FLAC demuxer (see README)
-                continue
             self.assertEqual(row["state"], "ok", name)
             if name in support.FORMATS:
-                self.assertEqual((row["title"], row["artist"], row["album"], row["track"]), ("Tone " + name, "Synthetic Artist", "Test Album", "3"), name)
+                self.assertEqual((row["title"], row["artist"], row["album"], row["track"]), ("", "", "", "0") if name in ("ac3", "mp2") else
+                                 ("Tone " + name, "Synthetic Artist", "Test Album", "3"), name)      # a raw stream holds no tags
                 self.assertLess(abs(int(row["duration"]) - 2500), 100, (name, row["duration"]))
         self.assertEqual(rows[str(paths["unicode"])]["title"], "Ünïcödé — שלום 音楽")
         self.assertEqual(rows[str(paths["unicode"])]["artist"], "Ärtist with tab")   # a tab in a tag never splits a row
         self.assertEqual((rows[str(paths["untagged"])]["title"], rows[str(paths["untagged"])]["artist"]), ("", ""))
-        self.assertEqual(result["songs"], len(paths) - (0 if flac_native else 1))
+        self.assertEqual(result["songs"], len(paths))
         self.assertEqual(result["read"], len(paths))
 
     def test_names_with_tabs_and_newlines_keep_one_row_each(self):

@@ -15,8 +15,8 @@
  *      SOCK_SEQPACKET channel, acknowledges explicit local actions with op_id,
  *      discards wrong-peer/wrong-op/stale messages, and scrubs all PIN/passkey
  *      memory immediately after use. Never prints or logs any PIN or passkey.
- *   6. Cancels/unregisters cleanly, restores temporary Pairable state, reads
- *      authoritative Device1 typed properties, emits typed results, and exits.
+ *   6. Cancels/unregisters cleanly, restores temporary Pairable state, connects
+ *      the audio of a headset or speaker it just bonded, reads authoritative Device1 typed properties, emits typed results, and exits.
  *
  * A peer found by a scan stays pairable from the list, as on stock: BlueZ drops an
  * unpaired Device1 about 30 s (TemporaryTimeout) after it was last seen, so when the
@@ -26,6 +26,7 @@
 #define _GNU_SOURCE
 #include "bt_pair_proto.h"
 #include "dbus_wire.h"
+#include "../../../build/tools/flip-person.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -35,6 +36,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -50,6 +52,9 @@
 #define PROPS_IFACE   "org.freedesktop.DBus.Properties"
 #define INTROSPECT_IF "org.freedesktop.DBus.Introspectable"
 #define OBJMGR_IFACE  "org.freedesktop.DBus.ObjectManager"
+
+/* A2DP Audio Sink: what a headset or speaker offers */
+#define AUDIO_SINK_UUID "0000110b-0000-1000-8000-00805f9b34fb"
 
 #define DEFERRED_MAX 32
 
@@ -72,6 +77,7 @@ struct device_props {
 	bool bonded;
 	bool connected;
 	bool trusted;
+	bool audio_sink;
 };
 
 struct pair_ctx {
@@ -161,7 +167,8 @@ static bool verify_peer_uid(int fd)
 	socklen_t len = sizeof(cred);
 	if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) < 0 || len != sizeof(cred))
 		return false;
-	return cred.uid == geteuid();
+	/* the same user, or the GUI's (flip-hookd runs this as root for it, the socket handed over as FLIP_BT_PAIR_FD) */
+	return cred.uid == geteuid() || cred.uid == FLIP_PERSON_UID;
 }
 
 static int connect_ui_sock_path(const char *path)
@@ -568,6 +575,19 @@ static int bus_read_device(struct pair_ctx *ctx, struct device_props *out)
 				return -1;
 			}
 			snprintf(raw_name, sizeof(raw_name), "%s", v);
+		} else if (strcmp(key, "UUIDs") == 0) {
+			size_t end = 0;
+			bool ok = strcmp(vsig, "as") == 0 && dbus_read_array_begin(&r, 4, &end);
+			while (ok && r.pos < end) {
+				const char *v = NULL;
+				ok = dbus_read_str(&r, &v, NULL) && r.pos <= end;
+				if (ok && strcasecmp(v, AUDIO_SINK_UUID) == 0)
+					out->audio_sink = true;
+			}
+			if (!ok) {
+				bt_scrub(&rep, sizeof(rep));
+				return -1;
+			}
 		} else {
 			if (!dbus_skip_signature(&r, &vsig, 0) || *vsig != '\0') {
 				bt_scrub(&rep, sizeof(rep));
@@ -727,6 +747,26 @@ static void bus_send_cancel_pairing_async(struct pair_ctx *ctx)
 	long long cap = now_ms() + 3000;
 	if (cap < ctx->pair_deadline)
 		ctx->pair_deadline = cap;
+}
+
+/* Pair() leaves a headset with a bare link and no audio. Connect its A2DP sink, as stock does after a bond, and read
+ * the device again into *dev (returns bus_read_device's result). A bare link is not reported as connected. */
+static int connect_audio(struct pair_ctx *ctx, struct device_props *dev)
+{
+	if (!dev->bonded || !dev->trusted || !dev->audio_sink || ctx->cancel_reason != BT_CANCEL_NONE)
+		return 1;
+	struct dbus_writer w;
+	size_t fl = 0, bs = 0;
+	char err[64] = "";
+	dbus_build_method_call_begin(&w, 0, ctx->bluez_owner, ctx->device_path,
+				     DEVICE_IFACE, "ConnectProfile", "s", &fl, &bs);
+	dbus_write_str(&w, AUDIO_SINK_UUID);
+	bool audio = bus_call(ctx, &w, fl, bs, 10000, err, sizeof(err)) ||
+		     strcmp(err, "org.bluez.Error.AlreadyConnected") == 0;
+	int rc = bus_read_device(ctx, dev);
+	if (!audio)
+		dev->connected = false;
+	return rc;
 }
 
 /* ---- Agent1 method handling ---- */
@@ -1701,6 +1741,8 @@ int main(int argc, char **argv)
 		if (!dev.trusted)
 			bus_set_prop_bool(&ctx, ctx.device_path, DEVICE_IFACE, "Trusted", true);
 		dev_rc = bus_read_device(&ctx, &dev);
+		if (dev_rc == 1)
+			dev_rc = connect_audio(&ctx, &dev);
 		emit_final_result(&ctx, dev_rc == 1, &dev, BT_OUTCOME_NONE);
 		goto out_clean;
 	}
@@ -1759,6 +1801,8 @@ out_teardown:
 				bus_set_prop_bool(&ctx, ctx.device_path, DEVICE_IFACE, "Trusted", false);
 				dev_rc = bus_read_device(&ctx, &dev);
 			}
+			if (dev_rc == 1)
+				dev_rc = connect_audio(&ctx, &dev);
 			emit_final_result(&ctx, dev_rc == 1, &dev, BT_OUTCOME_NONE);
 		} else if (dev_rc == 0) {
 			/* BlueZ may remove a temporary Device1 object after failed/cancelled pairing.

@@ -63,6 +63,35 @@ cp "$work/mock/wpa_cli" "$work/mock/wifi-status.saved"
 printf 'wpa_state=DISCONNECTED\n' > "$work/mock/wpa_cli"
 "$P" 191-home-wifi-disconnected "" 3
 cp "$work/mock/wifi-status.saved" "$work/mock/wpa_cli"
+# VoLTE in the status bar: the radio's IMS registration (/run/flip-device/volte), a handset with HD beside the signal
+mkdir -p "$work/volte-device"; printf '1\n' > "$work/volte-device/volte"
+FLIP_DEVICE_DIR="$work/volte-device" "$P" 1096-home-volte "" 3
+FLIP_DEVICE_DIR="$work/volte-device" FLIPUI_THEME=dark "$P" 1097-home-volte-dark "" 3
+# VoWiFi in its place: IMS over Wi-Fi (/run/flip-device/vowifi, the modem's handover report), a handset with waves
+mkdir -p "$work/vowifi-device"; printf '1\n' > "$work/vowifi-device/volte"; printf '1\n' > "$work/vowifi-device/vowifi"
+# lit by the Wi-Fi link's quality (-62 dBm: the dot and both waves); the signal's bars stay the cellular ones
+FLIP_DEVICE_DIR="$work/vowifi-device" FLIPUI_WIFI_RSSI=-62 "$P" 1120-home-vowifi "" 3
+FLIP_DEVICE_DIR="$work/vowifi-device" FLIPUI_WIFI_RSSI=-62 FLIPUI_THEME=dark "$P" 1121-home-vowifi-dark "" 3
+# Roaming (R beside the bars), mobile data on but refused (! over the tallest bar), and every mark at once (still clear of the clock)
+printf '%s 1 5 7 99 3\n' "$radio_pid" > "$work/roaming.status"; printf '%s 1 1 7 99 3\n' "$radio_pid" > "$work/registered.status"
+printf 'unavailable\n' > "$work/data-refused"; printf '2\n' > "$work/voicemail-crowded"
+mkdir -p "$work/crowded-device" "$work/crowded-settings" "$work/data-off"; printf '0\n' > "$work/data-off/mobile_data"; printf '0\n' > "$work/crowded-settings/ringer_mode"
+for flag in volte vowifi tether; do printf '1\n' > "$work/crowded-device/$flag"; done
+for theme in light dark; do
+    suffix=; dark=0; [ "$theme" = light ] || { suffix=-dark; dark=1; }
+    FLIPUI_MODEM_STATUS="$work/roaming.status" FLIPUI_THEME="$theme" "$P" "$((1146 + dark))-home-roaming$suffix" "" 3
+    FLIPUI_MODEM_STATUS="$work/registered.status" FLIP_MOBILE_REPORT="$work/data-refused" FLIPUI_THEME="$theme" \
+        "$P" "$((1148 + dark))-home-data-refused$suffix" "" 3
+    # Mobile data off: the bars without the network type
+    FLIPUI_MODEM_STATUS="$work/registered.status" FLIP_SETTINGS_DIR="$work/data-off" FLIP_DEVICE_DIR="$work/volte-device" FLIPUI_THEME="$theme" \
+        "$P" "$((1152 + dark))-home-data-off$suffix" "" 3
+    FLIPUI_MODEM_STATUS="$work/roaming.status" FLIP_MOBILE_REPORT="$work/data-refused" FLIP_DEVICE_DIR="$work/crowded-device" \
+        FLIP_SETTINGS_DIR="$work/crowded-settings" FLIP_VOICEMAIL_STATE="$work/voicemail-crowded" FLIPUI_WIFI_RSSI=-50 \
+        FLIPUI_BATTERY="0:100:Charging" FLIPUI_THEME="$theme" "$P" "$((1150 + dark))-home-status-crowded$suffix" "4100=1:300" 3
+done
+# Bluetooth beside Wi-Fi: grey with nothing connected, white with a device (busy blinks between the two); weak Wi-Fi
+FLIPUI_BLUETOOTH=on FLIPUI_WIFI_RSSI=-83 "$P" 1118-home-bluetooth-on "" 3
+FLIPUI_BLUETOOTH=connected FLIPUI_WIFI_RSSI=-70 "$P" 1119-home-bluetooth-connected "" 3
 "$P" 02-apps "28" 3
 FLIPUI_THEME=dark "$P" 280-apps-dark "28" 3
 "$P" 819-apps-calculator "28:900,105:400,3" 4   # the Menu's second page: Music, Calculator, Note
@@ -189,6 +218,13 @@ for theme in light dark; do
  FLIPUI_THEME=$theme FLIP_DEVICE_DIR="$work/place-device" "$P" "$name" "" 4
  wait "$producer"; : > "$work/events"
 done
+# A caller that is no contact, named by the network (CNAP): that name, the number under it (fictional name and number)
+for theme in light dark; do
+ name=902-incoming-call-network-name; [ $theme = light ] || name=903-incoming-call-network-name-dark
+ (sleep 2; printf '%s +FLIPCALL: 4,1,1,"+12125550100","EXAMPLE CALLER"\n' "$(date +%s)" >> "$work/events") & producer=$!
+ FLIPUI_THEME=$theme "$P" "$name" "" 4
+ wait "$producer"; : > "$work/events"
+done
 # Call history > Details of a call from such a number: the Location row. The call is put at the head of the log's
 # stand-in for these two captures only.
 cp "$work/mock/flip-call-log.list-ui" "$work/call-log.kept"
@@ -221,6 +257,19 @@ if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [[ ",$FLIP_UI_PREVIEW_SCREENS," == *
  RINGTONE_PREVIEW=failure FLIP_UI_PREVIEW_BINARY="$work/ringtone-preview" "$P" 250-ringtone-save-failed "" 1
  unset FLIPUI_JOB_LOG FLIP_SETTINGS_DIR
 fi
+# the person's own sounds and the system's switches (docs/ui/sounds.md): two added sounds; none in every other capture
+sound_page="28,7,28,108,108,108,28"
+mkdir -p "$work/my-sounds" "$work/no-sounds"
+for n in 10:Doorbell 11:Harbour; do echo "${n#*:}" > "$work/my-sounds/${n%:*}.name"; : > "$work/my-sounds/${n%:*}.wav"; done
+for dark in 0 1; do
+ suffix=; [ $dark = 0 ] || { suffix=-dark; export FLIPUI_THEME=dark; }
+ FLIP_TONES_DIR="$work/my-sounds" "$P" $((1242 + dark))-my-sounds$suffix "$sound_page,108,108,108,28" 4
+ FLIP_TONES_DIR="$work/no-sounds" "$P" $((1244 + dark))-my-sounds-empty$suffix "$sound_page,108,108,108,28" 4
+ FLIP_TONES_DIR="$work/my-sounds" "$P" $((1246 + dark))-my-sounds-remove$suffix "$sound_page,108,108,108,28,28" 4
+ "$P" $((1248 + dark))-settings-system-sounds$suffix "$sound_page,108,108,108,108,28" 4
+ FLIP_TONES_DIR="$work/my-sounds" FLIP_SETTINGS_DIR="$work/sound-prefs" "$P" $((1250 + dark))-ringtone-add-sound$suffix "$ringtone_keys,108,108,108,108,108" 5
+done
+unset FLIPUI_THEME
 "$P" 13-call-history "231,139" 3
 FLIPUI_THEME=dark "$P" 933-call-history-dark "231,139" 3
 # grouped calls (docs/ui/call-history-groups.md, stock's CallLogGroupBuilder): three calls of one number are one row
@@ -231,15 +280,22 @@ printf '%s\tincoming\tMissed\t10:18 AM\t+15550100100\t\n%s\tincoming\tReceived\t
 "$P" 956-call-history-grouped "231,139" 3
 FLIPUI_THEME=dark "$P" 957-call-history-grouped-dark "231,139" 3
 "$P" 958-call-history-group-details "231,139:1500,139:900,108,108,28:900" 5
-"$P" 959-call-history-group-delete "231,139:1500,139:900,108,108,108,108,28:900" 5
+"$P" 959-call-history-group-delete "231,139:1500,139:900,108,108,108,108,108,28:900" 5
 mv "$work/call-log.grouped-saved" "$work/mock/flip-call-log.list-ui"
-# Call history Options (Call, Send message, Add to contacts for a number without a contact, Details, Select, Delete,
+# Call history Options (Call, Send message, Add to contacts for a number without a contact, Details, Select, Block number, Delete,
 # Delete all), the answered call's Details and the delete confirmation; light and dark.
 for n in 0 1; do
  theme=light; suffix=; [ $n = 1 ] && theme=dark && suffix=-dark
  FLIPUI_THEME=$theme "$P" "$((738 + n))-call-history-options$suffix" "231,139,108,108,139" 3   # a number with no contact
+ # a blocked call: its mark in the list, and the way to unblock its number
+ mkdir -p "$work/filter"; rm -f "$work"/filter/call_filter*; printf '+15550100177\n' > "$work/filter/blocked_numbers"
+ cp "$work/mock/flip-call-log.list-ui" "$work/call-log.kept"
+ { printf '%032d\tincoming\tBlocked\t11:02 AM\t+15550100177\t\n' 9; cat "$work/call-log.kept"; } > "$work/mock/flip-call-log.list-ui"
+ FLIP_SETTINGS_DIR="$work/filter" FLIPUI_THEME=$theme "$P" "$((1292 + n))-call-history-blocked$suffix" "231,139:900" 4
+ FLIP_SETTINGS_DIR="$work/filter" FLIPUI_THEME=$theme "$P" "$((1294 + n))-call-history-unblock$suffix" "231,139:900,139:600,108:200,108:200,108:200,108:200,108:200" 6
+ mv "$work/call-log.kept" "$work/mock/flip-call-log.list-ui"
  FLIPUI_THEME=$theme "$P" "$((740 + n))-call-history-details$suffix" "231,139,108,139,108,108,28" 3
- FLIPUI_THEME=$theme "$P" "$((742 + n))-call-history-delete$suffix" "231,139,108,139,108,108,108,108,28" 3
+ FLIPUI_THEME=$theme "$P" "$((742 + n))-call-history-delete$suffix" "231,139,108,139,108,108,108,108,108,28" 4
 done
 # Select (stock GcsDialer) on the shared multi-select: a call ticked, then its Options (Select all, Delete)
 "$P" 836-call-history-select "231:1200,139:1500,139:900,108,108,108:300,28:1500,28:600" 8
@@ -382,6 +438,10 @@ FLIP_UI_PREVIEW_EVERY_SHARD=1 "$P" 46-gallery-unavailable-thumb "28,9,28" 4
 cp "$work/preview-thumbnails" "$work/mock/flip-media.thumbnails"
 "$P" 47-settings-display "28,7,28,108,108,108,108,28" 4
 FLIPUI_THEME=dark "$P" 938-settings-display-dark "28,7,28,108,108,108,108,28" 4
+# the Vortex V3's backlight: a step for each of its eight levels
+mkdir -p "$work/backlight"; echo 8 > "$work/backlight/max_brightness"
+FLIP_UI_PREVIEW_SCRATCH="$work/backlight" FLIPUI_BACKLIGHT="$work/backlight" "$P" 1122-settings-display-vortex "28,7,28,108,108,108,108,28" 4
+FLIP_UI_PREVIEW_SCRATCH="$work/backlight" FLIPUI_BACKLIGHT="$work/backlight" FLIPUI_THEME=dark "$P" 1123-settings-display-vortex-dark "28,7,28,108,108,108,108,28" 4
 "$P" 48-settings-sound "28,7,28,108,108,108,28" 4
 FLIPUI_THEME=dark "$P" 896-settings-sound-dark "28,7,28,108,108,108,28" 4
 FLIPUI_THEME=dark "$P" 897-settings-notifications-dark "28,7,28,108,108,28" 3
@@ -406,6 +466,25 @@ FLIPUI_THEME=dark FLIPUI_MOCK="$dt/mock-fail" "$P" 530-date-time-not-set-dark "2
 unset FLIPUI_TIMEZONE_DIR FLIP_SETTINGS_DIR
 "$P" 50-settings-devices "28,7,28,108,28" 4
 FLIPUI_THEME=dark "$P" 939-settings-devices-dark "28,7,28,108,28" 4
+devices_visible() {        # Bluetooth on, the phone visible for its two minutes
+ mock_value flip-settings-info "$(sed 's/^bluetooth_enabled.*/bluetooth_enabled\t1\nbluetooth_visible\t1/' "$FLIPUI_MOCK/flip-settings-info")
+"
+ "$P" 1066-settings-devices-visible "28,7,28,108,28,108" 4
+ FLIPUI_THEME=dark "$P" 1067-settings-devices-visible-dark "28,7,28,108,28,108" 4
+}
+isolated_mock devices_visible
+usb_page() {               # Settings > Connected devices > USB on a phone whose cable carries files and a network
+ usb="28,7,28,108,28,108,108,108,108,28"
+ facts() { mock_value flip-settings-info "$(grep -v '^usb_' "$FLIPUI_MOCK/flip-settings-info")
+usb_file_transfer	$1
+usb_networking	$2
+usb_tethering	$3
+"; }
+ facts off off off; "$P" 1090-settings-usb "$usb" 4; FLIPUI_THEME=dark "$P" 1091-settings-usb-dark "$usb" 4
+ facts on on on; "$P" 1092-settings-usb-on "$usb" 4; FLIPUI_THEME=dark "$P" 1093-settings-usb-on-dark "$usb" 4
+ facts failed off off; "$P" 1094-settings-usb-failed "$usb" 4; FLIPUI_THEME=dark "$P" 1095-settings-usb-failed-dark "$usb" 4
+}
+isolated_mock usb_page
 "$P" 51-settings-power "28,7,28,108,108,108,108,108,108,108,108,108,108,28,108,28" 5
 FLIPUI_THEME=dark "$P" 940-settings-power-dark "28,7,28,108,108,108,108,108,108,108,108,108,108,28,108,28" 5
 power_menu="116=1:2200,116=0:300"
@@ -556,11 +635,103 @@ isolated_mock preview_device_id
 mkdir -p "$work/setup-settings"; printf '1\n' > "$work/setup-settings/setup_pending"
 for theme in light dark; do
     dark=0 suffix=; [ "$theme" = light ] || { dark=1 suffix=-dark; }
-    FLIP_SETTINGS_DIR="$work/setup-settings" FLIP_SETUP_NITZ="$work/no-nitz" FLIPUI_THEME="$theme" "$P" "$((480 + dark))-first-boot-wifi$suffix" "" 3
-    FLIP_SETTINGS_DIR="$work/setup-settings" FLIP_SETUP_NITZ="$work/no-nitz" FLIPUI_THEME="$theme" "$P" "$((482 + dark))-first-boot-time$suffix" "0:1500,139:800" 4
-    FLIP_SETTINGS_DIR="$work/setup-settings" FLIP_SETUP_NITZ="$work/no-nitz" FLIPUI_THEME="$theme" "$P" "$((484 + dark))-first-boot-done$suffix" "0:1500,139:800,139:800" 4
+    FLIP_SETTINGS_DIR="$work/setup-settings" FLIP_SETUP_NITZ="$work/no-nitz" FLIPUI_THEME="$theme" "$P" "$((1130 + dark))-first-boot-minimal$suffix" "" 3
+    FLIP_SETTINGS_DIR="$work/setup-settings" FLIP_SETUP_NITZ="$work/no-nitz" FLIPUI_THEME="$theme" "$P" "$((480 + dark))-first-boot-wifi$suffix" "0:1500,139:800" 4
+    FLIP_SETTINGS_DIR="$work/setup-settings" FLIP_SETUP_NITZ="$work/no-nitz" FLIPUI_THEME="$theme" "$P" "$((482 + dark))-first-boot-time$suffix" "0:1500,139:800,139:800" 4
+    FLIP_SETTINGS_DIR="$work/setup-settings" FLIP_SETUP_NITZ="$work/no-nitz" FLIPUI_THEME="$theme" "$P" "$((484 + dark))-first-boot-done$suffix" "0:1500,139:800,139:800,139:800" 5
 done
 rm -rf "$work/setup-settings"
+# Minimal mode (docs/ui/minimal-mode.md): the question of its switch, then what is left: the Menu (its second page: no
+# Radio), Settings > System, Network without the hotspot, USB with file transfer only
+preview_minimal() {
+ mkdir -p "$work/minimal-settings" "$work/no-settings"; printf '1\n' > "$work/minimal-settings/minimal_mode"
+ : > "$FLIPUI_MOCK/flip-ffmpeg-live"
+ mock_value flip-settings-info "$(cat "$work/mock/flip-settings-info")"$'\nusb_file_transfer\toff\nusb_networking\toff\nusb_tethering\toff\n'
+ local theme dark suffix
+ for theme in light dark; do
+  dark=0 suffix=; [ "$theme" = light ] || { dark=1 suffix=-dark; }
+  export FLIPUI_THEME="$theme"
+  FLIP_SETTINGS_DIR="$work/no-settings" "$P" "$((1132 + dark))-minimal-question$suffix" "28,7,28,108,108,108,108,108,108,108,108,108,108,28,108,108,28" 6
+  export FLIP_SETTINGS_DIR="$work/minimal-settings"
+  "$P" "$((1134 + dark))-minimal-system$suffix" "28,6,28,108,108,108,108,108,108,108,108,108,108,28,108,108" 6
+  "$P" "$((1136 + dark))-minimal-menu$suffix" "28:600" 3
+  "$P" "$((1138 + dark))-minimal-menu-2$suffix" "28:600,105:600" 3
+  "$P" "$((1140 + dark))-minimal-network$suffix" "28,6,28,28" 4
+  "$P" "$((1142 + dark))-minimal-usb$suffix" "28,6,28,108,28,108,108,108,108,28" 5
+  unset FLIP_SETTINGS_DIR
+ done
+ rm -rf "$work/minimal-settings" "$work/no-settings"
+}
+( isolated_mock preview_minimal )
+# Browser (docs/ui/browser.md): the start page with bookmarks, a page (tests/web_stub.py draws it in Firefox's place),
+# its Options, a password typed for it, a page still loading, the browser starting, one that ended by itself, the
+# extensions with one's Options, and the question about what a new one may do; a page that asks to notify and does,
+# what a page plays in Now playing, the Mozilla account with a page for another device, and
+# what End offers; the pop-up while it starts and ends
+preview_web() {
+ : > "$FLIPUI_MOCK/flip-browser"
+ printf 'https://news.example/harbour\tHarbour News\t\nhttps://tides.example/\tTide tables\t\n' > "$FLIPUI_MOCK/bookmarks"
+ export FLIPUI_WEB="$R/tests/web_stub.py"
+ local theme dark suffix home="28:900,105:400,6:300,28:1200" page="28:900,105:400,6:300,28:1200,108,28:2000"
+ for theme in light dark; do
+  dark=0 suffix=; [ "$theme" = light ] || { dark=1 suffix=-dark; }
+  export FLIPUI_THEME="$theme"
+  "$P" "$((1158 + dark))-menu-browser$suffix" "28:900,105:400,6" 3
+  "$P" "$((1160 + dark))-browser-start$suffix" "$home" 5
+  "$P" "$((1162 + dark))-browser-page$suffix" "$page" 7
+  "$P" "$((1164 + dark))-browser-options$suffix" "$page,139" 8
+  FLIP_WEB_STUB=secret "$P" "$((1166 + dark))-browser-password$suffix" "$page,103,103,103,103,103,103,103,28" 9
+  FLIP_WEB_STUB=loading "$P" "$((1168 + dark))-browser-loading$suffix" "$page" 7
+  FLIP_WEB_STUB=slow "$P" "$((1170 + dark))-browser-starting$suffix" "$page" 7
+  FLIP_WEB_STUB=gone "$P" "$((1172 + dark))-browser-stopped$suffix" "$page" 7
+  "$P" "$((1174 + dark))-browser-extensions$suffix" "$home,108,108,108,28:2500" 7
+  "$P" "$((1176 + dark))-browser-extension-options$suffix" "$home,108,108,108,28:2500,108,139" 8
+  FLIP_WEB_STUB=ask "$P" "$((1178 + dark))-browser-extension-asks$suffix" "$page" 7
+  FLIP_WEB_STUB=notify "$P" "$((1180 + dark))-browser-notifications-ask$suffix" "$page" 7
+  FLIP_WEB_STUB=notify "$P" "$((1182 + dark))-browser-notice$suffix" "$page,139" 8
+  FLIP_WEB_STUB=notify "$P" "$((1184 + dark))-browser-notifications$suffix" "$page,139:9500,116:700,116:900,139" 20
+  FLIP_WEB_STUB=sound "$P" "$((1186 + dark))-browser-now-playing$suffix" "$page,116:700,116:900,28:900,105:500,108,103,105:300,28:900,28" 13
+  "$P" "$((1188 + dark))-browser-account$suffix" "$home,108,108,108,108,28:2500" 7
+  FLIP_WEB_STUB=signed "$P" "$((1190 + dark))-browser-account-signed-in$suffix" "$home,108,108,108,108,28:2500" 7
+  FLIP_WEB_STUB=slow "$P" "$((1196 + dark))-browser-extensions-starting$suffix" "$home,108,108,108,28:2500" 7
+  FLIP_WEB_STUB=slowend "$P" "$((1198 + dark))-browser-closing$suffix" "$page,116,108,28:1200" 9
+  "$P" "$((1194 + dark))-browser-end-key$suffix" "$page,116" 8
+  FLIP_WEB_STUB=signed "$P" "$((1192 + dark))-browser-send-to-device$suffix" "$page,139,108,108,108,108,108,108,108,108,108,108,28" 11
+ done
+}
+( isolated_mock preview_web )
+# Voicemail (visual_voicemail.c): off, asking the carrier, the list (played, its Options, Delete), no connection, no
+# voicemails, a carrier without it; its row in Notifications; the Messages key's menu and the count at Home's bell. What vvmd keeps for the interface is written here.
+preview_voicemail() {
+ local kept="$work/vvm" keys="28:900,105:400,6:300,28:1200" theme dark suffix
+ mkdir -p "$kept"; export FLIP_VVM_DIR="$kept"
+ mock_value flip-vvm "$(printf 'on\nx')"
+ mailbox() {
+  printf '%s\n' "$1" > "$kept/state"; : > "$kept/list"
+  [ -n "${2:-}" ] || printf '%s\t%s\t%s\t%s\t%s\t/sound/%s.amr\n' a1 1797944400 0 23 +15550100101 1 a2 1797858000 0 71 +15550100177 2 \
+   a3 1797771600 1 8 '' 3 a4 1797598800 1 134 +15550100102 4 > "$kept/list"
+ }
+ for theme in light dark; do
+  dark=0 suffix=; [ "$theme" = light ] || { dark=1 suffix=-dark; }
+  export FLIPUI_THEME="$theme"
+  rm -f "$kept/state" "$kept/list"; mock_value flip-vvm "$(printf 'off\nx')"
+  "$P" "$((1212 + dark))-voicemail-off$suffix" "$keys" 4
+  "$P" "$((1214 + dark))-voicemail-turn-on$suffix" "$keys,28:900" 5
+  mock_value flip-vvm "$(printf 'unsupported\nx')"; "$P" "$((1216 + dark))-voicemail-not-offered$suffix" "$keys" 4
+  mock_value flip-vvm "$(printf 'on\nx')"
+  mailbox waiting none; "$P" "$((1218 + dark))-voicemail-waiting-for-carrier$suffix" "$keys" 4
+  mailbox ready none; "$P" "$((1220 + dark))-voicemail-none$suffix" "$keys" 4
+  mailbox ready; "$P" "$((1222 + dark))-voicemail-list$suffix" "$keys" 4
+  "$P" "$((1224 + dark))-voicemail-options$suffix" "$keys,108:300,139:900" 5
+  "$P" "$((1226 + dark))-voicemail-delete$suffix" "$keys,139:500,108,108,28:900" 6
+  "$P" "$((1228 + dark))-voicemail-turn-off$suffix" "$keys,139:500,108,108,108,108,108,28:900" 6
+  "$P" "$((1230 + dark))-voicemail-in-notifications$suffix" "139:1500" 4
+  "$P" "$((1252 + dark))-messages-key$suffix" "155:1200" 3
+  "$P" "$((1254 + dark))-home-notifications-count$suffix" "" 3
+  mailbox "offline new"; "$P" "$((1232 + dark))-voicemail-no-connection$suffix" "$keys" 4
+ done
+}
+( isolated_mock preview_voicemail )
 # Voicemail waiting (stock NotificationMgr.updateMwi): two messages; the status-bar icon and the Notifications row
 # ("New voicemail (2)", "Dial <the voicemail number>"). A lasting low-battery row (the warning stands until charging).
 # The Recorder (stock TctSoundRecorder): its page and its Recordings in Files.
@@ -577,31 +748,42 @@ for theme in light dark; do
 done
 rm -f "$work/voicemail-waiting" "$work/mock/flip-voicemail-number"; rm -rf "$work/recorder-files"
 # Call settings (build/gui/call_settings.c): the list, Answer options, Call forwarding read from the network
-# (synthetic answers: unanswered calls forwarded to a test number), one reason's number page, Call waiting; and the
+# (synthetic answers: all and unanswered calls forwarded to a test number, whole on its second line), one reason's number page, Call waiting; and the
 # network refusing (stock's error in place of the rows).
 cs="28:900,7:300,28:1200,108:120,108:120,108:120,108:120,108:120,108:120,108:120,108:120,108:120,108:120,108:120,28:1200"
 cp "$work/mock/flip-modemd" "$work/mock/modemd.saved" 2>/dev/null || true
-printf '+FLIPSS: cf,0,0,1,0,\n+FLIPSS: cf,1,0,1,0,\n+FLIPSS: cf,2,1,1,20,+15550100123\n+FLIPSS: cf,3,0,1,0,\n+FLIPSS: cw,1\nOK\n' > "$work/mock/flip-modemd"
+printf '+FLIPSS: cf,0,1,1,0,+15550100123\n+FLIPSS: cf,1,0,1,0,\n+FLIPSS: cf,2,1,1,20,+15550100123\n+FLIPSS: cf,3,0,1,0,\n+FLIPSS: cw,1\nOK\n' > "$work/mock/flip-modemd"
 for theme in light dark; do
     dark=0 suffix=; [ "$theme" = light ] || { dark=1 suffix=-dark; }
     FLIPUI_THEME="$theme" "$P" "$((494 + dark))-call-settings$suffix" "$cs" 5
+    # Blocked calls (call_filter.c): anyone, anyone except, the numbers, one unblocked, one typed
+    mkdir -p "$work/filter"; rm -f "$work"/filter/call_filter* "$work/filter/blocked_numbers"
+    blocked="$cs,108:200,108:200,28:900"
+    FLIP_SETTINGS_DIR="$work/filter" FLIPUI_THEME="$theme" "$P" "$((1280 + dark))-blocked-calls$suffix" "$blocked" 7
+    FLIP_SETTINGS_DIR="$work/filter" FLIPUI_THEME="$theme" "$P" "$((1284 + dark))-blocked-numbers-none$suffix" "$blocked,108:300,28:900" 8
+    printf '1\n' > "$work/filter/call_filter"; printf '1\n' > "$work/filter/call_filter_restricted"
+    printf '+15550100102\n+15550100177\n' > "$work/filter/blocked_numbers"
+    FLIP_SETTINGS_DIR="$work/filter" FLIPUI_THEME="$theme" "$P" "$((1282 + dark))-blocked-calls-except$suffix" "$blocked" 7
+    FLIP_SETTINGS_DIR="$work/filter" FLIPUI_THEME="$theme" "$P" "$((1286 + dark))-blocked-numbers$suffix" "$blocked,108:300,108:300,108:300,28:900" 9
+    FLIP_SETTINGS_DIR="$work/filter" FLIPUI_THEME="$theme" "$P" "$((1288 + dark))-blocked-number-unblock$suffix" "$blocked,108:300,108:300,108:300,28:900,28:900" 10
+    FLIP_SETTINGS_DIR="$work/filter" FLIPUI_THEME="$theme" "$P" "$((1290 + dark))-blocked-number-add$suffix" "$blocked,108:300,108:300,108:300,28:900,139:900" 10
     FLIPUI_THEME="$theme" "$P" "$((496 + dark))-answer-options$suffix" "$cs,28:1200" 7
-    FLIPUI_THEME="$theme" "$P" "$((498 + dark))-call-forwarding$suffix" "$cs,108:120,108:200,28:2500" 9
-    FLIPUI_THEME="$theme" "$P" "$((500 + dark))-call-forwarding-number$suffix" "$cs,108:120,108:200,28:2500,108:150,108:150,28:1200" 11
-    FLIPUI_THEME="$theme" "$P" "$((502 + dark))-call-waiting$suffix" "$cs,108:120,108:120,108:200,28:2500" 9
+    FLIPUI_THEME="$theme" "$P" "$((498 + dark))-call-forwarding$suffix" "$cs,108:120,108:120,108:200,28:2500" 9
+    FLIPUI_THEME="$theme" "$P" "$((500 + dark))-call-forwarding-number$suffix" "$cs,108:120,108:120,108:200,28:2500,108:150,108:150,28:1200" 11
+    FLIPUI_THEME="$theme" "$P" "$((502 + dark))-call-waiting$suffix" "$cs,108:120,108:120,108:120,108:200,28:2500" 9
 done
 # The network refuses (this line: RIL 38): the whole error in place of rows whose state is unknown, nothing to change.
 printf 'ERROR ss 38\n' > "$work/mock/flip-modemd"
-"$P" 504-call-forwarding-error "$cs,108:120,108:200,28:2500" 9
-FLIPUI_THEME=dark "$P" 505-call-forwarding-error-dark "$cs,108:120,108:200,28:2500" 9
-"$P" 506-call-waiting-error "$cs,108:120,108:120,108:200,28:2500" 9
-FLIPUI_THEME=dark "$P" 507-call-waiting-error-dark "$cs,108:120,108:120,108:200,28:2500" 9
+"$P" 504-call-forwarding-error "$cs,108:120,108:120,108:200,28:2500" 9
+FLIPUI_THEME=dark "$P" 505-call-forwarding-error-dark "$cs,108:120,108:120,108:200,28:2500" 9
+"$P" 506-call-waiting-error "$cs,108:120,108:120,108:120,108:200,28:2500" 9
+FLIPUI_THEME=dark "$P" 507-call-waiting-error-dark "$cs,108:120,108:120,108:120,108:200,28:2500" 9
 # Still reading (the network has not answered): "Reading settings…", no switch, no Change.
 printf '#hang\n' > "$work/mock/flip-modemd"
-"$P" 508-call-forwarding-reading "$cs,108:120,108:200,28:2500" 9
-FLIPUI_THEME=dark "$P" 509-call-forwarding-reading-dark "$cs,108:120,108:200,28:2500" 9
-"$P" 510-call-waiting-reading "$cs,108:120,108:120,108:200,28:2500" 9
-FLIPUI_THEME=dark "$P" 511-call-waiting-reading-dark "$cs,108:120,108:120,108:200,28:2500" 9
+"$P" 508-call-forwarding-reading "$cs,108:120,108:120,108:200,28:2500" 9
+FLIPUI_THEME=dark "$P" 509-call-forwarding-reading-dark "$cs,108:120,108:120,108:200,28:2500" 9
+"$P" 510-call-waiting-reading "$cs,108:120,108:120,108:120,108:200,28:2500" 9
+FLIPUI_THEME=dark "$P" 511-call-waiting-reading-dark "$cs,108:120,108:120,108:120,108:200,28:2500" 9
 if [ -e "$work/mock/modemd.saved" ]; then mv "$work/mock/modemd.saved" "$work/mock/flip-modemd"; else rm -f "$work/mock/flip-modemd"; fi
 if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [[ ",$FLIP_UI_PREVIEW_SCREENS," == *"composer-after-call"* ]]; then
     for theme in light dark; do
@@ -763,6 +945,15 @@ preview_elabel_unavailable() {
  FLIP_REGULATORY="$work/no-regulatory" FLIPUI_THEME=dark "$P" 1024-elabel-unavailable-dark "$elabel,108,108,108,108:900" 7
 }
 isolated_mock preview_elabel_unavailable
+# The Vortex V3's label (its FCC grant: docs/ui/regulatory.md): no TCL rows and no pictograms; the serial and IMEI are made up.
+preview_elabel_vortex() {
+ mock_value flip-device-identity.label $'model\tV3\nfcc_id\t2ADLJ-V3\nserial\t0123456789ABCDEF\nimei\t001010123456789\ncanada_ic\t\nhac\tM4/T3\nsar_head\t0.69 W/kg\nsar_body\t0.79 W/kg at 1.0 cm\npart15\tThis device complies with part 15 of the FCC Rules. Operation is subject to the following two conditions: (1) This device may not cause harmful interference, and (2) this device must accept any interference received, including interference that may cause undesired operation.\n'
+ FLIP_REGULATORY="$work/no-regulatory" "$P" 1154-elabel-vortex "$elabel" 5
+ FLIP_REGULATORY="$work/no-regulatory" FLIPUI_THEME=dark "$P" 1155-elabel-vortex-dark "$elabel" 5
+ FLIP_REGULATORY="$work/no-regulatory" "$P" 1156-elabel-vortex-end "$elabel,108,108,108,108,108,108,108,108:900" 9
+ FLIP_REGULATORY="$work/no-regulatory" FLIPUI_THEME=dark "$P" 1157-elabel-vortex-end-dark "$elabel,108,108,108,108,108,108,108,108:900" 9
+}
+isolated_mock preview_elabel_vortex
 "$P" 67-message-delete "30:400,28:400,139:400,108,108,108,108,108,108,28" 5
 FLIPUI_THEME=dark "$P" 946-message-delete-dark "30:400,28:400,139:400,108,108,108,108,108,108,28" 5
 FLIP_UI_PREVIEW_EVERY_SHARD=1 "$P" 68-toast-light "$contact_edit,28:600" 3                       # Edit, Save: the toast over the contact
@@ -790,14 +981,12 @@ FLIPUI_THEME=dark "$P" 950-security-dark "28,7,28,108,108,108,108,108,108,108,10
 "$P" 76-shortcuts-empty "48" 3
 "$P" 77-shortcuts-add "48,28" 3
 FLIPUI_THEME=dark "$P" 281-shortcuts-add-dark "48,28" 3
-if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [[ ",$FLIP_UI_PREVIEW_SCREENS," == *"contacts-shortcut"* ]]; then
- mkdir -p "$work/shortcut-settings"
- printf 'Contacts\n' > "$work/shortcut-settings/shortcuts"
- shortcut_preview=(bwrap --ro-bind / / --tmpfs /etc --bind "$work/shortcut-settings" /etc/flip --tmpfs /run --dev /dev --proc /proc
-     --bind "$work" "$work" --bind "$out" "$out" --unshare-net --die-with-parent)
- TMPDIR="$work" "${shortcut_preview[@]}" "$P" 282-contacts-shortcut "48" 3
- FLIPUI_THEME=dark TMPDIR="$work" "${shortcut_preview[@]}" "$P" 283-contacts-shortcut-dark "48" 3
-fi
+mkdir -p "$work/shortcut-settings"
+printf 'Contacts\n' > "$work/shortcut-settings/shortcuts"
+FLIP_SETTINGS_DIR="$work/shortcut-settings" "$P" 282-contacts-shortcut "48" 3
+FLIP_SETTINGS_DIR="$work/shortcut-settings" FLIPUI_THEME=dark "$P" 283-contacts-shortcut-dark "48" 3
+FLIP_SETTINGS_DIR="$work/shortcut-settings" "$P" 1296-shortcut-options "48,139:600" 4
+FLIP_SETTINGS_DIR="$work/shortcut-settings" FLIPUI_THEME=dark "$P" 1297-shortcut-options-dark "48,139:600" 4
 "$P" 78-compose-options "30:400,139:400,28:400,139" 4
 FLIPUI_THEME=dark "$P" 951-compose-options-dark "30:400,139:400,28:400,139" 4
 # A carrier whose stock CarrierConfig has allowAttachAudio false (Verizon and the operators on it): no Voice note.
@@ -1063,11 +1252,13 @@ FLIP_UI_PREVIEW_EVERY_SHARD=1 "$P" 133-gallery-image-unavailable "28,9,28:400,28
 FLIPUI_THEME=dark "$P" 134-gallery-image-unavailable-dark "28,9,28:400,28" 5
 
 # A real pending notification on the shared shell; fixture changes only synthetic incoming rows.
-if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [[ ",$FLIP_UI_PREVIEW_SCREENS," == *",135-message-headsup,"* || ",$FLIP_UI_PREVIEW_SCREENS," == *",136-message-headsup-dark,"* || ",$FLIP_UI_PREVIEW_SCREENS," == *",137-outer-message-preview,"* || ",$FLIP_UI_PREVIEW_SCREENS," == *",138-message-notifications,"* || ",$FLIP_UI_PREVIEW_SCREENS," == *",139-message-private-preview,"* ]]; then
+if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [[ ",$FLIP_UI_PREVIEW_SCREENS," == *",1240-message-stack,"* || ",$FLIP_UI_PREVIEW_SCREENS," == *",1241-message-stack-dark,"* || ",$FLIP_UI_PREVIEW_SCREENS," == *",135-message-headsup,"* || ",$FLIP_UI_PREVIEW_SCREENS," == *",136-message-headsup-dark,"* || ",$FLIP_UI_PREVIEW_SCREENS," == *",137-outer-message-preview,"* || ",$FLIP_UI_PREVIEW_SCREENS," == *",138-message-notifications,"* || ",$FLIP_UI_PREVIEW_SCREENS," == *",139-message-private-preview,"* ]]; then
  "$R/tools/build-ui-fixture.sh" "$R/tests/ui_notifications_device.c" "$work/notice-preview" apps message_notifications
  export FLIP_UI_PREVIEW_EVERY_SHARD=1   # its fixture binary saves fixtures that later captures read: every shard runs these
  FLIPUI_NOTICE_PREVIEW=headsup FLIP_UI_PREVIEW_BINARY="$work/notice-preview" "$P" 135-message-headsup "" 3
  FLIPUI_THEME=dark FLIPUI_NOTICE_PREVIEW=headsup FLIP_UI_PREVIEW_BINARY="$work/notice-preview" "$P" 136-message-headsup-dark "" 3
+ FLIPUI_NOTICE_PREVIEW=stack FLIP_UI_PREVIEW_BINARY="$work/notice-preview" "$P" 1240-message-stack "" 3
+ FLIPUI_THEME=dark FLIPUI_NOTICE_PREVIEW=stack FLIP_UI_PREVIEW_BINARY="$work/notice-preview" "$P" 1241-message-stack-dark "" 3
  FLIPUI_NOTICE_PREVIEW=outer FLIP_UI_PREVIEW_BINARY="$work/notice-preview" "$P" 137-outer-message-preview "" 3
  FLIPUI_NOTICE_PREVIEW=list FLIP_UI_PREVIEW_BINARY="$work/notice-preview" "$P" 138-message-notifications "" 3
  FLIPUI_NOTICE_PRIVATE=1 FLIPUI_NOTICE_PREVIEW=headsup FLIP_UI_PREVIEW_BINARY="$work/notice-preview" "$P" 139-message-private-preview "" 3
@@ -1159,11 +1350,20 @@ if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [[ ",$FLIP_UI_PREVIEW_SCREENS," == *
  FLIPUI_THEME=dark FLIPUI_BUSY_PREVIEW=bt-on FLIP_UI_PREVIEW_BINARY="$work/busy-preview" "$P" 175-busy-bluetooth-on-dark "" 2
  FLIPUI_BUSY_PREVIEW=scan-stopped FLIP_UI_PREVIEW_BINARY="$work/busy-preview" "$P" 176-busy-scan-stopped "" 2
  FLIPUI_THEME=dark FLIPUI_BUSY_PREVIEW=scan-stopped FLIP_UI_PREVIEW_BINARY="$work/busy-preview" "$P" 177-busy-scan-stopped-dark "" 2
- for screen in 286:list 288:options 290:forget 292:empty 294:unavailable 296:not-saved 298:unreachable; do
+ for screen in 286:list 288:options 290:forget 292:empty 294:unavailable 296:not-saved 298:unreachable 1068:saved 1070:saved-options 1072:saved-changed 1074:saved-empty; do
   number=${screen%:*}; scene=${screen#*:}
   FLIPUI_BUSY_PREVIEW="bt-$scene" FLIP_UI_PREVIEW_BINARY="$work/busy-preview" "$P" "$number-bluetooth-$scene" "" 2
   FLIPUI_THEME=dark FLIPUI_BUSY_PREVIEW="bt-$scene" FLIP_UI_PREVIEW_BINARY="$work/busy-preview" "$P" "$((number + 1))-bluetooth-$scene-dark" "" 2
  done
+ share_scenes() {        # a phone that can send over Bluetooth
+  mock_value flip-bt-receive ""
+  for screen in 1076:share 1078:send-to 1080:send-to-empty; do
+   number=${screen%:*}; scene=${screen#*:}
+   FLIPUI_BUSY_PREVIEW="bt-$scene" FLIP_UI_PREVIEW_BINARY="$work/busy-preview" "$P" "$number-bluetooth-$scene" "" 2
+   FLIPUI_THEME=dark FLIPUI_BUSY_PREVIEW="bt-$scene" FLIP_UI_PREVIEW_BINARY="$work/busy-preview" "$P" "$((number + 1))-bluetooth-$scene-dark" "" 2
+  done
+ }
+ isolated_mock share_scenes
 fi
 
 # In-call keypad with fixture transport. No digits ever reach the radio.
@@ -1297,8 +1497,8 @@ printf 'garbage\n' > "$work/clock-seed/alarms"
 clock_preview "2026-11-18 06:20:00" 432-clock-unavailable "28,10,28" 4
 FLIPUI_THEME=dark clock_preview "2026-11-18 06:20:00" 433-clock-unavailable-dark "28,10,28" 4
 rm -rf "$work/clock" "$work/clock-seed"
-# Music (tools/ux/music/captures.sh: its own synthetic library fixtures, Menu tile 10). m01-m36, light and dark.
-music_names=$(tr ',' '\n' <<< "${FLIP_UI_PREVIEW_SCREENS:-}" | grep '^m[0-9]' | tr '\n' ' ' || true)
+# Music and Radio (tools/ux/music/captures.sh: its own synthetic library fixtures, Menu tiles 10 and 14). m01-m57 and r01-r26, light and dark.
+music_names=$(tr ',' '\n' <<< "${FLIP_UI_PREVIEW_SCREENS:-}" | grep '^[mr][0-9]' | tr '\n' ' ' || true)
 if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [ -n "$music_names" ]; then
     FLIP_UI_PREVIEW_SCREENS= "$R/tools/ux/music/captures.sh" "$R" "$R/docs/ui" $music_names >/dev/null
 fi
@@ -1313,6 +1513,32 @@ if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [[ ",$FLIP_UI_PREVIEW_SCREENS," == *
         n=$((n+2))
     done
 fi
+# A file over Bluetooth (tools/platform/bt-receive; sender.py in place of flip-bt-receive). 1054-1065.
+bt_receive() { # NAME KEYS SECONDS MESSAGE...
+    local name=$1 keys=$2 seconds=$3 sender; shift 3
+    if [ -n "${FLIP_UI_PREVIEW_SCREENS:-}" ] && [[ ",$FLIP_UI_PREVIEW_SCREENS," != *",$name,"* ]]; then return 0; fi
+    python3 -I "$R/tools/platform/bt-receive/ui/sender.py" "$work/bt-receive" "$@" >/dev/null 2>&1 & sender=$!
+    FLIP_UI_PREVIEW_SCRATCH="$work/bt-receive" FLIPUI_BT_RECEIVE_SOCK="$work/bt-receive" "$P" "$name" "$keys" "$seconds"
+    kill "$sender" 2>/dev/null || true; wait "$sender" 2>/dev/null || true
+    rm -f "$work/bt-receive"
+}
+bt_file="ask|2202009|Alex's phone|Lake.jpg" n=1054 sent=1082
+for theme in light dark; do
+    suffix=; [ "$theme" = light ] || suffix=-dark
+    export FLIPUI_THEME=$theme
+    bt_receive "$n-bt-receive-notice$suffix" "0:2200" 5 "$bt_file"
+    bt_receive "$((n+1))-bt-receive-question$suffix" "0:2200,28:400" 5 "$bt_file"
+    bt_receive "$((n+2))-bt-receive-progress$suffix" "0:2200,28:400,28:600,139:600" 6 "$bt_file" "got|925000"
+    bt_receive "$((n+3))-bt-receive-stop$suffix" "0:2200,28:400,28:600,139:600,28:400" 6 "$bt_file" "got|925000"
+    bt_receive "$((n+4))-bt-receive-saved$suffix" "0:2200,28:400,28:600" 5 "$bt_file" "saved|/nowhere/Lake.jpg"
+    bt_receive "$((n+5))-bt-receive-closed$suffix" "252=1" 5 "$bt_file"
+    bt_receive "$sent-bt-send-progress$suffix" "0:2200,139:600" 5 "send|2202009|Lake.jpg" "got|925000"
+    bt_receive "$((sent+1))-bt-send-stop$suffix" "0:2200,139:600,28:400" 5 "send|2202009|Lake.jpg" "got|925000"
+    bt_receive "$((sent+2))-bt-send-sent$suffix" "0:2200" 4 "send|2202009|Lake.jpg" "got|925000" "sent|1"
+    bt_receive "$((sent+3))-bt-send-failed$suffix" "0:2200" 4 "send|2202009|Lake.jpg" "failed"
+    n=$((n+6)) sent=$((sent+4))
+done
+unset FLIPUI_THEME
 # Airplane mode (tools/platform/flight-mode): the switch, the status bar, the callback-mode question, refused dial.
 if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [[ ",$FLIP_UI_PREVIEW_SCREENS," == *"-airplane"* ]]; then
  airplane="$work/airplane"; mkdir -p "$airplane/settings" "$airplane/device" "$airplane/mock"
@@ -1331,6 +1557,11 @@ if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [[ ",$FLIP_UI_PREVIEW_SCREENS," == *
   FLIPUI_THEME=dark "$P" 341-settings-airplane-dark "28,7,28" 3
   "$P" 342-dial-airplane "3,3,3,231:300" 3
   FLIPUI_THEME=dark "$P" 343-dial-airplane-dark "3,3,3,231:300" 3
+  # Wi-Fi calling registered in airplane mode: the VoWiFi handset beside the plane, its waves by the Wi-Fi link (-80 dBm: the dot only), no signal
+  printf '1\n' > "$airplane/device/volte"; printf '1\n' > "$airplane/device/vowifi"
+  FLIPUI_WIFI_RSSI=-80 "$P" 1144-home-vowifi-airplane "" 3
+  FLIPUI_WIFI_RSSI=-80 FLIPUI_THEME=dark "$P" 1145-home-vowifi-airplane-dark "" 3
+  rm -f "$airplane/device/volte" "$airplane/device/vowifi"
   export FLIPUI_MODEM_STATUS="$registered"
   rm -f "$airplane/settings/flight_mode"; printf '1\n' > "$airplane/device/ecbm"
   "$P" 344-airplane-callback-question "28,7,28,28,28:600" 4
@@ -1410,8 +1641,11 @@ if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [[ ",$FLIP_UI_PREVIEW_SCREENS," == *
   export FLIP_SETTINGS_DIR="$mobile"
   page="28,7,28,28,108,108,108,28"                        # Settings, Network, Mobile network (fourth row)
   shot() {   # shot NUMBER NAME KEYS: light, then dark as NUMBER+1
-   rm -f "$mobile"/*; FLIP_UI_PREVIEW_SCRATCH=$mobile "$P" "$1-$2" "$3" 5
-   rm -f "$mobile"/*; FLIP_UI_PREVIEW_SCRATCH=$mobile FLIPUI_THEME=dark "$P" "$(($1 + 1))-$2-dark" "$3" 5
+   # PREF: the older calling preference on a phone that has it (flip_calling.h: 0 Automatic ... 3 Wi-Fi calling only)
+   rm -f "$mobile"/*; [ -z "${PREF:-}" ] || printf '%s\n' "$PREF" > "$mobile/calling_preference"
+   FLIP_UI_PREVIEW_SCRATCH=$mobile "$P" "$1-$2" "$3" 5
+   rm -f "$mobile"/*; [ -z "${PREF:-}" ] || printf '%s\n' "$PREF" > "$mobile/calling_preference"
+   FLIP_UI_PREVIEW_SCRATCH=$mobile FLIPUI_THEME=dark "$P" "$(($1 + 1))-$2-dark" "$3" 5
   }
   shot 800 mobile-network "$page"
   # Down at the last switch scrolls on to the facts below the page (IMS and MMS APN); nothing is offered for the
@@ -1420,6 +1654,24 @@ if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [[ ",$FLIP_UI_PREVIEW_SCREENS," == *
   shot 802 mobile-data-off "$page,28"
   shot 804 mobile-roaming-question "$page,108,28:600"
   shot 806 mobile-roaming-on "$page,108,28:600,139:600"
+  # HD Calling, only where the radio side publishes the IMS registration (/run/flip-device/volte), with its status under
+  # the title: on, off, connecting (the wait after a radio start), switching (a handover), a problem (the modem refused)
+  for d in on off connecting switching problem; do mkdir -p "$work/mobile-calling/$d"; printf '0\n' > "$work/mobile-calling/$d/volte"; done
+  printf '1\n' | tee "$work/mobile-calling/on/volte" "$work/mobile-calling/switching/volte" "$work/mobile-calling/problem/volte-problem" >/dev/null
+  printf '999999999\n' | tee "$work/mobile-calling/connecting/volte-activating" "$work/mobile-calling/switching/calling-handover" >/dev/null
+  hd="$page,108,108"
+  FLIP_DEVICE_DIR="$work/mobile-calling/on" shot 1100 mobile-hd-calling-on "$hd"
+  FLIP_DEVICE_DIR="$work/mobile-calling/off" shot 1098 mobile-hd-calling-off "$hd,28:600,28:300,48:600"
+  FLIP_DEVICE_DIR="$work/mobile-calling/connecting" shot 1104 mobile-hd-calling-connecting "$hd"
+  FLIP_DEVICE_DIR="$work/mobile-calling/switching" shot 1108 mobile-hd-calling-switching "$hd"
+  FLIP_DEVICE_DIR="$work/mobile-calling/problem" shot 1106 mobile-hd-calling-problem "$hd"
+  # Its page: Automatic Connection on (Connection Preference greyed) and off, and the two lists
+  export FLIP_DEVICE_DIR="$work/mobile-calling/on"
+  PREF=0 shot 1110 mobile-hd-calling-automatic "$hd,28:600"
+  PREF=0 shot 1112 mobile-hd-calling-roaming-list "$hd,28:600,108:300,28:600"
+  shot 1114 mobile-hd-calling-preference "$hd,28:600,108:300,108:300,108:600"
+  shot 1116 mobile-hd-calling-preference-list "$hd,28:600,108:300,108:300,108:300,28:600"
+  unset FLIP_DEVICE_DIR
   # the network answered ESM #33 (the line has no data): said under the switch, and by the hotspot's switch
   printf 'no-plan\n' > "$work/mobile-report"
   FLIP_MOBILE_REPORT="$work/mobile-report" shot 808 mobile-data-no-plan "$page"
@@ -1447,6 +1699,12 @@ if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [[ ",$FLIP_UI_PREVIEW_SCREENS," == *
   ringer 898 ringer-settings-vibrate 1 "28,7,28,108,108,108,28" 4       # the Volume row says the mode
   ringer 892 ringer-key-vibrate "" "0:1600,114" 3
   ringer 894 ringer-key-silent 1 "0:1600,114" 3
+  outer_ringer() {   # the closed lid with nothing pending: the outer clock says the mode
+   mock_value flip-message.unread-count $'0\n'; mock_value flip-call-log.count $'0\n'
+   mock_value flip-call-log.missed-newest $'0\t\t0\t\n'; mock_value flip-message.notifications-ui ''
+   ringer 1052 outer-ringer-vibrate 1 "252=1" 3
+  }
+  isolated_mock outer_ringer
  )
 fi
 

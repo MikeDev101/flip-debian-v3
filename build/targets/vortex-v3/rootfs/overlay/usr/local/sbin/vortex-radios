@@ -1,0 +1,32 @@
+#!/bin/sh
+# The steps of vortex-radios.service around mtk_stp_launcher, in the order scripts/vortex-consys-test.py proved on the
+# phone. The modules never load by themselves (/etc/modprobe.d/vortex-extra.conf).
+set -eu
+node() { [ -c "$1" ] || mknod -m 600 "$1" c "$2" 0; }
+wifi() { timeout 25 sh -c "echo $1 >/dev/wmtWifi"; }
+case "${1:-}" in
+load)
+	modprobe mtk_btif_drv
+	modprobe mtk_stp_wmt_soc
+	node /dev/stpwmt 190 ;;
+start)
+	# After a failed start systemd skips "stop" and ends the launcher: switch Wi-Fi off while it still answers.
+	trap '[ "$?" = 0 ] || [ ! -c /dev/wmtWifi ] || wifi 0 || true' EXIT
+	sleep 2                                 # the launcher says nothing when it is ready to answer the driver
+	modprobe mtk_wmt_wifi_soc
+	node /dev/wmtWifi 155
+	modprobe wlan_gen2
+	echo '0 0 0' >/proc/driver/wmt_dbg      # the driver's log level: faults only
+	wifi 1
+	modprobe vortex_btstp || echo "<3>Bluetooth driver did not load (see above); Wi-Fi stays on" >&2 ;;
+stop)
+	[ ! -d /sys/module/vortex_btstp ] || timeout 30 rmmod vortex_btstp
+	[ ! -c /dev/wmtWifi ] || wifi 0 ;;
+unload)                                         # the launcher has ended, or the start failed halfway
+	# wlan_gen2 cannot leave under a live interface: rmmod would wait for good, and not even SIGKILL ends it.
+	[ ! -e /sys/class/net/wlan0 ] || { echo "<3>Wi-Fi is still on; its modules stay loaded" >&2; exit 1; }
+	for module in vortex_btstp wlan_gen2 mtk_wmt_wifi_soc mtk_stp_wmt_soc mtk_btif_drv; do
+		[ ! -d /sys/module/$module ] || timeout 12 rmmod $module
+	done ;;
+*) echo "usage: vortex-radios load|start|stop|unload (run by vortex-radios.service)" >&2; exit 2 ;;
+esac

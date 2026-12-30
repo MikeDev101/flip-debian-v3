@@ -1,0 +1,26 @@
+[Unit]
+Description=Visual voicemail (vvmd), while there is something to do
+After=dbus.service
+
+[Service]
+# Started by D-Bus when flip-vvm calls it; it ends by itself 30 s after its last work. The interface's user: the
+# voicemails are the person's
+Type=dbus
+BusName=org.kop316.vvm
+User=flip-ui
+Group=flip-ui
+ExecStart=/usr/local/sbin/vvmd
+# vvmd asks for the session bus and keeps its store in the home folder: here the system bus, and /var/lib/flip/vvm
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/dbus/system_bus_socket HOME=/var/lib/flip/vvm
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/flip/vvm
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+MemoryMax=64M

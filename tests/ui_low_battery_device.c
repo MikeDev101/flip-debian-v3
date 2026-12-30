@@ -20,7 +20,7 @@ int main(void)
 	call_active = false;
 	call_state = -1;
 	page_pop();
-	shell_notice_show("New message", "Synthetic preview", NULL);
+	shell_notice_show("New message", "Synthetic preview", NULL, 0);
 	assert(shell_notice_visible());
 	low_battery_tick(5, "Discharging");
 	assert(low_battery_unseen() && shell_notice_visible());

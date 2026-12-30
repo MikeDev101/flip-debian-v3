@@ -16,7 +16,7 @@ Each concept applies to every screen, not only the one where it was first needed
 | C4 | **Centre key = the obvious thing** | centre = primary action of the focused item; left = Options (or the one secondary action); right = Back/Cancel, or Erase while a field has text; destructive actions never on the centre key |
 | C5 | **Options is the same everywhere** | title "Options", centre "Select", same order: act on it (Reply/Call/Open), Share, Edit/Rename, Details, Delete; in a text field the page's own entries, then Copy (the whole text, never a password's) and Paste (only while the clipboard holds text); a message's Copy text beside Forward |
 | C6 | **Content shows itself** | a photo is shown as a photo, a voice note plays in place, a contact shows a name not a number, an attachment is not a file name; previews wherever content exists (chat, files, notifications, share picker) |
-| C7 | **Everything that is content can be shared** | photo, video, voice note, file, contact, message text: Share › Message (later Bluetooth), from every place the item appears |
+| C7 | **Everything that is content can be shared** | photo, video, voice note, file, contact, message text: Share › Message or, for files, Bluetooth, from every place the item appears |
 | C8 | **Every long list can be searched** | type-to-search with the keypad in Contacts, Messages, Call history, Files, Settings; same field, same "No matches" |
 | C9 | **Every state is designed** | empty, loading, failed, no permission, offline: one centred short line (and the useful action on the centre key), never a blank page, never developer wording |
 | C10 | **Focus is never in doubt** | the focused item is obvious in light and dark; nothing is cut off; moving focus never moves or resizes content |
@@ -47,7 +47,7 @@ becomes a new component (or a parameter of one) used by every screen that has th
 |---|---|---|
 | Page, title, softkeys | `page_push`, `page_set_title`, `page_set_softkeys`, `page_set_fullscreen` | every screen; Camera is full screen with the softkeys over the picture |
 | List and rows | `page_list`, `list_item`, `page_row_style`, `page_row_time`, `page_row_photo`, `page_row_thumbnail`, `page_message_row`, `page_notice_row` | every list; call history and notification times use the bounded time label |
-| Setting rows | `page_setting_row`, `page_slider_row`, `page_choice_row`, `page_wifi_row` | Settings and any app with a switch, slider or choice |
+| Setting rows | `page_setting_row`, `page_summary_whole`, `page_slider_row`, `page_choice_row`, `page_wifi_row` | Settings and any app with a switch, slider or choice; `page_summary_whole` where the summary is a sentence or number the person needs whole (Call forwarding, Call waiting) |
 | Information rows | `page_info_row`, `page_info` | About phone, Settings facts, Details of files, photos, calls and messages |
 | Empty state | `page_empty` | every list and page that can be empty or unavailable |
 | Confirmation | `page_confirm`, `page_confirm_choice` | every delete, Restart and Power off, sharing into an addressed draft |
@@ -82,7 +82,7 @@ check.
 
 - A message's own Options (filled as the message loads) and the voice-note recorder's Options are pages of list
   rows, not `page_options`.
-- Share has one target, a new message; Bluetooth is not a target.
+- Text (a note, a forwarded message) is shared into a message only; Bluetooth takes files.
 - No single player strip yet for the voice-note viewer, the bubble and the recorder review.
 - Not built on screen: the SIM services (toolkit) menu, and a Settings "could not be saved" state for the
   `flip.persist.unsaved` counter.
@@ -108,6 +108,7 @@ captures in [docs/ui](README.md).
 | Alerts | yes (history: Delete, Delete all) | – (stock FPWea has no Share) | – | yes | yes | yes ("No alerts", no Options) | – | yes |
 | Terminal | yes (the terminals, Keys, New terminal, Close terminal, Zoom in, Zoom out) | – | – | – | yes (Close terminal?) | n/a | – | n/a (always dark: 960-966) |
 | Recorder | – (its list is Files' Recordings: Share, Rename, Details, Delete there) | yes (in Files) | yes (in Files) | yes (in Files) | yes (Discard recording? while recording) | yes (Files' empty folder) | – | yes (491, 493) |
+| Browser | yes (Address, Reload, Forward, bookmark, Bookmarks, tabs, Extensions, Mozilla account, Send to device, Zoom, Share, Minimize, Close browser) | yes (the address) | yes (Search or address) | – | – (a bookmark goes at once, and can be added again) | yes (start page without bookmarks; Browser stopped) | – | yes (1159-1199) |
 | Call settings | – (stock has none) | – | – | – | – | yes (the network's error in place of the rows: 504-511) | – | yes (495-511) |
 
 Compared with a mainstream phone, beyond the matrix:

@@ -44,7 +44,7 @@ static bool icon_shown(const void *image)
 {
 	return !lv_obj_has_flag(headset_icon, LV_OBJ_FLAG_HIDDEN) && lv_image_get_src(headset_icon) == image;
 }
-static void call(int state) { update_call(state, "+15550100101"); advance(40); }
+static void call(int state) { update_call(state, "+15550100101", NULL); advance(40); }
 static void idle(void) { call_event("+FLIPCALL: idle"); advance(40); }
 
 int main(void)

@@ -1,10 +1,12 @@
 #!/usr/bin/python3
 """Read and change BlueZ peer state for the keypad UI."""
 
+import contextlib
 import fcntl
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import unicodedata
@@ -14,8 +16,14 @@ ADAPTER = "/org/bluez/hci0"
 DEVICE = "org.bluez.Device1"
 ADAPTER_INTERFACE = "org.bluez.Adapter1"
 ADDRESS = re.compile(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}", re.ASCII)
+# BlueZ's MediaTransport1 of a device: there while its audio is connected, playing or not
+AUDIO_TRANSPORT = re.compile("(" + ADAPTER + r"/dev_(?:[0-9A-F]{2}_){5}[0-9A-F]{2})(?:/sep[0-9]+)?/fd[0-9]+", re.ASCII)
 BUS = ("busctl", "--system", "--json=short")
+AUDIO_SINK = "0000110b-0000-1000-8000-00805f9b34fb"    # A2DP: what a headset or speaker offers
+OBJECT_PUSH = "00001105-0000-1000-8000-00805f9b34fb"   # it takes files
 PEER_LIMIT = 32
+RECONNECT_TRIES = 3
+VISIBLE_SECONDS = "120"         # chosen in Settings; BlueZ hides the phone again by itself
 NAME_BYTES = 96
 
 
@@ -30,13 +38,22 @@ class Peer:
     name: str
     paired: bool
     bonded: bool
-    connected: bool
+    linked: bool                # the radio link alone
+    audio_sink: bool            # a headset or speaker
+    audio: bool                 # its audio is connected
     trusted: bool
+    takes_files: bool
+
+    @property
+    def connected(self):        # a headset without its audio is "paired" to the person, and Connect mends it
+        return self.linked and (self.audio or not self.audio_sink)
 
     @property
     def state(self):
+        if self.linked and not self.bonded:
+            return "connected-unpaired"
         if self.connected:
-            return "connected" if self.bonded else "connected-unpaired"
+            return "connected"
         return "paired" if self.bonded else "available"
 
 
@@ -63,24 +80,70 @@ def display_name(name, address):
     return name.encode()[:NAME_BYTES].decode(errors="ignore").strip() or address
 
 
-def read_state():
+DEVICE_FIELDS = ("Adapter", "Address", "Alias", "Paired", "Bonded", "Connected", "Trusted", "UUIDs")
+
+
+def managed_objects():
+    """BlueZ's objects in one call; busctl cannot write some advertisements as JSON (ManufacturerData, a dict keyed by
+    numbers: one nearby phone of that kind fails the whole call), so then the fields used here, object by object."""
     result = command((*BUS, "--timeout=3", "call", "org.bluez", "/",
                       "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"), 4)
     if result.returncode:
-        raise Unavailable
+        return objects_one_by_one()
     try:
         reply = json.loads(result.stdout)
         data = reply["data"]
-        if not isinstance(data, list) or len(data) != 1 or not isinstance(data[0], dict):
+        if reply["type"] != "a{oa{sa{sv}}}" or not isinstance(data, list) or len(data) != 1 or not isinstance(data[0], dict):
             raise Unavailable
-        objects = data[0]
-        adapter = objects[ADAPTER][ADAPTER_INTERFACE]
-        if reply["type"] != "a{oa{sa{sv}}}" or value(adapter, "Powered", "b", bool) is not True:
-            raise Unavailable
+        return data[0]
     except (ValueError, AttributeError, TypeError, KeyError) as exc:
         raise Unavailable from exc
 
+
+def properties(path, interface, names):
+    result = command((*BUS, "--timeout=3", "get-property", "org.bluez", path, interface, *names), 4)
+    if result.returncode:
+        return None
+    try:
+        fields = [json.loads(line) for line in result.stdout.decode().splitlines()]
+    except ValueError as exc:
+        raise Unavailable from exc
+    if len(fields) != len(names):
+        raise Unavailable
+    return dict(zip(names, fields))
+
+
+def objects_one_by_one():
+    tree = command(("busctl", "--system", "--list", "tree", "org.bluez"), 4)
+    if tree.returncode:
+        raise Unavailable
+    adapter = properties(ADAPTER, ADAPTER_INTERFACE, ("Powered",))
+    if adapter is None:
+        raise Unavailable
+    objects = {ADAPTER: {ADAPTER_INTERFACE: adapter}}
+    if value(adapter, "Powered", "b", bool) is not True:
+        return objects                  # unreadable to read_state: no need for the devices
+    devices = [p for p in tree.stdout.decode(errors="replace").split()
+               if re.fullmatch(ADAPTER + r"/dev_(?:[0-9A-F]{2}_){5}[0-9A-F]{2}", p)]
+    for path in devices[:PEER_LIMIT * 2]:
+        fields = properties(path, DEVICE, DEVICE_FIELDS)
+        if fields is not None:          # None: gone since the tree was read
+            objects[path] = {DEVICE: fields}
+    objects.update((p, {}) for p in tree.stdout.decode(errors="replace").split() if AUDIO_TRANSPORT.fullmatch(p))
+    return objects
+
+
+def read_state():
+    objects = managed_objects()
+    try:
+        adapter = objects[ADAPTER][ADAPTER_INTERFACE]
+        if value(adapter, "Powered", "b", bool) is not True:
+            raise Unavailable
+    except (AttributeError, TypeError, KeyError) as exc:
+        raise Unavailable from exc
+
     found = {}
+    with_audio = {match[1] for match in map(AUDIO_TRANSPORT.fullmatch, objects) if match}
     for path, interfaces in objects.items():
         if not re.fullmatch(ADAPTER + r"/dev_(?:[0-9A-F]{2}_){5}[0-9A-F]{2}", path):
             continue
@@ -99,8 +162,74 @@ def read_state():
         if None in (paired, bonded, connected, trusted):
             raise Unavailable
         name = value(fields, "Alias", "s", str) or value(fields, "Name", "s", str) or address
-        found[address] = Peer(address, path, display_name(name, address), paired, bonded, connected, trusted)
+        services = value(fields, "UUIDs", "as", list) or ()
+        found[address] = Peer(address, path, display_name(name, address), paired, bonded, connected,
+                              AUDIO_SINK in services, path in with_audio, trusted, OBJECT_PUSH in services)
     return adapter, found
+
+
+# The headsets and speakers this phone has played on, the one used last first, each with the person's choice whether
+# turning Bluetooth on (flip-bt up, resume) connects it: "ADDRESS on" or "ADDRESS off". A device is added, on, when its
+# audio is first seen connected (the interface lists the devices after every change), and dropped when it is forgotten.
+def autoconnect_path():
+    return os.path.join(os.environ.get("FLIP_ETC") or "/etc/flip", "bt-autoconnect")
+
+
+def autoconnect():
+    try:
+        with open(autoconnect_path(), encoding="ascii") as stored:
+            lines = stored.read(4096).splitlines()
+    except (OSError, ValueError):
+        return {}
+    fields = (line.partition(" ") for line in lines[:PEER_LIMIT])
+    return {address: choice == "on" for address, _, choice in fields if ADDRESS.fullmatch(address) and choice in ("on", "off")}
+
+
+def set_autoconnect(change):
+    """Replaces the stored choices by change(choices); False when they cannot be saved."""
+    path = autoconnect_path()
+    try:
+        directory = os.open(os.path.dirname(path), os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
+        return False
+    staged = f"{path}.{os.getpid()}"
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)       # the reconnection in the background writes too
+        before = autoconnect()
+        after = change(before)
+        if list(after.items()) == list(before.items()):
+            return True
+        with open(staged, "x", encoding="ascii") as out:
+            out.writelines(f"{address} {'on' if chosen else 'off'}\n" for address, chosen in list(after.items())[:PEER_LIMIT])
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(staged, path)
+        return True
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(staged)
+        return False
+    finally:
+        os.close(directory)
+
+
+def remember_audio(peers):
+    using = [p.address for p in peers if p.bonded and p.connected and p.audio_sink]
+    if using and next(iter(autoconnect()), None) not in using:
+        set_autoconnect(lambda known: {using[0]: known.get(using[0], True), **{a: on for a, on in known.items() if a != using[0]}})
+
+
+def reconnect():
+    """One try for each headset that is to connect by itself, the one used last first, until one is connected; the
+    radio's page timeout bounds each that is away."""
+    for address in [a for a, on in autoconnect().items() if on][:RECONNECT_TRIES]:
+        peers = read_state()[1]
+        if any(p.connected and p.audio_sink for p in peers.values()):
+            return None
+        peer = peers.get(address)
+        if peer and peer.trusted and change("connect", peer):
+            return "connected"
+    return None
 
 
 def parse_pair_props(raw):
@@ -153,29 +282,75 @@ def change(action, peer):
         return None
     if action == "connect" and peer.connected:
         return "connected"
-    if action == "disconnect" and not peer.connected:
+    if action == "disconnect" and not peer.linked:
         return "disconnected"
     if action == "forget":
         args = (ADAPTER, ADAPTER_INTERFACE, "RemoveDevice", "o", peer.path)
+    elif action == "connect" and peer.linked:       # Connect does nothing on a link that is already up
+        args = (peer.path, DEVICE, "ConnectProfile", "s", AUDIO_SINK)
     else:
         args = (peer.path, DEVICE, "Connect" if action == "connect" else "Disconnect")
     command((*BUS, "--timeout=20", "call", "org.bluez", *args), 22)
     current = read_state()[1].get(peer.address)
     if action == "forget" and (not current or not (current.bonded or current.paired or current.trusted)):
+        set_autoconnect(lambda known: {a: on for a, on in known.items() if a != peer.address})
         return "forgotten"
-    if action == "disconnect" and (not current or not current.connected):
+    if action == "disconnect" and (not current or not current.linked):
         return "disconnected"
     if action == "connect" and current and current.connected:
+        remember_audio([current])
         return "connected"
     return None
 
 
+def adapter_set(name, signature, setting):
+    return command((*BUS, "--timeout=2", "set-property", "org.bluez", ADAPTER, ADAPTER_INTERFACE, name, signature, setting), 3)
+
+
+def visible(seconds):
+    """Lets other devices find the phone for that long, or hides it (None); False when BlueZ refused."""
+    if seconds and adapter_set("DiscoverableTimeout", "u", seconds).returncode:
+        return False                                # never visible without its end
+    return not adapter_set("Discoverable", "b", "true" if seconds else "false").returncode
+
+
+def scan():
+    """Looks for devices for 10 s, and other devices can find the phone meanwhile, never longer: it is hidden again when
+    the scan ends or the page is left (SIGTERM from flip-hookd), and by BlueZ itself should this be killed. A phone made
+    visible in Settings stays so for its own time."""
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    now = properties(ADAPTER, ADAPTER_INTERFACE, ("Discoverable",)) or {}
+    chosen = value(now, "Discoverable", "b", bool) is True
+    try:
+        if not chosen:
+            visible("15")
+        return command(("bluetoothctl", "--timeout", "10", "scan", "on"), 14).returncode
+    finally:
+        if not chosen:
+            visible(None)
+
+
 def main(args):
     try:
-        if args == ["list"]:
-            ordered = sorted(read_state()[1].values(), key=lambda p: (not p.connected, not p.bonded, p.name.casefold(), p.address))
-            for peer in ordered[:PEER_LIMIT]:
-                print(f"{peer.address}\t{peer.state}\t{peer.name}")
+        if args == ["scan"]:
+            return scan()
+        if args == ["reconnect"]:
+            return 0 if reconnect() else 1
+        if len(args) == 2 and args[0] == "visible" and args[1] in ("on", "off"):
+            return 0 if visible(VISIBLE_SECONDS if args[1] == "on" else None) else 1
+        if len(args) == 3 and args[0] == "autoconnect" and ADDRESS.fullmatch(args[1]) and args[2] in ("on", "off"):
+            if not set_autoconnect(lambda known: {**known, args[1]: args[2] == "on"}):
+                return 1
+            print("auto-connect-" + args[2])
+            return 0
+        if args in (["list"], ["saved"], ["targets"]):
+            peers = read_state()[1].values()
+            remember_audio(peers)
+            ordered = sorted(peers, key=lambda p: (not p.connected, not p.bonded, p.name.casefold(), p.address))
+            choices = autoconnect()
+            for peer in [p for p in ordered if args == ["list"] or p.bonded and (p.takes_files or args == ["saved"])][:PEER_LIMIT]:
+                choice = "" if not (peer.bonded and peer.audio_sink) else " auto" if choices.get(peer.address) else " manual"
+                print(f"{peer.address}\t{peer.state}{choice}\t{peer.name}")
             return 0
         if len(args) != 2 or args[0] not in ("pair", "connect", "disconnect", "forget") or not ADDRESS.fullmatch(args[1]):
             return 2

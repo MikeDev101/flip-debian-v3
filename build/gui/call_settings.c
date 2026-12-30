@@ -2,6 +2,7 @@
  * shared rows). Settings > Call settings holds, in stock's order, what applies here:
  *   Answer options      Flip open, Any key (both on), Auto with handsfree (off): switches the call screen reads
  *   Speed dial          the existing page
+ *   Blocked calls       call_filter.c
  *   Call forwarding     (carrier call_forwarding_visibility_bool) Always forward, When busy, When unanswered,
  *                       When unreachable: each read from the network on opening ("Reading settings..."), then
  *                       "Off" or "Forwarding to <number>"; Change opens the number with Turn on / Update and
@@ -93,6 +94,9 @@ static void forward_show(struct call_settings *c)
 		else snprintf(text, sizeof text, i ? "Forwarding to %s" : "Forwarding all calls to %s", c->number[i]);
 		lv_label_set_text(c->summary[i], text);
 	}
+	lv_obj_t *focused = lv_group_get_focused(c->page->group);      /* rows above it may have grown */
+	lv_obj_update_layout(c->list);
+	if (focused) lv_obj_scroll_to_view(focused, LV_ANIM_OFF);
 	page_refresh_softkeys();
 }
 static void forward_next(struct call_settings *c);
@@ -270,6 +274,7 @@ static void forwarding_open(lv_event_t *event)
 	lv_obj_t *list = c->list = page_list(c->page), *text, *unused;
 	for (int i = 0; i < FORWARD_REASONS; i++) {
 		lv_obj_t *row = page_setting_row(c->page, list, LV_SYMBOL_CALL, forward_titles[i], false, &text, &c->summary[i], &unused);
+		page_summary_whole(c->summary[i]);
 		page_add_focusable(c->page, row);
 		lv_obj_add_event_cb(row, forward_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
 		page_row_keys(row, &forward_keys, (void *)(uintptr_t)i);
@@ -284,6 +289,7 @@ static void additional_open(lv_event_t *event)
 	struct call_settings *c = open_page("Additional settings", true); if (!c) return;
 	lv_obj_t *list = c->list = page_list(c->page), *text;
 	lv_obj_t *row = page_setting_row(c->page, list, LV_SYMBOL_CALL, "Call waiting", true, &text, &c->summary[0], &c->toggle);
+	page_summary_whole(c->summary[0]);
 	page_add_focusable(c->page, row);
 	lv_obj_add_event_cb(row, waiting_clicked, LV_EVENT_CLICKED, NULL);
 	page_row_keys(row, &waiting_keys, NULL);
@@ -332,12 +338,14 @@ static void answer_open(lv_event_t *event)
 	answer_show();
 }
 static void speed_dial_open(lv_event_t *event) { (void)event; contacts_speed_settings(); }
+static void blocked_open(lv_event_t *event) { (void)event; call_filter_open(); }
 void call_settings_open(void)
 {
 	page_t *p = page_push("Call settings"); if (!p) return;
 	lv_obj_t *list = page_list(p);
 	list_item(p, list, LV_SYMBOL_CALL, "Answer options", answer_open, NULL);   /* text-lint: ok stock page title */
 	list_item(p, list, LV_SYMBOL_CALL, "Speed dial", speed_dial_open, NULL);
+	list_item(p, list, LV_SYMBOL_CLOSE, "Blocked calls", blocked_open, NULL);
 	if (carrier_config_bool("call_forwarding_visibility_bool")) list_item(p, list, LV_SYMBOL_CALL, "Call forwarding", forwarding_open, NULL);
 	if (carrier_config_bool("additional_settings_call_waiting_visibility_bool"))
 		list_item(p, list, LV_SYMBOL_SETTINGS, "Additional settings", additional_open, NULL);

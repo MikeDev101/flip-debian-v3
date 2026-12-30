@@ -1,0 +1,33 @@
+#!/bin/sh
+# How this boot was asked for: prints normal, charging or recovery. The one place that decides it; the modem's service
+# starts only on "normal".
+# The initramfs says so in /run/vortex-boot-class (KEY=value lines, read as data): BOOT_CLASS=normal|recovery, and
+# LK_CHARGING=1 when the bootloader asked for charging. Without a complete file (an older initramfs) the kernel's command
+# line decides. vortex.boot_mode=charging there is a manual override and always counts. USB power, or a boot reason of
+# "usb", is not a mode: people start the phone with the cable in (docs/platform/vortex-v3/LK-CHARGING-BOOT.md).
+set -f
+class= lk= mode=normal override=
+if [ -r "${VORTEX_BOOT_CLASS:=/run/vortex-boot-class}" ]; then
+	while read -r line || [ -n "$line" ]; do
+		case $line in
+		BOOT_CLASS=recovery) class=recovery ;;
+		BOOT_CLASS=normal) class=${class:-normal} ;;
+		LK_CHARGING=1) lk=1 ;;
+		LK_CHARGING=0) lk=${lk:-0} ;;
+		esac
+	done <"$VORTEX_BOOT_CLASS"
+fi
+for word in $(cat "${VORTEX_CMDLINE:-/proc/cmdline}"); do
+	case $word in
+	vortex.boot_mode=charging) override=charging ;;
+	vortex.recovery=1 | androidboot.mode=recovery | androidboot.bootmode=recovery) mode=recovery ;;
+	androidboot.mode=charger | vortex.lk_bootmode=[89] | androidboot.bootmode=[89]) [ "$mode" = recovery ] || mode=charging ;;
+	esac
+done
+case $class:$lk in
+recovery:*) mode=recovery ;;
+*:1) mode=charging ;;
+normal:0) mode=normal ;;
+esac
+[ "$mode" = recovery ] || mode=${override:-$mode}
+echo "$mode"

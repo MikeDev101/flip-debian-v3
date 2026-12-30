@@ -1,0 +1,24 @@
+[Unit]
+Description=Phone interface on both displays
+Wants=flip-hookd.service
+After=flip-hookd.service systemd-udev-trigger.service
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+User=flip-ui
+Environment=FLIPUI_DRM=1 HOME=/var/lib/flip LANG=C.UTF-8
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+AmbientCapabilities=CAP_WAKE_ALARM
+ExecStartPre=+/usr/local/sbin/flip-person-data
+ExecStartPre=+/usr/bin/install -d -o flip-ui -g flip-ui -m 0755 /run/flip-ui
+ExecStartPre=+/usr/bin/install -d -o flip-ui -g flip-ui -m 0700 /run/flip-media
+# Release the splash DRM owner before the unprivileged interface opens the display
+ExecStartPre=-+/usr/local/bin/flip-bootanim --release
+ExecStart=/usr/local/bin/flip-ui
+# Exit 0 is the interface asking to be started again, as flip-session treats it on the TCL phones
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

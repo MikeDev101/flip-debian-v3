@@ -11,7 +11,7 @@ SECTIONS = (("Network", ("Airplane mode", "Wi-Fi", "Mobile network")),
             ("Sound & vibration", ("Volume", "Ringtone", "Message tone", "Call vibration")),
             ("Display", ("Brightness", "Screen timeout", "Appearance")),
             ("Battery", ("Battery level", "Status")),
-            ("Shortcuts", ("Add",)),
+            ("Shortcuts", ("Shortcuts",)),              # empty or not: the person's own
             ("Language & input", ("Language", "English", "Predictive text")),
             ("Security", ("Screen lock",)),
             ("Storage", ("Available", "Used", "Total")),

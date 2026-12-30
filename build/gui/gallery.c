@@ -26,6 +26,7 @@ struct gallery {
     char directory[512],root[512],preserve[512],token[33],cache[640];
     struct gallery_item items[GALLERY_COUNT];
     int watch;lv_timer_t *refresh;
+    int way;                    /* the next pictures: 1 a deeper folder, -1 the one above, 0 the same */
 };
 static struct gallery *active_gallery;
 static void load(struct gallery *g);
@@ -74,7 +75,7 @@ static void open_selected(page_t *page)
     struct gallery_item *item=&g->items[g->selected];
     if(item->folder) {
         if(strlen(item->path)>=sizeof g->directory){shell_toast("Folder unavailable");return;}
-        snprintf(g->directory,sizeof g->directory,"%s",item->path);g->offset=g->requested=g->top=0;g->preserve[0]=0;load(g);
+        snprintf(g->directory,sizeof g->directory,"%s",item->path);g->offset=g->requested=g->top=0;g->preserve[0]=0;g->way=1;load(g);
     } else if(g->favourites) media_view_collection(item->path,"Photo","favourites");
     else media_view_gallery(item->path);
 }
@@ -147,7 +148,7 @@ static void list_done(int status,const char *output,void *user)
 {
     struct gallery *g=user;if(!g->page){release(g);return;}
     if(status==130){g->loading=false;g->switching=false;g->dirty=true;page_set_pending(g->page,false);release(g);return;}
-    clear_items(g);g->more=false;g->total=0;
+    page_way_shown(g->grid,&g->way);clear_items(g);g->more=false;g->total=0;
     while(!status && *output && g->count<GALLERY_COUNT) {
         const char *end=strchr(output,'\n');if(!end)break;
         char *row=strndup(output,(size_t)(end-output));output=end+1;char *fields[6];
@@ -230,7 +231,7 @@ static void gallery_delete(void *user)
 static void gallery_view(bool favourites)
 {
     struct gallery *g=active_gallery;if(!g || !g->page || g->favourites==favourites)return;
-    g->favourites=favourites;g->offset=g->requested=g->top=g->selected=0;g->preserve[0]=0;load(g);
+    g->favourites=favourites;g->way=favourites?1:-1;g->offset=g->requested=g->top=g->selected=0;g->preserve[0]=0;load(g);
 }
 static void gallery_view_favourites(void *user) {(void)user;gallery_view(true);}
 static void gallery_view_all(void *user) {(void)user;gallery_view(false);}
@@ -333,7 +334,7 @@ static bool key(page_t *page,int code)
         if(g->favourites){gallery_view(false);return true;}            /* Back from the favourites: all photos */
         if(!strcmp(g->directory,g->root))return false;
         snprintf(g->preserve,sizeof g->preserve,"%s",g->directory);char *slash=strrchr(g->directory,'/');if(slash)*slash=0;
-        g->offset=g->requested=0;load(g);return true;
+        g->offset=g->requested=0;g->way=-1;load(g);return true;
     }
     if(code==K_OK){open_selected(page);return true;}
     if(code!=K_UP && code!=K_DOWN && code!=K_LEFT && code!=K_RIGHT)return false;

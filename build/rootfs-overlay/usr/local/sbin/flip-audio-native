@@ -79,6 +79,8 @@ def ensure():
         return connect()
     except OSError:
         pass
+    if not Path("/usr/local/bin/android-as").exists():   # no stock HAL to host: systemd owns the socket (Vortex V3)
+        raise RuntimeError("audio service unavailable")
     if SOCKET != "/run/flip-audio.sock":
         raise RuntimeError("audio service did not start")
     os.makedirs("/run/lock", exist_ok=True)

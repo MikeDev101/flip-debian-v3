@@ -1,0 +1,377 @@
+#!/usr/bin/python3 -I
+"""The phone's mobile data over Wi-Fi, on the Vortex V3: the verbs and the output of the TCL phones' flip-hotspot
+(tools/platform/hotspot/flip_hotspot.py, whose settings and status this uses), which Settings > Hotspot reads.
+
+  flip-hotspot status              key<TAB>value lines, then one "device<TAB>mac<TAB>ip<TAB>name" per device
+  flip-hotspot start | stop        exit 0 done; 1 with one reason word on stdout
+  flip-hotspot set name|password   the value is one line on standard input
+  flip-hotspot set security wpa2|open | set auto-off 5|10|20|30|60|0
+flip-hotspot.service only:
+  flip-hotspot serve               turns it on, says so to systemd, and stays while it is on
+  flip-hotspot teardown            gives everything back, however serve ended; at boot, what a power cut left
+
+The access point is a NetworkManager connection that lives in /run, with the sharing every shared connection of this
+phone has (vortex_nm.shared_ip, docs/platform/vortex-v3/SHARING.md). Wi-Fi and the hotspot are one radio, so wlan0 is
+taken from NetworkManager meanwhile. The carrier is not asked whether the plan includes a hotspot (SHARING.md).
+"""
+import os
+from pathlib import Path
+import re
+import select
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "../lib/flip"))
+import flip_hotspot as shared
+import vortex_nm as nm
+from vortex_nm import Failed, nmcli
+
+NAME, AP = "flip-hotspot", "ap0"
+SERVICE = "flip-hotspot.service"
+UUID = "0d3f6b1e-58c7-4c1f-8a52-6f0b7f3a4302"
+WMT = "/dev/wmtWifi"
+CONTROL = "/run/wpa_supplicant/" + AP
+LEASES = "/var/lib/NetworkManager/dnsmasq-%s.leases" % AP
+ROUTES = "/proc/net/route"
+NET = "/sys/class/net/"
+WIFI_WAS_OFF = "hotspot-wifi-was-off"      # in /etc/flip: NetworkManager keeps its radio switch over a restart
+NO_UPSTREAM_S = 300                        # stock: off after 5 minutes without internet
+CHECK_S, MINUTE_S = 60, 60
+
+
+class Refused(Failed):
+    """Why it did not turn on, or turned off: one word of the page's (build/gui/hotspot.c)."""
+
+
+def log(text):
+    print("flip-hotspot: " + text, file=sys.stderr)
+
+
+def upstream():
+    """Mobile data carries the internet: a default route over the modem."""
+    with open(ROUTES) as routes:
+        return any(line.split()[0].startswith("wwan") and line.split()[1] == "00000000" for line in routes)
+
+
+def driver(mode):
+    """A: the driver adds ap0 beside wlan0; 1: it removes it. In a process of its own, which can be ended if the driver
+    does not answer."""
+    try:
+        subprocess.run(["sh", "-c", 'printf %s "$1" > "$0"', WMT, mode], check=True, timeout=25, stderr=subprocess.DEVNULL)
+    except (subprocess.SubprocessError, OSError) as error:
+        raise Failed("the driver refused mode " + mode) from error
+
+
+def active():
+    return nmcli("-g", "GENERAL.STATE", "connection", "show", UUID, check=False).stdout.strip() == "activated"
+
+
+def access_point(config, channel, ip):
+    """On with this name and password, or Failed. An access point that is on already starts again."""
+    security = [["[wifi-security]", "key-mgmt=wpa-psk", "proto=rsn;", "pairwise=ccmp;", "group=ccmp;", "pmf=1",
+                 "psk=" + nm.keyfile_value(config["password"])]] if config["security"] == "wpa2" else []
+    nm.load_profile(NAME, ["[connection]", "id=" + NAME, "uuid=" + UUID, "type=wifi", "interface-name=" + AP,
+                           "autoconnect=false"],
+                    ["[wifi]", "mode=ap", "band=bg", "channel=%d" % channel,
+                     "ssid=" + nm.ssid_value(config["ssid"].encode())], *security, *ip)
+    nmcli("--wait", "30", "connection", "up", "uuid", UUID, timeout=40)
+
+
+class Stations:
+    """The devices on the access point, from wpa_supplicant's own events."""
+    def __init__(self, system):
+        self.path, self.macs = system.path("events"), set()
+        self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        self.close_path()
+        self.socket.bind(self.path)
+        self.socket.settimeout(5)
+        try:
+            self.socket.connect(CONTROL)
+            if self.ask("ATTACH") != "OK\n":
+                raise Failed("wpa_supplicant gives no events")
+            station = self.ask("STA-FIRST")                         # one that was faster than this
+            while re.match("[0-9a-f:]{17}\n", station):
+                if "[AUTHORIZED]" in station:
+                    self.macs.add(station[:17])
+                station = self.ask("STA-NEXT " + station[:17])
+        except OSError as error:
+            raise Failed("wpa_supplicant does not answer: %s" % error) from error
+        self.socket.setblocking(False)
+
+    def ask(self, command):
+        self.socket.send(command.encode())
+        while (answer := self.socket.recv(8192).decode("ascii", "replace")).startswith("<"):
+            self.event(answer)
+        return answer
+
+    def close_path(self):
+        Path(self.path).unlink(missing_ok=True)
+
+    def close(self):
+        self.socket.close()
+        self.close_path()
+
+    def event(self, text):
+        """False: the access point ends."""
+        found = re.match(r"<\d>AP-STA-(DIS)?CONNECTED ([0-9a-f:]{17})", text)
+        if found:
+            (self.macs.discard if found.group(1) else self.macs.add)(found.group(2))
+        return not re.match(r"<\d>(CTRL-EVENT-TERMINATING|AP-DISABLED)", text)
+
+    def read(self):
+        """Take the events that wait. False: the access point is gone."""
+        while True:
+            try:
+                if not self.event(self.socket.recv(8192).decode("ascii", "replace")):
+                    return False
+            except BlockingIOError:
+                return True
+            except OSError:
+                return False
+
+
+class Hotspot:
+    def __init__(self, system):
+        self.system = system
+
+    def turn_on(self):
+        """Everything up to a working access point, or Refused/Failed; teardown gives back whatever was reached."""
+        system = self.system
+        if system.airplane():
+            raise Refused("airplane")
+        if not upstream():
+            raise Refused("no-data" if system.modem().get("sim") == 1 else "no-sim")
+        if not os.path.exists(WMT) or not os.path.exists(NET + nm.WIFI):
+            raise Refused("radio")
+        self.config = shared._config(system)
+        if not nm.radio_on():
+            system.mark_wifi_was_off()
+            nm.radio(True)
+        channel = shared.choose_channel(system.wifi_station()["neighbours"])
+        # Off and out of NetworkManager's hands. Neither alone will do: only "off" takes that network's DNS servers and
+        # routes away, which the hotspot's devices would get; and "device disconnect" would be the person's own wish to
+        # it, so that it would never join that network by itself again
+        nm.radio(False)
+        nmcli("device", "set", nm.WIFI, "managed", "no")
+        nm.radio(True)
+        driver("A")
+        nm.wait_device(AP)
+        nmcli("device", "set", AP, "autoconnect", "no")            # no saved network of the person's belongs on it
+        self.channel, self.ip = channel, nm.shared_ip()
+        access_point(self.config, channel, self.ip)
+        self.stations = Stations(system)
+        self.publish()
+
+    def publish(self):
+        self.system.write("devices", " ".join(sorted(self.stations.macs)) + "\n")
+
+    def settings_changed(self):
+        """The saved settings, taken while it is on: a new name, password or security disconnects the devices."""
+        new, old = shared._config(self.system), self.config
+        self.config = new
+        if any(new[key] != old[key] for key in ("ssid", "security", "password")):
+            self.stations.close()
+            access_point(new, self.channel, self.ip)
+            self.stations = Stations(self.system)
+            self.publish()
+
+    def stay(self, wake):
+        """Until it has a reason to end: the word."""
+        idle = connected = checked = time.monotonic()
+        while True:
+            now = time.monotonic()
+            if self.stations.macs:
+                idle = now
+            if now - checked >= CHECK_S:
+                checked = now
+                if not active():
+                    return "failed"
+                if upstream():
+                    connected = now
+                elif now - connected >= NO_UPSTREAM_S:
+                    return "no-internet"
+            limit = self.config["auto_off"] * MINUTE_S
+            if limit and now - idle >= limit:
+                return "idle"
+            wait = min([checked + CHECK_S] + ([idle + limit] if limit and not self.stations.macs else [])) - now
+            ready, _, _ = select.select([self.stations.socket, wake], [], [], max(0, wait))
+            if wake in ready:
+                wake.recv(64)
+                self.settings_changed()
+            elif ready:
+                if not self.stations.read():
+                    return "failed"
+                self.publish()
+
+
+class System(shared.LinuxSystem):
+    def mark_wifi_was_off(self):
+        import flip_atomic
+        flip_atomic.write_bytes(self.etc / WIFI_WAS_OFF, b"1\n")
+
+    def end(self, reason):
+        """The first reason stands."""
+        if not self.read("last-reason").strip():
+            self.write("last-reason", reason + "\n")
+
+
+def notify(text):
+    address = os.environ.get("NOTIFY_SOCKET", "")
+    if address:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as out:
+            out.sendto(text.encode(), address.replace("@", "\0", 1) if address[0] == "@" else address)
+
+
+def serve(system):
+    if not hold(system):
+        return 1
+    wake, waker = socket.socketpair()
+    waker.setblocking(False)
+    signal.signal(signal.SIGHUP, lambda *_: None)
+    signal.set_wakeup_fd(waker.fileno(), warn_on_full_buffer=False)
+    Path("/proc/self/comm").write_text("flip-hotspotd")            # hotspot-owner and flip-flight know it by this name
+    system.write("supervisor.pid", "%d\n" % os.getpid())
+    hotspot = Hotspot(system)
+    try:
+        with nm.wifi_change():
+            hotspot.turn_on()
+        system.write("on", "1\n")
+        system.device_state("tether", True)
+        notify("READY=1")
+        reason = hotspot.stay(wake)
+    except nm.Busy:
+        reason = "busy"
+    except Refused as refused:
+        reason = str(refused)
+    except (Failed, OSError) as error:
+        log("ERROR: %s" % error)
+        reason = "failed"
+    log("ends: " + reason)
+    system.end(reason)
+    return 0 if reason in ("idle", "no-internet") else 1
+
+
+def hold(system):
+    """supervisor.lock for this process's life: a held lock is a live hotspot (flip-settings-info, status). A reader's
+    test holds it for a moment."""
+    import fcntl
+    global held
+    held = open(system.path("supervisor.lock"), "a")
+    for _ in range(50):
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            time.sleep(0.02)
+    log("ERROR: another hotspot is on")
+    return False
+
+
+def teardown(system):
+    """Every step is tried, whatever serve reached and whatever a step before it says."""
+    failed = []
+
+    def step(what, action):
+        try:
+            action()
+        except (Failed, OSError) as error:
+            failed.append(what)
+            log("ERROR: %s: %s" % (what, error))
+
+    def wifi_back():
+        nmcli("device", "set", nm.WIFI, "managed", "yes")          # joins the best saved network by itself
+        if (system.etc / WIFI_WAS_OFF).exists():
+            nm.radio(False)
+            (system.etc / WIFI_WAS_OFF).unlink()
+            os.sync()
+
+    def all_steps():
+        step("connection", lambda: nmcli("connection", "delete", "uuid", UUID, check=False))   # it may not exist
+        if os.path.exists(NET + AP):
+            step("access point", lambda: driver("1"))
+        step("Wi-Fi", wifi_back)
+
+    system.end("failed")                                           # serve was killed: it left no reason
+    try:
+        with nm.wifi_change():
+            all_steps()
+    except nm.Busy:                                                # the radio is given back all the same
+        all_steps()
+    system.remove(["on", "devices", "supervisor.pid", "events"])
+    system.device_state("tether", False)
+    return 1 if failed else 0
+
+
+def systemctl(verb):
+    return subprocess.run(["systemctl", verb, SERVICE], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL).returncode == 0
+
+
+def start(system):
+    with shared._lock(system, "start"):                            # held: hotspot-owner takes a start for a hotspot
+        if system.read("on") and shared._daemon_alive(system):
+            return 0
+        system.remove(["last-reason"])
+        if systemctl("start"):
+            return 0
+    print(system.read("last-reason").strip() or "failed")
+    return 1
+
+
+def stop(system):
+    system.end("stopped")
+    if systemctl("stop") and not os.path.exists(NET + AP):
+        return 0
+    print("busy")
+    return 1
+
+
+def status(system):
+    with shared._lock(system, "config"):
+        config = shared._config(system)
+    state = "off"
+    if shared._daemon_alive(system):
+        state = "on" if system.read("on") else "starting"
+    try:
+        leases = Path(LEASES).read_text()
+    except OSError:
+        leases = ""
+    reason = system.read("last-reason").strip()
+    sys.stdout.write(shared.status_lines(state, config, reason, system.read("devices").split(), leases))
+    return 0
+
+
+def change(system, key, values, stdin):
+    secret = key in ("name", "password")
+    if key not in ("name", "password", "security", "auto-off") or len(values) != (0 if secret else 1):
+        return usage()
+    value = stdin.readline().rstrip("\n") if secret else values[0]
+    with shared._lock(system, "config"):
+        try:
+            system.save_config(shared.apply_setting(shared._config(system), key, value))
+        except shared.Invalid:
+            print("invalid")
+            return 1
+    if shared._daemon_alive(system):
+        system.signal("supervisor", "HUP")
+    return 0
+
+
+def usage():
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+def main(args, system=None, stdin=sys.stdin):
+    system = system or System()
+    if args[:1] == ["set"] and len(args) >= 2:
+        return change(system, args[1], args[2:], stdin)
+    verbs = {"status": status, "start": start, "stop": stop, "serve": serve, "teardown": teardown}
+    return verbs[args[0]](system) if len(args) == 1 and args[0] in verbs else usage()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

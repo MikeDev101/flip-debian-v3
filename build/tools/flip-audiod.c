@@ -219,14 +219,20 @@ static int call_enter(int device)
     return 0;
 }
 static volatile sig_atomic_t stopping;
-static void stop_signal(int number) { (void)number; stopping = 1; }
+/* The pipe ends the wait for a request also when the signal comes just before it (then nothing else would). */
+static int stop_pipe[2] = {-1, -1};
+static void stop_signal(int number)
+{
+    int error = errno; ssize_t n = write(stop_pipe[1], "", 1);
+    (void)number; (void)n; stopping = 1; errno = error;
+}
 static long long now_ms(void) {
     struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
     return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
 }
 static void audio_awake(int active)
 {
-#ifndef FLIP_AUDIO_HOST_TEST
+#if !defined(FLIP_AUDIO_HOST_TEST) && !defined(FLIP_AUDIO_ALSA)    /* Debian's kernel: no Android wake locks */
     int fd = open(active ? "/sys/power/wake_lock" : "/sys/power/wake_unlock", O_WRONLY | O_CLOEXEC);
     if (fd >= 0) { (void)write(fd, "flip-audio", 10); close(fd); }
 #else
@@ -239,11 +245,13 @@ static int player_exists, cancelled;
  * optional 32-hex client session token (`S:<token>`). Scoped controls (`S:<token> ...` or `G:<gen> ...`) act only
  * while that exact worker remains active, so late pause/resume/stop from an ended or replaced session never touch
  * a newer stream, alert, ring or recording. */
-static enum playback_owner { PLAYBACK_MEDIA, PLAYBACK_RING, PLAYBACK_ALERT, PLAYBACK_STREAM, PLAYBACK_RECORD, PLAYBACK_ALARM } player_owner;
+static enum playback_owner { PLAYBACK_MEDIA, PLAYBACK_RING, PLAYBACK_ALERT, PLAYBACK_STREAM, PLAYBACK_RECORD, PLAYBACK_ALARM, PLAYBACK_KEY } player_owner;
 static unsigned long long next_generation, active_generation;
 static char active_token[33];
 static int recording;
 static int worker_active;   /* a playback or recording worker has not finished (paused counts): `notify` waits for none */
+/* Something is heard or recorded that a short sound must not interrupt; a dial pad tone is not. */
+static int player_busy(void) { return __atomic_load_n(&worker_active, __ATOMIC_ACQUIRE) && player_owner != PLAYBACK_KEY; }
 static pthread_mutex_t playback_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int paused;
 static long long pause_deadline;
@@ -607,6 +615,7 @@ done:
 }
 
 #include "flip-audiod-ringback.h"
+#include "flip-audiod-keytone.h"
 /* Route a call to DEVICE (1 earpiece, 2 loudspeaker, 4 headset, 8 headphones, 0x10/0x20/0x40 Bluetooth SCO) the
  * stock way, or move it there: the modem level before speech, the route, then the float, this device's level and
  * the microphone state. The stock HAL takes the call's microphone from the output (getInputDeviceForPhoneCall in
@@ -929,7 +938,7 @@ static int execute(const char *raw_command, int fd)
             const char *skip = call_device ? "SKIPPED call in progress\n"
                 : notify && quiet_mode ? "SKIPPED quiet\n"
                 : !__atomic_load_n(&volume, __ATOMIC_RELAXED) ? (preview ? "SKIPPED volume muted\n" : "SKIPPED quiet\n")
-                : __atomic_load_n(&worker_active, __ATOMIC_ACQUIRE) ? "SKIPPED audio busy\n" : NULL;
+                : player_busy() ? "SKIPPED audio busy\n" : NULL;
             if (skip) { reply(fd, skip); return 0; }
         }
         if ((ring || alarm) && quiet_mode) {reply(fd,"SKIPPED quiet\n");return 0;}
@@ -1016,6 +1025,7 @@ static int execute(const char *raw_command, int fd)
     /* Call audio of the call owner (flip-call-event); unscoped only, no other stop, route or owner touches it. */
     if (!strncmp(command, "ringback ", 9)) { ringback_command(TONES(ringback_tones), command + 9, fd); return 0; }
     if (!strncmp(command, "waiting ", 8)) { ringback_command(TONES(waiting_tones), command + 8, fd); return 0; }
+    if (!strncmp(command, "key ", 4)) { key_command(command + 4, fd); return 0; }
     if (!strcmp(command, "ringback-stop")) { ringback_stop(); reply(fd, "OK\n"); return 0; }
     if (!strncmp(command, "sco ", 4)) { sco_command(command + 4, fd); return 0; }   /* the Bluetooth audio gateway's */
     if (!strcmp(command, "route speaker") || !strcmp(command, "route receiver") || !strcmp(command, "route headphone")) {
@@ -1025,6 +1035,8 @@ static int execute(const char *raw_command, int fd)
         output_device = device;
         reply(fd, "OK\n"); return 0;
     }
+    bool dropped = !strcmp(command, "call-idle dropped");
+    if (dropped || !strcmp(command, "call-idle ended")) { call_end_tone(dropped ? &dropped_tone : &ended_tone); command = "call-idle"; }
     if (!strcmp(command, "idle") || !strcmp(command, "call-idle")) {
         if (player_owner == PLAYBACK_RING || !strcmp(command, "idle")) stop_playback();
         ringback_join();                    /* before the call stream it writes into is closed */
@@ -1208,10 +1220,15 @@ static int fake_mute(void *h, int m) {
 }
 #endif
 
+#ifdef FLIP_AUDIO_ALSA
+#include "flip-audiod-alsa.h"
+#endif
+
 static int audio_main(int argc, char **argv, char **environment)
 {
     (void)argc; (void)argv; (void)environment;
     signal(SIGPIPE, SIG_IGN); umask(0077);
+    if (pipe2(stop_pipe, O_CLOEXEC | O_NONBLOCK)) return 1;
     struct sigaction action = {.sa_handler = stop_signal};
     sigaction(SIGTERM, &action, NULL); sigaction(SIGINT, &action, NULL);
     const char *path = "/run/flip-audio.sock";
@@ -1219,10 +1236,15 @@ static int audio_main(int argc, char **argv, char **environment)
     if (getenv("FLIP_AUDIO_SOCK")) path = getenv("FLIP_AUDIO_SOCK");
 #endif
     if (strlen(path) >= sizeof ((struct sockaddr_un *)0)->sun_path) return 1;
+#ifdef FLIP_AUDIO_ALSA
+    int server = alsa_listener();           /* one instance: systemd's socket unit starts only one */
+    if (server < 0) { fprintf(stderr, "flip-audiod: start it through vortex-audio.socket\n"); return 1; }
+#else
     char lock_path[128]; snprintf(lock_path, sizeof lock_path, "%s.lock", path);
     int lock = open(lock_path, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     struct flock ownership = {.l_type = F_WRLCK, .l_whence = SEEK_SET};
     if (lock < 0 || fcntl(lock, F_SETLK, &ownership)) return 1;
+#endif
     audio_awake(0); /* Release only this owner's stale lock after a crash. */
     prctl(PR_SET_NAME, "flip-audiod", 0, 0, 0);
     const char *volume_path = "/etc/flip/volume";
@@ -1232,7 +1254,9 @@ static int audio_main(int argc, char **argv, char **environment)
     if (quiet()) output_device = 1;
     int saved = flip_read_setting_int(volume_path, -1);
     if (saved >= 0 && saved <= 100) { volume = saved; volume_saved = 1; }
-#ifdef FLIP_AUDIO_HOST_TEST
+#if defined(FLIP_AUDIO_ALSA)
+    alsa_load();
+#elif defined(FLIP_AUDIO_HOST_TEST)
     hardware = manager = (void *)1;
     output_open = fake_open; output_write = fake_write; output_close = fake_close;
     output_standby = fake_standby;
@@ -1270,10 +1294,12 @@ static int audio_main(int argc, char **argv, char **environment)
     manager = get_manager();
     if (!manager) return 1;
 #endif
+#ifndef FLIP_AUDIO_ALSA
     int server = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     struct sockaddr_un address = {.sun_family = AF_UNIX};
     snprintf(address.sun_path, sizeof address.sun_path, "%s", path);
     unlink(address.sun_path);
+#endif
     if (pipe2(wake_pipe, O_CLOEXEC | O_NONBLOCK)) return 1;
     /* Generations continue across a restart of this service: each one starts above the boot-clock nanosecond it
      * started at, and an earlier instance admitted far fewer workers than nanoseconds passed since it started, so
@@ -1281,14 +1307,16 @@ static int audio_main(int argc, char **argv, char **environment)
     struct timespec boot;
     if (clock_gettime(CLOCK_BOOTTIME, &boot)) return 1;
     next_generation = (unsigned long long)boot.tv_sec * 1000000000ull + (unsigned long long)boot.tv_nsec;
+#ifndef FLIP_AUDIO_ALSA
     if (server < 0 || bind(server, (struct sockaddr *)&address, sizeof address) || listen(server, 8)) return 1;
     chmod(address.sun_path, 0660);
+#endif
     jack_open();
     while (!stopping) {
         /* Requests and the jack, one at a time on this thread; nothing wakes it otherwise. */
-        struct pollfd ready[2] = {{.fd = server, .events = POLLIN}, {.fd = jack_fd, .events = POLLIN}};
-        if (poll(ready, jack_fd >= 0 ? 2 : 1, -1) < 0) { if (errno == EINTR) continue; return 1; }
-        if (jack_fd >= 0 && ready[1].revents) jack_read();
+        struct pollfd ready[3] = {{.fd = server, .events = POLLIN}, {.fd = stop_pipe[0], .events = POLLIN}, {.fd = jack_fd, .events = POLLIN}};
+        if (poll(ready, jack_fd >= 0 ? 3 : 2, -1) < 0) { if (errno == EINTR) continue; return 1; }
+        if (jack_fd >= 0 && ready[2].revents) jack_read();
         if (!(ready[0].revents & POLLIN)) continue;
         int fd = accept4(server, NULL, NULL, SOCK_CLOEXEC);
         if (fd < 0) { if (errno == EINTR) continue; return 1; }
@@ -1331,11 +1359,14 @@ static int audio_main(int argc, char **argv, char **environment)
     ringback_join();
     if (wake_pipe[0] >= 0) { close(wake_pipe[0]); close(wake_pipe[1]); wake_pipe[0] = wake_pipe[1] = -1; }
     if ((call_device || call_stream) && !call_leave()) flip_device_publish("earpiece",0);
-    unlink(path); close(server);
+#ifndef FLIP_AUDIO_ALSA
+    unlink(path);                           /* systemd's socket outlives this service */
+#endif
+    close(server);
     return 0;
 }
 
-#ifdef FLIP_AUDIO_HOST_TEST
+#if defined(FLIP_AUDIO_HOST_TEST) || defined(FLIP_AUDIO_ALSA)
 int main(int argc, char **argv) { return audio_main(argc, argv, NULL); }
 #else
 #include "flip-bionic-entry.h"
