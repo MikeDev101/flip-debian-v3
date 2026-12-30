@@ -56,6 +56,14 @@ static void play(const struct stations *list, unsigned first)
     music_play_stations(urls, queue.count, first);
 }
 
+void radio_play_address(const char *address)
+{
+    char url[STATION_ADDRESS_MAX + 1]; struct stations one = {NULL, 0};
+    if (!station_address(url, sizeof url, address)) { shell_toast("Invalid address"); return; }
+    if (!stations_put(&one, url, radio_name(url), NULL)) { shell_toast("Memory unavailable"); return; }
+    play(&one, 0); stations_free(&one);
+}
+
 /* ------------------------------------------------------------------ a station's Options */
 struct station_pick { char url[STATION_ADDRESS_MAX + 1], name[STATION_NAME_MAX + 1], info[STATION_NAME_MAX + 1]; };
 static void option_save(void *user) { struct station_pick *k = user; if (saved_change(k->url, k->name, k->info)) shell_toast("Saved"); }

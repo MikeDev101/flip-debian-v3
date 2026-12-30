@@ -9,7 +9,7 @@ import mmap, os, socket, struct, sys
 from PIL import Image, ImageDraw, ImageFont
 
 READY, FRAME, TITLE, ADDRESS, LOADING, FIELD, STATE, ENDED, EXTENSION, ASK, NOTICE, SOUND, MEDIA, NOTIFICATION, ACCOUNT, DEVICE, THEIRS = range(1, 18)
-NAMES = dict(zip(range(64, 81), "ack open go point click scroll key fill zoom rest close extension answer speaker media notified account".split()))
+NAMES = dict(zip(range(64, 82), "ack open go point click scroll key fill zoom rest close extension answer speaker media notified account file".split()))
 FORMAT = "<IIiii2048s"
 width, height = int(sys.argv[3]), int(sys.argv[4])
 control, pixels = socket.socket(fileno=int(sys.argv[1])), mmap.mmap(int(sys.argv[2]), width * height * 4)
@@ -61,10 +61,13 @@ if kind != "slow":
     say(READY)
     if signed: account()
 while True:
-    data = control.recv(4096)
+    data, given, _, _ = socket.recv_fds(control, 4096, 1)
     if not data:
         break
     _, what, a, b, c, text = struct.unpack(FORMAT, data); name, text = NAMES[what], text.split(b"\0")[0].decode()
+    for fd in given:
+        if name == "file": text += " " + os.read(fd, 40).decode(errors="replace").split("\n")[0]
+        os.close(fd)
     if log and name != "ack":
         with open(log, "a") as f:
             f.write(" ".join([name, str(a), str(b), str(c), text]).strip() + "\n")
@@ -76,8 +79,9 @@ while True:
         sys.exit(1)
     if name == "rest" and a and kind == "killed":
         sys.exit(1)
-    if name == "open":
-        say(LOADING, 40); say(ADDRESS, text="https://news.example/harbour"); say(TITLE, text="Harbour News"); say(STATE, 0, 0, 1)
+    if name in ("open", "file"):
+        address, title = ("file:///var/lib/flip-web/received/x", text.split(" ")[0]) if name == "file" else ("https://news.example/harbour", "Harbour News")
+        say(LOADING, 40); say(ADDRESS, text=address); say(TITLE, text=title); say(STATE, 0, 0, 1)
         if kind != "loading":
             say(LOADING, 0)
         drawn = True; draw(typed)

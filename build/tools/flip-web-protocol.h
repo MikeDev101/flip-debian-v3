@@ -45,6 +45,7 @@ enum fweb_type {
 	FWEB_MEDIA_DO,          /* a: enum fweb_media_do */
 	FWEB_NOTIFIED,          /* a: the notification's number; b: 1 opened, 0 dismissed */
 	FWEB_ACCOUNT_DO,        /* a: enum fweb_account_do; text: the device's id */
+	FWEB_OPEN_FILE,         /* a file of the person's, open for reading (SCM_RIGHTS); text: its name. flip-web copies it for the browser, which reads nothing else of theirs */
 };
 enum fweb_go { FWEB_BACK, FWEB_FORWARD, FWEB_RELOAD, FWEB_STOP, FWEB_NEW_TAB, FWEB_NEXT_TAB, FWEB_CLOSE_TAB };
 enum fweb_extension_is { FWEB_IS_ON = 1, FWEB_HAS_BUTTON = 2, FWEB_HAS_SETTINGS = 4 };

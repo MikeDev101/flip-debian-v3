@@ -307,8 +307,8 @@ FLIPUI_THEME=dark "$P" 837-call-history-select-dark "231:1200,139:1500,139:900,1
 FLIPUI_THEME=dark "$P" 54-conversation-dark "30:400,28" 3
 "$P" 15-message "30:400,28:400,139" 3
 FLIPUI_THEME=dark "$P" 934-message-dark "30:400,28:400,139" 3
-"$P" 16-message-attachments "30:400,28:400,139:400,108,108,108,108,28" 4   # Reply, Call, Forward, Copy text, Attachments
-FLIPUI_THEME=dark "$P" 935-message-attachments-dark "30:400,28:400,139:400,108,108,108,108,28" 4
+"$P" 16-message-attachments "30:400,28:400,139:400,108,108,108,108,108,28" 4   # Reply, Call, Forward, Copy text, Select text, Attachments
+FLIPUI_THEME=dark "$P" 935-message-attachments-dark "30:400,28:400,139:400,108,108,108,108,108,28" 4
 "$P" 17-image-viewer "30:400,28:400,28" 5
 "$P" 33-image-zoom "30:400,28:400,28:400,28" 5
 "$P" 18-draft-attachments "30:400,139:400,28:400,139,108,108,108,108,28" 5
@@ -371,7 +371,7 @@ isolated_mock preview_outer_clock
 "$P" 29-outer-incoming "252=1" 4
 wait "$producer"; : > "$work/events"
 cp "$work/mock/flip-media.prepare-audio" "$work/mock/flip-media.prepare"
-"$P" 30-voice-note-viewer "30:400,28:400,139:400,108,108,108,108,28:400,108,28" 5
+"$P" 30-voice-note-viewer "30:400,28:400,139:400,108,108,108,108,108,28:400,108,28" 5
 python3 "$R/tools/ui-preview-signal.py" "$work/radio" 80 4
 "$P" 31-signal-full "" 3
 python3 "$R/tools/ui-preview-signal.py" "$work/radio" 130 0
@@ -492,8 +492,8 @@ power_menu="116=1:2200,116=0:300"
 "$P" 193-confirm-power-off "$power_menu,108,108,28" 5
 FLIPUI_THEME=dark "$P" 194-confirm-reboot-dark "$power_menu,108,28" 5
 FLIPUI_THEME=dark "$P" 195-confirm-power-off-dark "$power_menu,108,108,28" 5
-"$P" 52-message-details "30:400,28:400,139:400,108,108,108,108,108,28" 5
-FLIPUI_THEME=dark "$P" 223-message-details-dark "30:400,28:400,139:400,108,108,108,108,108,28" 5
+"$P" 52-message-details "30:400,28:400,139:400,108,108,108,108,108,108,28" 5
+FLIPUI_THEME=dark "$P" 223-message-details-dark "30:400,28:400,139:400,108,108,108,108,108,108,28" 5
 FLIPUI_THEME=dark "$P" 53-devices-dark "28,7,28,108,28" 4
 : > "$work/mock/flip-media.thumbnails"
 "$P" 221-conversation-photo-placeholder "30:400,28" 3
@@ -700,6 +700,40 @@ preview_web() {
  done
 }
 ( isolated_mock preview_web )
+# Links (docs/ui/links.md): a message's, one chosen, what is offered for it; a part of a message chosen; a received file
+# that is a web page, in the browser, and its Options; one that was only a link.
+preview_links() {
+ local id=11111111111111111111111111111111 other=22222222222222222222222222222222 store="$work/link-files" theme dark suffix
+ local text='The walk is on https://trails.example/harbour/spring-loop?from=pier and the menu at tides.example/menu, see you!'
+ local chat="30:400,28:1500" select="30:400,28:1500,139:1200,108,108,108,108,28:500" files="28:900,6:300,28:1200,28:1200"
+ : > "$FLIPUI_MOCK/flip-browser"; : > "$FLIPUI_MOCK/flip-ffmpeg-live"
+ printf '%s\toutgoing\tDelivered\t10:20 AM\t+15550100100\tSee you at the park.\n%s\tincoming\tRead\t10:24 AM\t+15550100100\t%s\n' "$other" "$id" "$text" > "$FLIPUI_MOCK/flip-message.thread-ui"
+ printf '%s\tincoming\tRead\tNov 16, 10:24 AM\t+15550100100\t%s\n%s\tmeta\tsms\t0\t0\t\n' "$id" "$text" "$id" > "$FLIPUI_MOCK/flip-message.show-ui"
+ mkdir -p "$store/page" "$store/link"
+ printf '<html><body><p>%0300d</p></body></html>' 0 > "$store/page/Leaflet.html"
+ printf '<html><body><a href="https://trails.example/harbour">https://trails.example/harbour</a></body></html>' > "$store/link/bluetooth_content_share.html"
+ export FLIPUI_WEB="$R/tests/web_stub.py" FLIP_FILE_MOUNTS="$work/no-mounts"
+ for theme in light dark; do
+  dark=0 suffix=; [ "$theme" = light ] || { dark=1 suffix=-dark; }
+  export FLIPUI_THEME="$theme"
+  "$P" "$((1298 + dark))-conversation-links$suffix" "$chat" 4
+  "$P" "$((1300 + dark))-conversation-link-chosen$suffix" "$chat,108:200,108:300" 4
+  "$P" "$((1302 + dark))-link-options$suffix" "$chat,108:200,28:500" 5
+  "$P" "$((1304 + dark))-message-options-select$suffix" "$chat,139:1200" 5
+  "$P" "$((1306 + dark))-select-text$suffix" "$select" 6
+  "$P" "$((1308 + dark))-select-text-begun$suffix" "$select,108,106,28,106,106:300" 7
+  FLIP_FILE_ROOT="$store/page" "$P" "$((1310 + dark))-file-page-options$suffix" "$files,28:2500,139:600" 10
+  FLIP_FILE_ROOT="$store/link" "$P" "$((1312 + dark))-file-link-options$suffix" "$files,28:900" 7
+ done
+}
+( isolated_mock preview_links )
+# The camera on the outer display (docs/ui/outer-display.md): the view, a photo taken, no camera.
+preview_outer_camera() {
+ "$P" 1314-outer-camera "252=1:600,212:800" 4
+ "$P" 1315-outer-camera-saved "0:1500,252=1:600,212:600,183:500" 4
+ FLIPUI_CAMERA_FRAME="$work/missing.bgra" "$P" 1316-outer-camera-unavailable "252=1:600,212:800" 4
+}
+( isolated_mock preview_outer_camera )
 # Voicemail (visual_voicemail.c): off, asking the carrier, the list (played, its Options, Delete), no connection, no
 # voicemails, a carrier without it; its row in Notifications; the Messages key's menu and the count at Home's bell. What vvmd keeps for the interface is written here.
 preview_voicemail() {
@@ -954,8 +988,8 @@ preview_elabel_vortex() {
  FLIP_REGULATORY="$work/no-regulatory" FLIPUI_THEME=dark "$P" 1157-elabel-vortex-end-dark "$elabel,108,108,108,108,108,108,108,108:900" 9
 }
 isolated_mock preview_elabel_vortex
-"$P" 67-message-delete "30:400,28:400,139:400,108,108,108,108,108,108,28" 5
-FLIPUI_THEME=dark "$P" 946-message-delete-dark "30:400,28:400,139:400,108,108,108,108,108,108,28" 5
+"$P" 67-message-delete "30:400,28:400,139:400,108,108,108,108,108,108,108,28" 5
+FLIPUI_THEME=dark "$P" 946-message-delete-dark "30:400,28:400,139:400,108,108,108,108,108,108,108,28" 5
 FLIP_UI_PREVIEW_EVERY_SHARD=1 "$P" 68-toast-light "$contact_edit,28:600" 3                       # Edit, Save: the toast over the contact
 "$P" 69-appearance-dropdown "28,7,28,108,108,108,108,28,108,108,28" 5
 "$P" 70-dialer-empty "231" 3
@@ -1497,7 +1531,7 @@ printf 'garbage\n' > "$work/clock-seed/alarms"
 clock_preview "2026-11-18 06:20:00" 432-clock-unavailable "28,10,28" 4
 FLIPUI_THEME=dark clock_preview "2026-11-18 06:20:00" 433-clock-unavailable-dark "28,10,28" 4
 rm -rf "$work/clock" "$work/clock-seed"
-# Music and Radio (tools/ux/music/captures.sh: its own synthetic library fixtures, Menu tiles 10 and 14). m01-m57 and r01-r26, light and dark.
+# Music and Radio (tools/ux/music/captures.sh: its own synthetic library fixtures, Menu tiles 10 and 14). m01-m58 and r01-r26, light and dark.
 music_names=$(tr ',' '\n' <<< "${FLIP_UI_PREVIEW_SCREENS:-}" | grep '^[mr][0-9]' | tr '\n' ' ' || true)
 if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [ -n "$music_names" ]; then
     FLIP_UI_PREVIEW_SCREENS= "$R/tools/ux/music/captures.sh" "$R" "$R/docs/ui" $music_names >/dev/null

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stand in for flip-ui: run flip-web and give it commands.
   drive.py OUT WIDTH HEIGHT FLIP_WEB PROGRAM... < COMMANDS
-Commands, one a line: open TEXT | go N | point X Y | click | scroll DX DY | key CODE | fill TEXT | enter TEXT | zoom N |
+Commands, one a line: open TEXT | file PATH (a file handed over) | go N | point X Y | click | scroll DX DY | key CODE | fill TEXT | enter TEXT | zoom N |
 extension N ID (enum fweb_extension_do) | answer 1|0 NUMBER | media N (enum fweb_media_do) |
 notified NUMBER 1|0 | account N ID | speaker 1|0 (none: as in a call; what is played goes to OUT/sound.raw) | wait SECONDS |
 until loaded|field|ready SECONDS | shot NAME (OUT/NAME.bgrx) | cpu (what each thread used since the last one) | cover SECONDS (no ACK: the page is hidden). Prints what flip-web says."""
@@ -9,7 +9,7 @@ import array, glob, mmap, os, select, socket, struct, subprocess, sys, threading
 MAGIC, SIZE = 0x46574231, 20 + 2048
 NAMES = {1: "ready", 2: "frame", 3: "title", 4: "address", 5: "loading", 6: "field", 7: "state", 8: "ended", 9: "extension", 10: "ask", 11: "notice",
          12: "sound", 13: "media", 14: "notification", 15: "account", 16: "device", 17: "theirs"}
-ACK, OPEN, GO, POINT, CLICK, SCROLL, KEY, FILL, ZOOM, REST, CLOSE, EXTENSION, ANSWER, SPEAKER, MEDIA, NOTIFIED, ACCOUNT = range(64, 81)
+ACK, OPEN, GO, POINT, CLICK, SCROLL, KEY, FILL, ZOOM, REST, CLOSE, EXTENSION, ANSWER, SPEAKER, MEDIA, NOTIFIED, ACCOUNT, FILE = range(64, 82)
 out, w, h, web, program = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4], sys.argv[5:]
 mine, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
 fd = os.memfd_create("page"); os.ftruncate(fd, w * h * 4)
@@ -64,6 +64,8 @@ for line in sys.stdin:
     word, _, rest = line.rstrip("\n").partition(" "); n = [int(x) for x in rest.split() if x.lstrip("-").isdigit()]
     if not word or word[0] == "#": continue
     if word == "open": say(OPEN, text=rest)
+    elif word == "file":
+        with open(rest, "rb") as f: mine.sendmsg([struct.pack("<IIiii2048s", MAGIC, FILE, 0, 0, 0, os.path.basename(rest).encode())], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [f.fileno()]))])
     elif word == "go": say(GO, *n)
     elif word == "point": say(POINT, n[0], n[1], 1)
     elif word == "click": say(CLICK)

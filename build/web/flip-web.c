@@ -8,6 +8,7 @@
 #include "sound.h"
 #include "text-input-unstable-v3-server.h"
 #include "xdg-shell-server.h"
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/input-event-codes.h>
@@ -19,6 +20,7 @@
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -693,6 +695,45 @@ static ssize_t command_read(int fd, struct fweb_message *m, int *with)
 	if (c && c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS) memcpy(with, CMSG_DATA(c), sizeof *with);
 	return n;
 }
+/* A file for the browser, which runs as a user who can read none of the owner's: its own copy, one at a time, in its home. */
+static bool received_folder(char *out, size_t size) { const char *home = getenv("HOME"); return home && snprintf(out, size, "%s/received", home) < (int)size; }
+#define RECEIVED_MAX (200 << 20)
+static void received_clear(void)
+{
+	char folder[256], path[600]; struct dirent *entry;
+	if (!received_folder(folder, sizeof folder)) return;
+	DIR *dir = opendir(folder);
+	while (dir && (entry = readdir(dir)))
+		if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..") && snprintf(path, sizeof path, "%s/%s", folder, entry->d_name) < (int)sizeof path) unlink(path);
+	if (dir) closedir(dir);
+}
+static bool copied(int from, int to)
+{
+	static char part[65536]; ssize_t n;
+	while ((n = read(from, part, sizeof part)) != 0) {
+		if (n < 0) { if (errno == EINTR) continue; return false; }
+		for (ssize_t at = 0; at < n; ) { ssize_t put = write(to, part + at, (size_t)(n - at)); if (put <= 0) { if (put < 0 && errno == EINTR) continue; return false; } at += put; }
+	}
+	return true;
+}
+static void open_file(int from, const char *name)
+{
+	char folder[256], path[600], url[FWEB_TEXT] = "file://"; struct stat info;
+	received_clear();
+	if (from < 0 || fstat(from, &info) || !S_ISREG(info.st_mode) || !received_folder(folder, sizeof folder)) { tell(FWEB_NOTICE, 0, 0, 0, "File unavailable"); return; }
+	if (info.st_size > RECEIVED_MAX) { tell(FWEB_NOTICE, 0, 0, 0, "File too large"); return; }
+	mkdir(folder, 0700);
+	int length = snprintf(path, sizeof path, "%s/%.255s", folder, name[0] ? name : "file");
+	for (char *c = path + strlen(folder) + 1; *c; c++) if (*c == '/' || (unsigned char)*c < ' ' || (*c == '.' && c == path + strlen(folder) + 1)) *c = '_';
+	int to = length < (int)sizeof path ? open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600) : -1;
+	bool whole = to >= 0 && copied(from, to);
+	if (to >= 0 && close(to)) whole = false;
+	if (!whole) { received_clear(); tell(FWEB_NOTICE, 0, 0, 0, errno == ENOSPC ? "Storage full" : "File unavailable"); return; }
+	size_t n = strlen(url);
+	for (const char *c = path; *c && n + 4 < sizeof url; c++)
+		n += (size_t)snprintf(url + n, sizeof url - n, strchr("/-_.~", *c) || (*c >= '0' && *c <= '9') || ((*c | 32) >= 'a' && (*c | 32) <= 'z') ? "%c" : "%%%02X", (unsigned char)*c);
+	script_say("open", 0, url);
+}
 static int commanded(int fd, uint32_t mask, void *data)
 {
 	(void)data;
@@ -701,6 +742,7 @@ static int commanded(int fd, uint32_t mask, void *data)
 	ssize_t n; int with;
 	while ((n = command_read(fd, &m, &with)) == sizeof m) {
 		if (m.magic == FWEB_MAGIC && m.type == FWEB_SPEAKER) { sound_speaker(with); continue; }
+		if (m.magic == FWEB_MAGIC && m.type == FWEB_OPEN_FILE) { m.text[sizeof m.text - 1] = 0; open_file(with, m.text); if (with >= 0) close(with); continue; }
 		if (with >= 0) close(with);
 		if (m.magic != FWEB_MAGIC) continue;
 		m.text[sizeof m.text - 1] = 0;
@@ -780,6 +822,7 @@ int main(int argc, char **argv)
 		execvp(argv[5], argv + 5); perror(argv[5]); _exit(127);
 	}
 	wl_display_run(display);
+	if (browser) received_clear();                  /* closed; one that ended by itself opens it again */
 	if (browser) {                                  /* it saves its session on SIGTERM; not for ever */
 		kill(-browser, SIGCONT); kill(browser, SIGTERM);
 		wl_display_destroy_clients(display);

@@ -13,6 +13,7 @@
 #include <sys/types.h>
 #include <time.h>
 #include "job_completion.h"
+#include "../../tools/ux/links/links.h"
 #include "lvgl/lvgl.h"
 LV_FONT_DECLARE(flip_font_roboto_14);
 LV_FONT_DECLARE(flip_font_symbols_22);
@@ -215,6 +216,9 @@ void inline_audio_text(lv_obj_t *label, int state, unsigned elapsed_ms, unsigned
 int plat_owner_start(const char *path, char *const argv[], bool handed, size_t bytes, int *control, int *memory, void **shared);
 void camera_open(void);
 void web_open(void);                        /* the browser (web.c) */
+void web_view(const char *address);     /* its page: on ADDRESS (or words to search for), or as it was (NULL) */
+bool web_shows(const char *name);           /* a file of this name is one the browser shows, and there is a browser */
+void web_file(const char *path, const char *name);           /* its page, on a copy of this file */
 void web_display(bool lit);                 /* the main display went on or dark */
 void web_call(void);                        /* a call begins */
 struct web_media { int state; bool next, previous; char title[160], by[120]; };      /* state: enum fweb_media */
@@ -225,6 +229,10 @@ void camera_recover(void);
 void camera_interrupt(void);
 void camera_lid(bool closed);
 bool camera_foreground(void);
+void camera_outer_toggle(void);            /* the lid is closed: the camera on the outer display, or away from it */
+bool camera_outer_open(void);
+void camera_outer_shoot(void);
+bool camera_outer_draw(void);
 void gallery_open(void);
 void gallery_lid(bool closed);
 void media_view_gallery(const char *path);
@@ -286,6 +294,7 @@ bool call_filter_blocked(const char *number);
 bool call_filter_block(const char *number, bool on);     /* says itself how it went */
 void call_settings_open(void);              /* Settings > Call settings (call_settings.c) */
 bool carrier_config_bool(const char *key);  /* the carrier's stock CarrierConfig boolean; true when absent */
+bool files_any_extension(const char *name, const char *const *list);   /* one of LIST, which ends with NULL */
 bool files_is_audio(const char *name);      /* an audio file, by its name (files.c) */
 bool contacts_speed_hold(int slot, char *number, size_t size);
 /* Service page (carrier service codes): docs/ui/service-codes.md. */
@@ -339,6 +348,7 @@ void apps_share_text(const char *text);
 /* ---- shell.c ---- */
 typedef struct page page_t;
 lv_obj_t *bubble_add(page_t *page, lv_obj_t *list, bool outgoing, const char *text, const char *time, lv_event_cb_t clicked, void *user);
+lv_obj_t *bubble_text(lv_obj_t *bubble);          /* its message, a label */
 void bubble_set_content(lv_obj_t *bubble, lv_obj_t *content, int width);
 lv_obj_t *bubble_set_line(lv_obj_t *bubble, const char *symbol, const char *text);   /* content: one line */
 void bubble_set_state(lv_obj_t *bubble, const char *state, const char *time, bool alert);   /* "Not sent", "Sending..." */
@@ -594,6 +604,7 @@ void page_grid_paged_remove(page_t *page, lv_obj_t *grid, lv_obj_t *dots);
 void menu_open(void);
 unsigned apps_count(void);
 bool apps_offered(unsigned app);            /* this phone has it, and Minimal mode does not take it away */
+bool apps_offers(void (*open)(void));       /* the same, of the app that OPEN opens */
 const char *apps_name(unsigned app);
 const char *apps_icon(unsigned app);
 void apps_launch(unsigned app);
@@ -641,6 +652,19 @@ bool page_scroll_step(lv_obj_t *area, int step);
 void page_field_fit(lv_obj_t *field);
 /* A label's one line in the largest of FONTS (largest first) that fits its width; never wrapped (ui_components.c). */
 void page_text_fit(lv_obj_t *label, const char *text, const lv_font_t *const *fonts, unsigned count);
+/* The links in a label's text (links.h), underlined; how many (at most PAGE_LINKS_MAX), and the INDEXth. */
+#define PAGE_LINKS_MAX 32
+unsigned page_text_links(lv_obj_t *label);
+bool page_text_link(lv_obj_t *label, unsigned index, struct span *link);
+void page_text_mark(lv_obj_t *label, const struct span *chosen);   /* a stretch of it shown as chosen; NULL: none */
+int page_text_top(lv_obj_t *label, size_t byte, int *x);           /* where a character stands in the label */
+size_t page_text_at(lv_obj_t *label, int x, int y);                /* the character that stands there */
+int page_text_line(lv_obj_t *label);                               /* from one of its rows to the next */
+bool page_text_visible(lv_obj_t *label, struct span s, lv_obj_t *area, bool scroll);     /* whether S is in view in AREA; scroll: brought there */
+/* links.c: what to do with a web address: open it in Browser, play it in Radio, copy or share it. */
+void link_choose(const char *address);
+bool link_received(const char *path, const char *name);            /* a file that is only one link: the same choice */
+void text_select_open(const char *text);                           /* the page to copy a part of TEXT from */
 int page_focused_row(page_t *p, const void *rows, unsigned count, size_t stride, size_t object_offset);
 #define PAGE_FOCUSED(p, rows, count, member) \
 	({ int focused_ = page_focused_row((p), (rows), (count), sizeof *(rows), offsetof(__typeof__(*(rows)), member)); \
@@ -701,8 +725,13 @@ bool notice_key(int code,bool repeat);          /* these three: shell.c */
 void notice_tick(long long now);
 const lv_obj_t *notice_front(void);
 void shell_wake_for_notice(void);
+void shell_outer_wake(void);               /* lid closed: the outer display again, for its own time, with nothing new to tell */
+bool shell_outer_notice(void);             /* the outer display was lit by something new, not by a key or the lid */
 void outer_clock(const char *time,const char *ampm,const char *date,const char *counters,const char *battery);
 void outer_card(const char *glyph,const char *title,const char *subtitle,const char *time);
+void outer_playing(const char *title,const char *by,const char *picture,const char *time,const char *battery, const char *marks);
+lv_obj_t *outer_view(void);                /* the outer display, empty, for a picture; NULL: there is none */
+void outer_view_say(const char *text);     /* one short line over it; "": none */
 void message_notifications_refresh(bool announce);
 unsigned message_notifications_count(void);
 int message_notifications_state(void);
@@ -816,6 +845,8 @@ void apps_headset_changed(int jack);        /* the call screen follows the route
 void apps_hook_key(bool long_press);        /* the headset button, after the shell timed it */
 void apps_volume_key(int code);
 void apps_ringer_key(void);
+bool apps_closed_press(int code, bool waking);          /* a side key with the lid closed; false: a volume key, told when it is let go */
+void apps_closed_volume(int code, bool held);
 void outer_draw(void);
 long long shell_outer_deadline(void);        /* monotonic ms the closed flip's outer display goes dark, or -1 */
 /* Low-battery warning (low_battery.c): checked from shell_tick; unseen while not yet shown on the main display. */
@@ -871,7 +902,9 @@ void clock_notifications_clear(void);
 
 /* ---- music.c ---- */
 void music_open(void);
-bool music_outer_draw(const char *time);    /* lid closed: the now-playing card while music plays */
+bool music_outer_draw(const char *time, const char *battery, const char *marks);    /* lid closed: what plays, while it does or a side key paused it */
+bool music_outer_controls(void);            /* the side keys are its controls: the same */
+void music_step(bool next);                 /* the next or the previous song, station, or what a page has */
 void music_call_changed(bool active);       /* a call started (ring or dial) or ended */
 /* An alarm or an emergency alert starts or stops sounding (stock: transient audio focus): music pauses and resumes
  * after, where it was, once nothing sounds. */
@@ -891,6 +924,7 @@ void music_station_renamed(void);          /* the name of a station changed: wha
 
 /* ---- radio.c ---- */
 void radio_open(void);
+void radio_play_address(const char *address);     /* a link, played as a station; not saved */
 const char *radio_name(const char *url);   /* what a station is called: as saved, as its list had it, or its address */
 void radio_heard(const char *url, const char *name);   /* the station said its name: for one known only by its address */
 void radio_options(const char *url, void (*stop)(void *user));   /* a station's Options in Now playing, Stop first */

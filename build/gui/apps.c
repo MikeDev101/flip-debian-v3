@@ -928,8 +928,13 @@ void outer_draw(void)
   outer_card(LV_SYMBOL_CALL,call_name(call_number),call_ringing()?call_answer_until?"Connecting...":"Incoming call":call_state==2 || call_state==3?"Calling":call_state==1?"On hold":elapsed,full);return;
  }
  if(clock_outer(full))return;
+ if(camera_outer_draw())return;
  if(alerts_unread()){outer_card(LV_SYMBOL_WARNING,alerts_outer_title(),"",full);return;}
  bool hidden=lock_hides_notifications();    /* calls, alarms and alerts still show (stock full-screen ones) */
+ shell_battery_text(power,sizeof power,plat_battery(),plat_battery_status());
+ if(!hidden && !shell_outer_notice()){      /* what plays goes before notices, except while a new one is told; they are marks beside the picture */
+  if(music_outer_draw(full,power,missed_calls && new_messages?LV_SYMBOL_CALL "\n" LV_SYMBOL_ENVELOPE:missed_calls?LV_SYMBOL_CALL:new_messages?LV_SYMBOL_ENVELOPE:""))return;
+ }
  if(!hidden && low_battery_unseen()){
   char level[24];low_battery_text(level,sizeof level);
   outer_card(LV_SYMBOL_BATTERY_EMPTY,"Battery is low",level,full);return;
@@ -942,7 +947,7 @@ void outer_draw(void)
   char title[160],text[48];missed_text(title,sizeof title,text,sizeof text);outer_card(LV_SYMBOL_CALL,title,text,full);return;
  }
  if(!hidden && message_notifications_count()){outer_card(LV_SYMBOL_ENVELOPE,message_notifications_sender(),message_notifications_preview(),full);return;}
- if(!hidden && music_outer_draw(full))return;
+ if(!hidden && music_outer_draw(full,power,""))return;
  strftime(date,sizeof date,"%a %d %b",&tm);
  if(!hidden){
   if(missed_calls)snprintf(counters,sizeof counters,"%s %u",LV_SYMBOL_CALL,missed_calls);
@@ -952,7 +957,6 @@ void outer_draw(void)
   int mode=apps_ringer_mode();size_t used=strlen(counters);
   if(mode!=RINGER_NORMAL)snprintf(counters+used,sizeof counters-used,"%s%s",used?"   ":"",mode==RINGER_VIBRATE?"Vibrate":"Silent");
  }
- shell_battery_text(power,sizeof power,plat_battery(),plat_battery_status());
  outer_clock(hm,ampm,date,counters,power);
 }
 
@@ -1074,7 +1078,8 @@ bool apps_offered(unsigned app)
 const char *apps_name(unsigned app) { return app < apps_count() ? APPS[app].name : ""; }
 const char *apps_icon(unsigned app) { return app < apps_count() ? APPS[app].icon : ""; }
 void apps_launch(unsigned app) { if (apps_offered(app)) APPS[app].fn(); }
-void apps_open_browser(void) { for (unsigned app = 0; app < apps_count(); app++) if (APPS[app].fn == web_open) apps_launch(app); }     /* its key */
+bool apps_offers(void (*open)(void)) { for (unsigned app = 0; app < apps_count(); app++) if (APPS[app].fn == open) return apps_offered(app); return false; }
+void apps_open_browser(void) { if (apps_offers(web_open)) web_open(); }     /* its key */
 
 static void notification_calls(lv_event_t *e) { (void)e; call_history_open(true); }
 static void notification_alerts(lv_event_t *e) { (void)e; alerts_open(); }
@@ -1702,7 +1707,8 @@ static struct sms_compose_context *composers;
 struct sms_item { char *row, *field[6]; lv_obj_t *button; void *owner;
 	/* a thread bubble's attachments: the first, shown in the bubble itself (a photo, a video's frame), how many
 	 * there are and how many of them are pictures */
-	char *media, *media_name; bool audio, photo, video; unsigned parts, pictures; lv_obj_t *picture;  };
+	char *media, *media_name; bool audio, photo, video; unsigned parts, pictures; lv_obj_t *picture;
+	unsigned link;                             /* the link of its text that is chosen, from 1; 0: the message */ };
 struct sms_list_context {
 	struct sms_list_context *next;
 	page_t *page;
@@ -1713,7 +1719,7 @@ struct sms_list_context {
 	bool loading, canceling, again;
 	struct page_search_scan scan;              /* the search in progress (page_search_collect) */
 	char selected[65];
-	unsigned selected_index;
+	unsigned selected_index, selected_link;
 	bool thread;
 	bool selecting;                            /* stock "Select thread": the shared multi-select (page_select_*) */
 	struct page_picks picks;                   /* the selected threads, kept across the list's rebuilds */
@@ -2837,12 +2843,14 @@ static void sms_resend_action(lv_event_t *event)
  job_run_argv(argv, sms_resent, NULL, true);
  page_pop(); shell_toast("Sending");
 }
-static void sms_copy_action(lv_event_t *event)
+static void sms_with_text(lv_event_t *event, void (*act)(const char *))     /* the menu goes; its message's text stays for ACT */
 {
  struct sms_view_context *v = sms_find_view((uintptr_t)lv_event_get_user_data(event)); if (!v || !v->body) return;
  char *text = strdup(v->body); if (!text) { shell_toast("Memory unavailable"); return; }
- page_pop(); page_clipboard_copy(text); free(text);
+ page_pop(); act(text); free(text);
 }
+static void sms_copy_action(lv_event_t *event) { sms_with_text(event, page_clipboard_copy); }
+static void sms_select_action(lv_event_t *event) { sms_with_text(event, text_select_open); }
 static void sms_message_options(struct sms_view_context *v)
 {
  page_t *p=v->page;lv_obj_t *list=v->list;lv_obj_clean(list);void *id=(void *)v->generation;
@@ -2854,7 +2862,10 @@ static void sms_message_options(struct sms_view_context *v)
  }
  /* a multimedia message not retrieved yet has nothing of its own: its text is the store's "Multimedia message" */
  if (!v->downloadable && ((v->body && v->body[0]) || v->parts)) list_item(p, list, LV_SYMBOL_UPLOAD, "Forward", sms_forward_action, id);
- if (!v->downloadable && v->body && v->body[0]) list_item(p, list, LV_SYMBOL_COPY, "Copy text", sms_copy_action, id);
+ if (!v->downloadable && v->body && v->body[0]) {
+  list_item(p, list, LV_SYMBOL_COPY, "Copy text", sms_copy_action, id);
+  list_item(p, list, LV_SYMBOL_COPY, "Select text", sms_select_action, id);
+ }
  if (v->parts) list_item(p, list, LV_SYMBOL_IMAGE, "Attachments", sms_parts_open, id);
  if (v->downloadable && !v->downloading) list_item(p, list, LV_SYMBOL_DOWNLOAD, "Download", sms_download, id);
  list_item(p,list,LV_SYMBOL_LIST,"Details",sms_details,id);
@@ -2964,11 +2975,36 @@ static bool sms_bubble_several(const struct sms_item *item) { return item->parts
 static const char *sms_bubble_action(void *user)
 {
 	const struct sms_item *item = user;
-	if (sms_bubble_several(item)) return "Open";
+	if (item->link || sms_bubble_several(item)) return "Open";
 	if (!item->media) return "Reply";
 	if (!item->audio) return "Open";
 	return inline_audio_active(item->picture) ? "Stop" : "Play";
 }
+/* A message's links stand between it and the next one: Down goes from the message to each link in view, then on; Up
+ * back again. OK on one asks what to do with it. False: no link there, the key is the list's. */
+static bool sms_link_go(struct sms_item *item, unsigned link)
+{
+	struct sms_list_context *c = item->owner; lv_obj_t *text = bubble_text(item->button); struct span at;
+	bool there = link && page_text_link(text, link - 1, &at);
+	if (there && !page_text_visible(text, at, c->list, false)) return false;
+	if (item->link || there) page_text_mark(text, there ? &at : NULL);
+	item->link = there ? link : 0;
+	return there;
+}
+static bool sms_link_step(struct sms_item *item, int key)
+{
+	bool was = item->link, taken = key == K_DOWN ? sms_link_go(item, item->link + 1) : was && (sms_link_go(item, item->link - 1), true);
+	if (key == K_DOWN && !taken && was) sms_link_go(item, 0);
+	if (was || taken) page_refresh_softkeys();
+	return taken;
+}
+static void sms_link_open(struct sms_item *item)
+{
+	const char *text = lv_label_get_text(bubble_text(item->button)); struct span at; char address[2000];
+	if (page_text_link(bubble_text(item->button), item->link - 1, &at) && link_address(address, sizeof address, text, at)) link_choose(address);
+	else shell_toast("Address too long");
+}
+static void sms_bubble_left(lv_event_t *event) { struct sms_item *item = lv_event_get_user_data(event); if (item->link) sms_link_go(item, 0); }
 static const struct page_row_keys sms_bubble_keys = {.options = sms_item_open, .centre = sms_bubble_action};
 static void sms_media_changed(void *user)
 {
@@ -3182,6 +3218,7 @@ static void sms_listed(int status, const char *output, void *user)
 	c->loading = false; page_set_pending(c->page, false);
 	lv_obj_clean(c->list); sms_items_free(c);
 	c->items = calloc(100, sizeof *c->items);
+	struct sms_item *found = NULL;
 	const char *cursor = output;
 	while (!status && c->items && *cursor && c->count < 100) {
 		const char *end = strchr(cursor, '\n'); if (!end) break;
@@ -3205,6 +3242,7 @@ static void sms_listed(int status, const char *output, void *user)
             else if(!strcmp(item->field[1],"outgoing") && !strncmp(item->field[2],"Sending",7))
                 bubble_set_state(button,"Sending...",item->field[3],false);
             page_row_keys(button,&sms_bubble_keys,item);
+            lv_obj_add_event_cb(button,sms_bubble_left,LV_EVENT_DEFOCUSED,item);
         } else {
             /* status: "Unread", "Draft" (unsent work kept for it, stock's ", Draft"), "Unread Draft" or the last
              * message's; a row of nothing but unsent work ("-") already says Draft where the time goes */
@@ -3222,6 +3260,7 @@ static void sms_listed(int status, const char *output, void *user)
 		for (unsigned i = 0; i < c->count; i++)
 			if (!strcmp(c->items[i].field[0], c->selected)) { focus = i; break; }
 		lv_group_focus_obj(c->items[focus].button);
+		found = !strcmp(c->items[focus].field[0], c->selected) ? &c->items[focus] : NULL;
 	}
 	page_search_scan_reset(&c->scan);
 	if (!c->count && (!c->page->search[0] || status)) page_empty(c->list, status ? "Messages unavailable" : "No messages");
@@ -3247,6 +3286,7 @@ static void sms_listed(int status, const char *output, void *user)
 	if(c->thread && c->count) {
 		lv_obj_t *focused=lv_group_get_focused(c->page->group);if(focused)lv_obj_scroll_to_view(focused,LV_ANIM_OFF);
         lv_obj_update_layout(c->page->root);inline_photos_load(c->list);
+		if(found && c->selected_link && sms_link_go(found,c->selected_link) && page_top()==c->page)page_refresh_softkeys();
 	}
 	if (c->thread) {
 		const char *read[] = {"flip-message", "read", c->thread_id, NULL};
@@ -3263,7 +3303,7 @@ static void sms_refresh(page_t *p)
 	int focused = page_focused_row(p, c->items, c->count, sizeof *c->items, offsetof(__typeof__(*c->items), button));
 	if (focused >= 0) {
 		snprintf(c->selected, sizeof c->selected, "%s", c->items[focused].field[0]);
-		c->selected_index = (unsigned)focused;
+		c->selected_index = (unsigned)focused; c->selected_link = c->items[focused].link;
 	}
 	c->generation = ++sms_generation; c->loading = true; c->again = false; page_set_pending(p, true);
 	/* the C reader: what flip-message prints, in milliseconds instead of 0.7 s (it hands over when work is pending) */
@@ -3286,8 +3326,10 @@ static void sms_thread_reply(page_t *p)
 }
 static bool sms_thread_key(page_t *p,int key)
 {
-	if(key!=K_OK)return false;
+	if(key!=K_OK && key!=K_UP && key!=K_DOWN)return false;
 	struct sms_list_context *c=p->ctx;int i=page_focused_row(p,c->items,c->count,sizeof *c->items,offsetof(__typeof__(*c->items),button));
+	if(key!=K_OK)return i>=0 && sms_link_step(&c->items[i],key);
+	if(i>=0 && c->items[i].link){sms_link_open(&c->items[i]);return true;}
 	if(i>=0 && sms_bubble_several(&c->items[i])) {
 		const struct sms_item *item=&c->items[i];
 		if(item->pictures==item->parts && item->media)media_view_message(item->media,item->media_name,item->field[0]);
@@ -4902,18 +4944,46 @@ static void call_silence(void)
 	}
 	call_softkeys();
 }
+/* What rings is silenced by the side keys, whatever else they do: an alarm (as its own setting says) by the volume keys,
+ * a call by the ringer key too. */
+static bool silence_key(int code)
+{
+	if (code != K_RINGER && clock_volume_key(code)) return true;
+	if (!call_ringing()) return false;
+	if (!call_answer_until) call_silence();
+	return true;
+}
+/* The lid is closed: the side keys do nothing (they are pressed by a pocket too: the ringer mode and the volume stay as
+ * they are), but for what rings, the camera on the outer display, and what plays. Volume keys come once let go, or
+ * HELD: the next or previous song. WAKING: the press that lights a dark outer display does that alone. */
+bool apps_closed_press(int code, bool waking)
+{
+	if ((code == K_VOLUP || code == K_VOLDOWN || code == K_RINGER) && silence_key(code)) return true;
+	if (waking) return true;
+	if (code == K_CAMERA) camera_outer_toggle();
+	else if (code == K_RINGER && camera_outer_open()) camera_outer_shoot();
+	else if (code == K_RINGER && music_outer_controls()) music_media_button();
+	else return code != K_VOLUP && code != K_VOLDOWN;
+	return true;
+}
+/* A closed phone is held the other way up: the key that is Down on an open one is the upper one, so louder and next. */
+void apps_closed_volume(int code, bool held)
+{
+	bool upper = code == K_VOLDOWN;
+	if (camera_outer_open() || !music_outer_controls()) return;
+	if (held) music_step(upper);
+	else if (music_playing()) volume_step_by(upper ? 1 : -1);
+}
 void apps_volume_key(int code)
 {
-	if (clock_volume_key(code)) return;
-	if (call_ringing()) { if (!call_answer_until) call_silence(); return; }
-
+	if (silence_key(code)) return;
 	if (volume_step_by(code == K_VOLUP ? 1 : -1)) volume_panel(true);   /* not saved: said by the settings writer */
 }
 /* A ringer-mode button (the Vortex V3 side button): Ring -> Vibrate -> Silent -> Ring, shown in the volume panel; it
  * silences a ringing call as the volume keys do. */
 void apps_ringer_key(void)
 {
-	if (call_ringing()) { if (!call_answer_until) call_silence(); return; }
+	if (silence_key(K_RINGER)) return;
 	int mode = apps_ringer_mode();
 	int next = mode == RINGER_NORMAL ? RINGER_VIBRATE : mode == RINGER_VIBRATE ? RINGER_SILENT : RINGER_NORMAL;
 	bool saved = settings_write_int("ringer_mode", next);

@@ -17,6 +17,13 @@ int native_drm_present(
 int native_drm_power(
 	struct native_drm *display, bool on);
 
+struct drm_mode_rect;
+bool native_drm_changed(
+	const void *a, unsigned a_stride,
+	const void *b, unsigned b_stride,
+	unsigned width, unsigned height,
+	struct drm_mode_rect *changed);
+
 void native_drm_close(struct native_drm *display);
 
 #endif

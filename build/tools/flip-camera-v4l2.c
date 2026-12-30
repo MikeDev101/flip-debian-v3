@@ -127,11 +127,11 @@ static void sensor_expose(struct sensor *s,double mean,double clipped)
  * is a moderate one, rows summing to 1 so that neutral stays neutral, checked by eye on frames from the phone. */
 #define TONE_STEPS 4096
 static const float LUMA[3]={0.2126f,0.7152f,0.0722f};
-struct isp {double r,b;float black,shadow,ccm[3][3];uint8_t tone[TONE_STEPS];};
+struct isp {double r,b;bool turned;float black,shadow,ccm[3][3];uint8_t tone[TONE_STEPS];};
 static const float CCM[3][3]={{1.45f,-0.32f,-0.13f},{-0.22f,1.42f,-0.20f},{-0.05f,-0.40f,1.45f}};
 static void isp_init(struct isp *p)
 {
-    p->r=1.2;p->b=1.4;p->black=16;p->shadow=1;                     /* a neutral start (white LED: 1.25, 1.26); the balance takes over */
+    p->r=1.2;p->b=1.4;p->turned=false;p->black=16;p->shadow=1;                     /* a neutral start (white LED: 1.25, 1.26); the balance takes over */
     /* Saturation folded into the matrix: S*CCM, S = s*I + (1-s)*(each row the luma weights). Rows still sum to 1
      * (neutral stays neutral) and brightness is unchanged; no cost per pixel. Default 1.3, owner's taste after the
      * first on-phone photos; a line saturation=X (0.5 to 2) in /etc/flip/camera.conf overrides it. */
@@ -352,7 +352,7 @@ static void encode(const struct isp *p,const float *y,const float *cb,const floa
         for(unsigned from=0;from<H;from+=LINE) {
             static float r[LINE],g[LINE],b[LINE],top[LINE];unsigned n=H-from<LINE?H-from:LINE;
             for(unsigned j=0;j<n;j++) {
-                size_t i=(size_t)(H-1-from-j)*W+row;
+                size_t i=p->turned?(size_t)(from+j)*W+W-1-row:(size_t)(H-1-from-j)*W+row;
                 r[j]=cr[i]+y[i];b[j]=cb[i]+y[i];g[j]=(y[i]-0.25f*r[j]-0.25f*b[j])*2;
                 float red=r[j]/(float)p->r,blue=b[j]/(float)p->b,high=red>g[j]?red:g[j];top[j]=high>blue?high:blue;
             }
@@ -619,7 +619,7 @@ int main(void)
                 if(got!=sizeof m || m.magic!=FCAM_MAGIC){result=EPROTO;break;}
                 if(m.type==FCAM_CLOSE){if(!shutter)break;closing=true;}
                 else if(m.type==FCAM_ACK && m.sequence==preview_seq)waiting=false;
-                else if(m.type==FCAM_SHUTTER && m.sequence>last_shutter && !shutter)last_shutter=shutter=m.sequence;
+                else if(m.type==FCAM_SHUTTER && m.sequence>last_shutter && !shutter){last_shutter=shutter=m.sequence;isp.turned=m.status==FCAM_TURNED;}
             }
         } else if(fds[1].revents & (POLLHUP|POLLERR)){if(shutter)closing=true;else break;}
         if(!(fds[0].revents & POLLIN))continue;

@@ -47,24 +47,27 @@ bool shell_notice_ready(void)
  * 10 s on this device (30 s / 6 s only on the Gflip6_GC / Gflip6_TMO builds). A notice, a call, a key or closing
  * the lid lights the outer display for that long; a call keeps it lit while it rings or lasts. */
 #define OUTER_TIMEOUT_MS 10000
-static void outer_wake(void)
+static bool outer_notice;             /* what lit it last: something new, or a key or the lid */
+bool shell_outer_notice(void) {return outer_notice;}
+static void outer_wake(bool notice)
 {
- last_input=plat_now_ms();
+ last_input=plat_now_ms();outer_notice=notice;
  outer_draw();
  if(!plat_outer_on())plat_outer(true);
 }
 /* When the outer display is due to go dark (monotonic ms), or -1: none while open, dark or during a call. */
 long long shell_outer_deadline(void)
 {
- if(!plat_lid_closed() || !plat_outer_on() || apps_call_in_progress())return -1;
+ if(!plat_lid_closed() || !plat_outer_on() || apps_call_in_progress() || camera_outer_open())return -1;
  return last_input+OUTER_TIMEOUT_MS;
 }
 void shell_wake_for_notice(void)
 {
- if(plat_lid_closed()){outer_wake();return;}
+ if(plat_lid_closed()){outer_wake(true);return;}
  last_input=plat_now_ms();
  if(!plat_screen_on())plat_backlight(true);
 }
+void shell_outer_wake(void) {if(plat_lid_closed())outer_wake(false);}
 static bool wifi_up, media_mark;
 static unsigned switch_bits;                   /* EV_SW bits as reported */
 static int jack;                               /* flip-jack.h: 0, FLIP_JACK_HEADSET, FLIP_JACK_HEADPHONE */
@@ -126,7 +129,12 @@ static page_t *stack[PAGE_LIMIT];
 static int depth;
 static bool returning_home;
 static void cancel_end_hold(void);
-static void hook_cancel(void);
+/* A key that does one thing when pressed and another when held. */
+struct hold_key { lv_timer_t *timer; int code; bool acted; long long pressed_at; void (*act)(int code, bool held); };
+static void hook_acted(int code, bool held) { (void)code; apps_hook_key(held); }
+static struct hold_key hook = {.act = hook_acted}, side = {.act = apps_closed_volume};
+static void hold_cancel(struct hold_key *k);
+static void closed_key(int code, int value);
 static void input_finish(void);
 static void input_forget(void);
 static void input_focus(lv_obj_t *ta);
@@ -580,7 +588,7 @@ void shell_shutdown(void)
 {
 	music_shutdown();
 	cancel_end_hold();
-	hook_cancel();
+	hold_cancel(&hook); hold_cancel(&side);
 	shell_notice_hide();
 	shell_clear_pending_keys();
 	returning_home = true;
@@ -1013,7 +1021,7 @@ void shell_switch(int code, int value)
 	int next = flip_jack_device(switch_bits);
 	if (next == jack) return;
 	jack = next;
-	if (!jack) hook_cancel();                     /* the driver may clear the switches before the key */
+	if (!jack) hold_cancel(&hook);                     /* the driver may clear the switches before the key */
 	music_headset_changed(jack != FLIP_JACK_NONE);
 	media_headset_changed(jack);
 	apps_headset_changed(jack);
@@ -1388,14 +1396,14 @@ static void dispatch_key(int code,int value)
 		bool closed = value != 0;
 		bool first = !lid_initialized;
 		bool changed = !first && closed != lid_closed;
-		if (changed) cancel_end_hold();
+		if (changed) { cancel_end_hold(); hold_cancel(&side); }
 		lid_closed = closed; lid_initialized = true;
         plat_set_lid(closed);
 		if (changed) apps_lid_changed(closed);
 		tap_end();
 		if (first || closed) plat_backlight(!closed);
 		if (!closed) shell_wake_for_notice();
-		if (lid_closed) outer_wake();
+		if (lid_closed) outer_wake(false);
 		else plat_outer(false);
 		return;
 	}
@@ -1426,18 +1434,18 @@ static void dispatch_key(int code,int value)
 		last_input = plat_now_ms();
 		return;
 	}
+	if (lid_closed) { closed_key(code, value); return; }
 	if (value == 0) return;
 	bool repeat = value == 2;
 	if (notice_key(code, repeat)) return;
 	last_input = plat_now_ms();
-	if (lid_closed && !plat_outer_on() && !repeat) outer_wake();
 	if (code == K_RINGER) { if (!repeat) apps_ringer_key(); return; }
 	if (code == K_VOLUP || code == K_VOLDOWN) {
 		page_t *top = page_top();
 		if (!(top && top->volume_keys && top->on_key && plat_screen_on() && top->on_key(top, code))) apps_volume_key(code);
 		return;
 	}
-	if (!plat_screen_on()) { if (!repeat && !lid_closed) plat_backlight(true); return; }
+	if (!plat_screen_on()) { if (!repeat) plat_backlight(true); return; }
 	if(busy) {
   page_t *owner=page_top();
   if(!repeat && (code==K_CALL || (code==K_MESSAGES && !sim_lock_restricted()))) {
@@ -1603,33 +1611,44 @@ static void held_step(lv_timer_t *timer)
  * (ViewConfiguration.DEFAULT_LONG_PRESS_TIMEOUT, 400 ms) it is a long press, acted on while still held; shorter, it
  * acts on release. It works with the screen off or the lid closed and wakes nothing; unplugging cancels it. */
 #define HOOK_LONG_MS 400
-static lv_timer_t *hook_timer;
-static bool hook_down, hook_long;
-static long long hook_pressed_at;
-static void hook_cancel(void)
+static void hold_cancel(struct hold_key *k)
 {
-	if (hook_timer) lv_timer_delete(hook_timer);
-	hook_timer = NULL;
-	hook_down = hook_long = false;
+	timer_once(&k->timer, 0, NULL, NULL);
+	k->code = 0; k->acted = false;
 }
-static void hook_held(lv_timer_t *timer)
+static void hold_due(lv_timer_t *timer)
 {
-	(void)timer;
-	hook_timer = NULL;
-	if (hook_down && !hook_long) { hook_long = true; apps_hook_key(true); }
+	struct hold_key *k = lv_timer_get_user_data(timer);
+	k->timer = NULL;
+	if (k->code && !k->acted) { k->acted = true; k->act(k->code, true); }
+}
+static void hold_press(struct hold_key *k, int code)
+{
+	if (k->code) return;
+	k->code = code; k->acted = false; k->pressed_at = plat_now_ms();
+	timer_once(&k->timer, HOOK_LONG_MS, hold_due, k);
+}
+static void hold_release(struct hold_key *k, int code)
+{
+	if (!k->code || k->code != code) return;
+	/* A release queued after the deadline still counts as held if the timer has not run yet. */
+	bool held = plat_now_ms() - k->pressed_at >= HOOK_LONG_MS, acted = k->acted;
+	hold_cancel(k);
+	if (!acted) k->act(code, held);
 }
 static void hook_key(int value)
 {
-	if (value == 1 && !hook_down && jack) {
-		hook_down = true; hook_long = false; hook_pressed_at = plat_now_ms();
-		hook_timer = lv_timer_create(hook_held, HOOK_LONG_MS, NULL);
-		if (hook_timer) lv_timer_set_repeat_count(hook_timer, 1);
-	} else if (value == 0 && hook_down) {
-		/* A release queued after the deadline still counts as held if the timer has not run yet. */
-		bool held = hook_long || plat_now_ms() - hook_pressed_at >= HOOK_LONG_MS, acted = hook_long;
-		hook_cancel();
-		if (!acted) apps_hook_key(held);
-	}
+	if (value == 1 && jack) hold_press(&hook, K_HEADSET_HOOK);
+	else if (value == 0) hold_release(&hook, K_HEADSET_HOOK);
+}
+/* The side keys while the lid is closed (End is not one: dispatch_key has it). They light the outer display. */
+static void closed_key(int code, int value)
+{
+	if (value == 0) { hold_release(&side, code); return; }
+	if (value != 1) return;
+	bool waking = plat_outer_display() && !plat_outer_on();
+	outer_wake(false);
+	if (!apps_closed_press(code, waking)) hold_press(&side, code);
 }
 
 void shell_key(int code,int value)

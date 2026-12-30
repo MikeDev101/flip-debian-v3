@@ -38,6 +38,10 @@ to.
 | Symbols (stock's table, `*` in any field and the Terminal; `*` again: page two) | ![Terminal](970-terminal-symbols.png) ![Dark](971-terminal-symbols-dark.png) ![Message](972-field-symbols.png) ![Page two](973-field-symbols-page.png) |
 | Terminal, dark: the terminal, Options, Keys, Close terminal, Display › Terminal text; Symbols from a field | ![Terminal](974-terminal-dark.png) ![Options](975-terminal-options-dark.png) ![Keys](976-terminal-keys-dark.png) ![Close](977-terminal-close-dark.png) ![Display](978-display-terminal-text-dark.png) ![Symbols](979-field-symbols-dark.png) |
 | Conversation | ![Conversation](14-conversation.png) |
+| Links in a message: underlined, one chosen, its Options ([links.md](links.md)) | ![Links](1298-conversation-links.png) ![Chosen](1300-conversation-link-chosen.png) ![Options](1302-link-options.png) ![Dark](1299-conversation-links-dark.png) ![Chosen, dark](1301-conversation-link-chosen-dark.png) ![Options, dark](1303-link-options-dark.png) |
+| A part of a message: Options, the text, a part begun | ![Options](1304-message-options-select.png) ![Text](1306-select-text.png) ![Begun](1308-select-text-begun.png) ![Options, dark](1305-message-options-select-dark.png) ![Text, dark](1307-select-text-dark.png) ![Begun, dark](1309-select-text-begun-dark.png) |
+| A received web page in the Browser, its Options; a received link | ![Page](1310-file-page-options.png) ![Link](1312-file-link-options.png) ![Page, dark](1311-file-page-options-dark.png) ![Link, dark](1313-file-link-options-dark.png) |
+| The camera on the outer display ([outer-display.md](outer-display.md)) | ![Camera](1314-outer-camera.png) ![Saved](1315-outer-camera-saved.png) ![Unavailable](1316-outer-camera-unavailable.png) |
 | Message | ![Message](15-message.png) |
 | Message attachments | ![Message attachments](16-message-attachments.png) |
 | Image viewer | ![Image viewer](17-image-viewer.png) |

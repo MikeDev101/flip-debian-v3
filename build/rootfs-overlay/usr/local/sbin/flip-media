@@ -334,8 +334,8 @@ def selection(path, limit, favourites=False):
 
 
 THUMB_SIDE = 70
-# 40: a row picture (Music albums); 70: the Gallery grid; 120: Now playing; 140: a photo in a conversation bubble
-THUMB_SIDES = (40, THUMB_SIDE, 120, THUMB_SIDE * 2)
+# 40: a row picture (Music albums); 64: what plays, on the outer display; 70: the Gallery grid; 120: Now playing; 140: a photo in a conversation bubble
+THUMB_SIDES = (40, 64, THUMB_SIDE, 120, THUMB_SIDE * 2)
 THUMB_BYTES = 64 * THUMB_SIDE * THUMB_SIDE * 4      # the cache in RAM: 64 grid tiles, or 16 bubble photos (1.2 MiB)
 # A picture inside an audio file (ID3 APIC, MP4 covr, FLAC/Vorbis picture) is its first video stream.
 AUDIO_PICTURES = {".mp3", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".flac"}

@@ -57,6 +57,11 @@ Video, 960x540 on the phone: MP4 (H.264, with Debian's `libavcodec61`) 136 of 64
 
 Tried with a pretended account (`FLIP_WEB_ACCOUNT=1`). Never tried: a real account (signing in, a page arriving, signing out), a video's sound against its picture.
 
+## Files
+
+A web page or PDF that was received, or is in Files, opens here: the interface hands flip-web the open file, and flip-web keeps the only copy Firefox can read
+([links.md](links.md)).
+
 ## Extensions
 
 Options > Extensions, or the last row of the start page. **Add extensions** opens Mozilla's shop, addons.mozilla.org, the only place they can come from.

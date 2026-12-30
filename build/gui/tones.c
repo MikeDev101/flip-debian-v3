@@ -260,7 +260,7 @@ void key_sound(int code, bool handled)
 {
 	bool pad = (code >= K_1 && code <= K_0) || code == K_STAR || code == K_POUND, toned = key_toned;
 	key_toned = false;
-	if (code == K_VOLUP || code == K_VOLDOWN || pad != handled || toned) return;
+	if (plat_lid_closed() || code == K_VOLUP || code == K_VOLDOWN || pad != handled || toned) return;
 	if (settings_read_int("key_sounds", 0) && apps_ringer_sounds() && access("/run/flip-quiet-test", F_OK)) plat_audio_control("key tick\n");
 }
 /* Once for each start of the phone, not of the interface. The audio service may still be starting. */

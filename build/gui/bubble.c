@@ -74,8 +74,10 @@ lv_obj_t *bubble_add(page_t *page, lv_obj_t *list, bool outgoing, const char *te
 	lv_text_get_size(&extent, text, font, 0, 2, lv_obj_get_width(body), LV_TEXT_FLAG_NONE);
 	/* The whole message, however long (stock Messages): a bubble taller than the screen is read through with
 	 * Down/Up (the shell scrolls within a tall row before moving on). Was three lines: long texts were cut off. */
+	lv_label_set_long_mode(body, LV_LABEL_LONG_WRAP);          /* not a row's "...": the text stays whole to read */
 	lv_obj_set_height(body, extent.y);
 	if (!text[0]) lv_obj_add_flag(body, LV_OBJ_FLAG_HIDDEN);                 /* attachment-only message */
+	else page_text_links(body);
 	lv_obj_t *stamp = lv_label_create(bubble); lv_label_set_text(stamp, time);
 	lv_obj_set_width(stamp, lv_pct(100)); lv_obj_set_style_text_align(stamp, LV_TEXT_ALIGN_RIGHT, 0);
 	lv_obj_set_style_text_font(stamp, &lv_font_montserrat_12, 0);
@@ -84,6 +86,7 @@ lv_obj_t *bubble_add(page_t *page, lv_obj_t *list, bool outgoing, const char *te
 	lv_obj_set_user_data(bubble, (void *)(uintptr_t)outgoing);
 	return bubble;
 }
+lv_obj_t *bubble_text(lv_obj_t *bubble) { return lv_obj_get_child(bubble, -2); }       /* before its time */
 /* A message's state where its time goes (stock FPMessaging): "Not sent" in the alert colour, "Sending..." as the
  * time itself. */
 void bubble_set_state(lv_obj_t *bubble, const char *state, const char *time, bool alert)

@@ -7,6 +7,7 @@
 #include "flipui.h"
 #include "saved_list.h"
 #include "web.h"
+#include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -32,11 +33,12 @@ static struct {
 	bool minimized;                         /* its page was left for Home: kept until it is closed, and what Browser opens */
 	int loading, tabs, zoom;
 	char title[STATION_NAME_MAX + 1], address[FWEB_TEXT], wanted[FWEB_TEXT];
+	int wanted_file;                        /* a file to open, WANTED its name; -1: WANTED is an address */
 	lv_timer_t *keep, *rest, *move;
 	int x, y, held; long long held_since, moved_at;
 	bool sounds, speaks;                    /* something plays; it has a stream of flip-audiod for it */
 	struct web_media media;
-} web = {.fd = -1, .memory = -1, .zoom = 100, .x = FWEB_WIDTH / 2, .y = FWEB_HEIGHT / 3};
+} web = {.fd = -1, .memory = -1, .wanted_file = -1, .zoom = 100, .x = FWEB_WIDTH / 2, .y = FWEB_HEIGHT / 3};
 static struct extension { int is; char id[128], name[80]; } extensions[EXTENSIONS_MAX];
 static int extension_count = -1;               /* -1: not told yet */
 static int asking;                            /* the number of the question that is open */
@@ -54,6 +56,30 @@ static bool say(uint32_t type, int a, int b, int c, const char *text)
 	if (text) snprintf(m.text, sizeof m.text, "%s", text);
 	return web.fd >= 0 && send(web.fd, &m, sizeof m, MSG_NOSIGNAL | MSG_DONTWAIT) == sizeof m;
 }
+static bool say_with(uint32_t type, const char *text, int given)       /* with a descriptor; it stays the caller's to close */
+{
+	char room[CMSG_SPACE(sizeof given)] = "";
+	struct fweb_message m = {.magic = FWEB_MAGIC, .type = type, .a = 1};
+	struct msghdr h = {.msg_iov = &(struct iovec){&m, sizeof m}, .msg_iovlen = 1, .msg_control = room, .msg_controllen = sizeof room};
+	struct cmsghdr *c = CMSG_FIRSTHDR(&h);
+	if (text) snprintf(m.text, sizeof m.text, "%s", text);
+	c->cmsg_level = SOL_SOCKET; c->cmsg_type = SCM_RIGHTS; c->cmsg_len = CMSG_LEN(sizeof given);
+	memcpy(CMSG_DATA(c), &given, sizeof given);
+	return web.fd >= 0 && sendmsg(web.fd, &h, MSG_NOSIGNAL | MSG_DONTWAIT) == sizeof m;
+}
+/* What is wanted next: an address or words, a file (FILE, its descriptor, now the browser's), or nothing (NULL). */
+static void want(const char *text, int file)
+{
+	if (web.wanted_file >= 0) close(web.wanted_file);
+	web.wanted_file = file; snprintf(web.wanted, sizeof web.wanted, "%s", text ? text : "");
+}
+static void open_wanted(void)
+{
+	if (!web.ready || !web.wanted[0]) return;
+	if (web.wanted_file >= 0) say_with(FWEB_OPEN_FILE, web.wanted, web.wanted_file); else say(FWEB_OPEN, 0, 0, 0, web.wanted);
+	want(NULL, -1);
+}
+static bool on_file(void) { return !strncmp(web.address, "file:", 5); }          /* the browser's own copy: nothing to keep or send */
 /* The page is what is looked at; its extensions and the account are asked for and changed while it is not, and it may be heard */
 static bool lit(void) { return plat_screen_on() && !plat_lid_closed(); }
 static bool heard(void) { return web.sounds || web.media.state == FWEB_MEDIA_PLAYS; }
@@ -97,7 +123,7 @@ static void let_go(void)                       /* of a program that has ended, o
 static void end(void) { if (web.resting) say(FWEB_REST, 0, 0, 0, NULL); say(FWEB_CLOSE, 0, 0, 0, NULL); let_go(); }
 static void failed(void)
 {
-	if (web.minimized && !web.page && web.address[0]) snprintf(web.wanted, sizeof web.wanted, "%s", web.address);     /* loaded again when it is opened */
+	if (web.minimized && !web.page && web.address[0]) want(web.address, -1);     /* loaded again when it is opened */
 	let_go(); web.failed = true; show();
 }
 static void start(void);
@@ -169,13 +195,7 @@ static void speaker(void)
 {
 	int stream = plat_audio_stream(48000, 2);
 	if (stream < 0) return;
-	char room[CMSG_SPACE(sizeof stream)] = "";
-	struct fweb_message m = {.magic = FWEB_MAGIC, .type = FWEB_SPEAKER, .a = 1};
-	struct msghdr h = {.msg_iov = &(struct iovec){&m, sizeof m}, .msg_iovlen = 1, .msg_control = room, .msg_controllen = sizeof room};
-	struct cmsghdr *c = CMSG_FIRSTHDR(&h);
-	c->cmsg_level = SOL_SOCKET; c->cmsg_type = SCM_RIGHTS; c->cmsg_len = CMSG_LEN(sizeof stream);
-	memcpy(CMSG_DATA(c), &stream, sizeof stream);
-	web.speaks = sendmsg(web.fd, &h, MSG_NOSIGNAL | MSG_DONTWAIT) == sizeof m;
+	web.speaks = say_with(FWEB_SPEAKER, NULL, stream);
 	close(stream);
 }
 /* It gets the loudspeaker unless something else has it. Music gives way to what a page plays, not to a page's beep. */
@@ -254,7 +274,7 @@ static void web_events(int fd, short events, void *user)
 		switch (m.type) {
 		case FWEB_READY:
 			web.ready = true;
-			if (web.wanted[0]) { say(FWEB_OPEN, 0, 0, 0, web.wanted); web.wanted[0] = 0; }
+			open_wanted();
 			say(FWEB_POINT, web.x, web.y, 1, NULL); show();
 			say(FWEB_EXTENSION_DO, FWEB_LIST, 0, 0, NULL);
 			if (web_account_seen()) say(FWEB_ACCOUNT_DO, FWEB_ACCOUNT_TELL, 0, 0, NULL);
@@ -344,7 +364,7 @@ static void option_bookmarks(void *user) { (void)user; if (web.home) page_reveal
 static void option_in(void *user) { (void)user; zoom(1); }
 static void option_out(void *user) { (void)user; zoom(-1); }
 static void option_minimize(void *user) { (void)user; shell_home(); }
-static void option_close(void *user) { (void)user; web.wanted[0] = 0; web.closing = true; end(); show(); closed_now(NULL); }
+static void option_close(void *user) { (void)user; want(NULL, -1); web.closing = true; end(); show(); closed_now(NULL); }
 #define LEAVING {LV_SYMBOL_DOWN, "Minimize", option_minimize}, {LV_SYMBOL_CLOSE, "Close browser", option_close}
 /* End asks which; End once more is Home as everywhere, the page minimized. */
 static bool web_end(page_t *p)
@@ -363,7 +383,7 @@ static void web_options(page_t *p)
 	items[n++] = (struct page_option){LV_SYMBOL_KEYBOARD, "Address", option_address};
 	items[n++] = (struct page_option){web.loading ? LV_SYMBOL_CLOSE : LV_SYMBOL_REFRESH, web.loading ? "Stop" : "Reload", option_load};
 	if (web.forward) items[n++] = (struct page_option){LV_SYMBOL_RIGHT, "Forward", option_forward};
-	if (web.address[0]) {
+	if (web.address[0] && !on_file()) {
 		bool has = bookmarked(web.address);
 		items[n++] = (struct page_option){has ? LV_SYMBOL_MINUS : LV_SYMBOL_PLUS, has ? "Remove bookmark" : "Add bookmark", option_bookmark};
 	}
@@ -377,8 +397,8 @@ static void web_options(page_t *p)
 	items[n++] = (struct page_option){LV_SYMBOL_LOOP, "Mozilla account", web_account_open};
 	items[n++] = (struct page_option){LV_SYMBOL_PLUS, "Zoom in", option_in};
 	items[n++] = (struct page_option){LV_SYMBOL_MINUS, "Zoom out", option_out};
-	if (web.address[0]) items[n++] = (struct page_option){LV_SYMBOL_UPLOAD, "Share", option_share};
-	if (web.address[0] && web_account_signed_in()) items[n++] = (struct page_option){LV_SYMBOL_UPLOAD, "Send to device", web_account_send};
+	if (web.address[0] && !on_file()) items[n++] = (struct page_option){LV_SYMBOL_UPLOAD, "Share", option_share};
+	if (web.address[0] && !on_file() && web_account_signed_in()) items[n++] = (struct page_option){LV_SYMBOL_UPLOAD, "Send to device", web_account_send};
 	items[n++] = leaving[0]; items[n++] = leaving[1];
 	page_options(items, n, NULL);
 }
@@ -410,18 +430,17 @@ static void web_hidden(page_t *p) { (void)p; sight(); }
 static void web_closed(page_t *p)
 {
 	(void)p; web.page = NULL; web.closing = false; web.picture = web.spinner = web.line = web.error = NULL;
-	if (web.failed || (!web.address[0] && !heard())) { web.wanted[0] = 0; end(); }
+	if (web.failed || (!web.address[0] && !heard())) { want(NULL, -1); end(); }
 	else if (shell_returning_home()) { web.minimized = true; sight(); }
 	else { sight(); timer_once(&web.keep, KEEP_MS, keep_over, NULL); }
 	web.failed = false;
 	free(web.pixels); web.pixels = NULL;
 	if (web.drawn) { web.drawn = false; say(FWEB_POINT, web.x, web.y, 1, NULL); }     /* a new picture for the next page */
 }
-/* The page, on ADDRESS (or words to search for), or as it was (NULL). */
-void web_view(const char *address)
+/* The page, on what is wanted, or as it was. */
+static void view(void)
 {
-	if (address) snprintf(web.wanted, sizeof web.wanted, "%s", address);
-	if (web.ready && web.wanted[0]) { say(FWEB_OPEN, 0, 0, 0, web.wanted); web.wanted[0] = 0; }
+	open_wanted();
 	if (web.page) { if (page_top() != web.page) page_reveal(web.page); if (web.failed) start(); show(); return; }
 	if (!(web.pixels = malloc(FWEB_BYTES))) { shell_toast("Memory unavailable"); return; }
 	page_t *p = page_push("Browser");
@@ -437,6 +456,18 @@ void web_view(const char *address)
 	web.spinner = page_loading(p->root); lv_obj_center(web.spinner);
 	web.error = page_text_role(page_label(p->root, "Browser stopped", NULL), PAGE_TEXT_CENTRED); lv_obj_center(web.error);
 	web.drawn = false; start(); web_shown(p);
+}
+void web_view(const char *address) { if (address) want(address, -1); view(); }
+bool web_shows(const char *name)
+{
+	static const char *const kinds[] = {"html", "htm", "xhtml", "xht", "pdf", "svg", "xml", "json", "avif", NULL};
+	return files_any_extension(name, kinds) && apps_offers(web_open);
+}
+void web_file(const char *path, const char *name)
+{
+	int file = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK); const char *last = strrchr(name, '/');
+	if (file < 0) { shell_toast("File unavailable"); return; }
+	want(last ? last + 1 : name, file); view();
 }
 static void address_typed(void *user, const char *text)
 {

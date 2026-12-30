@@ -1,6 +1,8 @@
 /* Keypad Camera: native IPC frames, exclusive shutter and bounded lifecycle.
  * A shutter that was sent is finished whatever happens to the page (Back, End, lid, call, destruction): the
- * route to the owner stays open, nothing new is started over it, and its outcome is shown exactly once. */
+ * route to the owner stays open, nothing new is started over it, and its outcome is shown exactly once.
+ * Two places to look at it, one session each: the Camera page, and with the lid closed the outer display
+ * (camera_outer_*), which has a small view and no menu. */
 #define _GNU_SOURCE
 #include "../tools/flip-ui-hook.h"
 #include "flipui.h"
@@ -29,10 +31,17 @@
 #ifndef CAMERA_IDLE_MS
 #define CAMERA_IDLE_MS 120000    /* without a key press the camera is released and the previous page returns */
 #endif
+#ifndef CAMERA_OUTER_MS
+#define CAMERA_OUTER_MS 30000    /* the same on the outer display, where a bump may have opened it */
+#endif
+#define CAMERA_SAID_MS 1500      /* "Saved" over the outer view */
+#define OUTER_VIEW_H 128u
+#define OUTER_VIEW_W (OUTER_VIEW_H*3/4)
 struct camera {
     struct camera *next;page_t *page;int fd,memory,pid;
+    bool outer;lv_obj_t *stage;       /* what it is drawn in: the page's root, or the outer display's view; NULL: gone */
     bool ready,saving,finishing,wanted,closing,open_gallery;unsigned shot;
-    lv_timer_t *finish,*idle,*blink;
+    lv_timer_t *finish,*idle,*blink,*said;
     char last[256];                   /* the photo this session saved last: one key away */
     void *shared;uint8_t *pixels;lv_image_dsc_t image;
     lv_obj_t *picture,*spinner,*error;
@@ -40,29 +49,47 @@ struct camera {
 static struct camera *cameras;
 static void start(struct camera *c);
 static void start_waiting(void);
+static struct camera *camera_outer(void);
+/* It is in front, on a display that is lit for it. */
+static bool seen(const struct camera *c) {return c->stage && (c->outer?plat_lid_closed():page_top()==c->page && !plat_lid_closed());}
 static void cancel(lv_timer_t **timer) {if(*timer){lv_timer_delete(*timer);*timer=NULL;}}
 static void free_camera(struct camera *c)
 {
     struct camera **link=&cameras;while(*link && *link!=c)link=&(*link)->next;
     if(*link)*link=c->next;
-    cancel(&c->finish);cancel(&c->idle);cancel(&c->blink);
+    cancel(&c->finish);cancel(&c->idle);cancel(&c->blink);cancel(&c->said);
     free(c->pixels);free(c);
 }
 /* The outcome of a shot: said once, and only where it can be seen (an open lid). */
 enum {SHOT_SAVED=1,SHOT_FAILED,SHOT_UNKNOWN,SHOT_FULL};
 static int unseen;
+static const char *shot_text(int shot) {return shot==SHOT_SAVED?"Saved":shot==SHOT_FAILED?"Photo not saved":shot==SHOT_FULL?"Storage full":"Photo not confirmed";}
 static void present(void)
 {
     if(!unseen || plat_lid_closed())return;
     int shot=unseen;unseen=0;
-    shell_toast_outcome(shot==SHOT_SAVED?"Saved":shot==SHOT_FAILED?"Photo not saved":shot==SHOT_FULL?"Storage full":"Photo not confirmed");
+    shell_toast_outcome(shot_text(shot));
 }
-static void announce(int status)
+static int shot_of(int status)
 {
     /* The owner reports a shot whose producer ended or never answered with these two: the photo may exist. */
-    unseen=!status?SHOT_SAVED:status==ETIMEDOUT || status==ECHILD || status==EINPROGRESS?SHOT_UNKNOWN:status==ENOSPC?SHOT_FULL:SHOT_FAILED;present();
+    return !status?SHOT_SAVED:status==ETIMEDOUT || status==ECHILD || status==EINPROGRESS?SHOT_UNKNOWN:status==ENOSPC?SHOT_FULL:SHOT_FAILED;
 }
-static void outcome(struct camera *c,int status) {if(c->saving){c->saving=false;announce(status);}}
+static void announce(int status) {unseen=shot_of(status);present();}
+static void said_over(lv_timer_t *timer) {struct camera *c=lv_timer_get_user_data(timer);c->said=NULL;if(c->stage)outer_view_say("");}
+static void outcome(struct camera *c,int status)
+{
+    if(!c->saving)return;
+    c->saving=false;
+    if(!c->outer || !c->stage){announce(status);return;}
+    outer_view_say(shot_text(shot_of(status)));timer_once(&c->said,CAMERA_SAID_MS,said_over,c);
+}
+/* "Camera unavailable", or no longer. */
+static void failed(struct camera *c,bool now)
+{
+    if(c->outer){if(now){cancel(&c->said);outer_view_say("Camera unavailable");}return;}
+    if(now)lv_obj_remove_flag(c->error,LV_OBJ_FLAG_HIDDEN);else lv_obj_add_flag(c->error,LV_OBJ_FLAG_HIDDEN);
+}
 /* A shot that outlived an earlier GUI left its outcome with the owner: shown once by the next one. */
 void camera_recover(void);
 void camera_recover(void)
@@ -82,7 +109,7 @@ static void release(struct camera *c)
 {
     cancel(&c->finish);cancel(&c->idle);cancel(&c->blink);c->finishing=false;
     outcome(c,ECHILD);                                 /* still unsettled here: nobody is left to tell us */
-    if(c->page)page_loading_active(c->spinner,false);
+    if(c->stage)page_loading_active(c->spinner,false);
     c->ready=false;c->open_gallery=false;c->closing=c->pid>0;
     if(c->fd>=0) {
         struct fcam_message message={.magic=FCAM_MAGIC,.type=FCAM_CLOSE};
@@ -103,7 +130,7 @@ static void stop(struct camera *c)
 {
     cancel(&c->idle);cancel(&c->blink);
     if(!c->saving || c->fd<0){release(c);return;}
-    if(c->page)page_loading_active(c->spinner,false);
+    if(c->stage)page_loading_active(c->spinner,false);
     c->ready=false;c->open_gallery=false;
     if(!c->finishing) {
         c->finishing=true;
@@ -114,9 +141,10 @@ static void stop(struct camera *c)
 static void blink_expired(lv_timer_t *timer)
 {
     struct camera *c=lv_timer_get_user_data(timer);c->blink=NULL;
-    if(c->page && c->saving && !c->finishing)lv_obj_remove_flag(c->picture,LV_OBJ_FLAG_HIDDEN);   /* the captured view, held */
+    if(c->stage && c->saving && !c->finishing)lv_obj_remove_flag(c->picture,LV_OBJ_FLAG_HIDDEN);   /* the captured view, held */
 }
 static void idle_expired(lv_timer_t *timer);
+static void outer_close(struct camera *c);
 static void idle_arm(struct camera *c,unsigned wait)
 {
     timer_once(&c->idle,wait,idle_expired,c);
@@ -125,12 +153,14 @@ static void idle_expired(lv_timer_t *timer)
 {
     struct camera *c=lv_timer_get_user_data(timer);c->idle=NULL;
     if(c->saving){idle_arm(c,1000);return;}            /* the save completes first */
-    if(c->page && page_top()==c->page)page_pop();       /* releases the camera through the page's own ending */
+    if(c->outer)outer_close(c);
+    else if(c->page && page_top()==c->page)page_pop();  /* releases the camera through the page's own ending */
 }
 static void unavailable(struct camera *c)
 {
     c->wanted=false;outcome(c,ECHILD);release(c);
-    if(c->page){page_loading_active(c->spinner,false);lv_obj_add_flag(c->picture,LV_OBJ_FLAG_HIDDEN);lv_obj_remove_flag(c->error,LV_OBJ_FLAG_HIDDEN);}
+    if(c->stage){page_loading_active(c->spinner,false);lv_obj_add_flag(c->picture,LV_OBJ_FLAG_HIDDEN);failed(c,true);}
+    if(c->outer && c->stage)idle_arm(c,2*CAMERA_SAID_MS);         /* read, then the clock again */
 }
 /* Left: the photo just taken, in the viewer (previous and next from there); the collection before any shot or
  * when that photo is gone. */
@@ -145,28 +175,45 @@ static void exited(int status,void *user)
     struct camera *c=user;c->pid=0;c->closing=false;
     if(c->fd>=0)camera_events(c->fd,0,c);              /* what it said before it ended, before it is judged */
     if(c->fd>=0) {if(c->saving || c->wanted || !WIFEXITED(status) || WEXITSTATUS(status))unavailable(c);else release(c);}
-    if(!c->page)free_camera(c);
+    if(!c->stage)free_camera(c);
     start_waiting();
 }
 static bool send_command(struct camera *c,unsigned type,unsigned sequence)
 {
-    struct fcam_message message={.magic=FCAM_MAGIC,.type=type,.sequence=sequence};
+    struct fcam_message message={.magic=FCAM_MAGIC,.type=type,.sequence=sequence,.status=type==FCAM_SHUTTER && c->outer?FCAM_TURNED:0};
     return c->fd>=0 && send(c->fd,&message,sizeof message,MSG_NOSIGNAL|MSG_DONTWAIT)==sizeof message;
 }
-static void frame_ready(struct camera *c)
+/* The frame as the outer display shows it: small; turned over, since a closed lid holds
+ * the lens upside down, and mirrored, since the person is in front of it. Both together: top and bottom change places. */
+static void outer_frame(uint32_t *to,const uint32_t *source)
 {
-    c->ready=true;page_loading_active(c->spinner,false);lv_obj_add_flag(c->error,LV_OBJ_FLAG_HIDDEN);
+    for(unsigned y=0;y<OUTER_VIEW_H;y++) {
+        const uint32_t *one=source+(OUTER_VIEW_H-1-y)*FCAM_HEIGHT/OUTER_VIEW_H*FCAM_WIDTH,*two=one+FCAM_WIDTH;
+        for(unsigned x=0;x<OUTER_VIEW_W;x++) {
+            unsigned at=x*FCAM_WIDTH/OUTER_VIEW_W;uint32_t odd=0,even=0;
+            const uint32_t four[4]={one[at],one[at+1],two[at],two[at+1]};
+            for(unsigned i=0;i<4;i++){even+=four[i]&0xff00ffu;odd+=four[i]>>8&0xffu;}
+            to[y*OUTER_VIEW_W+x]=(even>>2&0xff00ffu)|(odd>>2&0xffu)<<8;
+        }
+    }
+}
+static void frame_ready(struct camera *c,const void *frame)
+{
+    if(c->outer)outer_frame((uint32_t *)c->pixels,frame);else memcpy(c->pixels,frame,FCAM_BYTES);
+    c->ready=true;page_loading_active(c->spinner,false);failed(c,false);
     lv_obj_remove_flag(c->picture,LV_OBJ_FLAG_HIDDEN);lv_image_set_src(c->picture,&c->image);
-    lv_obj_update_layout(c->page->root);
-    int height=lv_obj_get_content_height(c->page->root),width=lv_obj_get_content_width(c->page->root);
-    if(height>width*4/3)height=width*4/3;
-    lv_obj_set_size(c->picture,height*3/4,height);lv_image_set_inner_align(c->picture,LV_IMAGE_ALIGN_STRETCH);lv_obj_center(c->picture);
+    if(!c->outer) {
+        lv_obj_update_layout(c->stage);
+        int height=lv_obj_get_content_height(c->stage),width=lv_obj_get_content_width(c->stage);
+        if(height>width*4/3)height=width*4/3;
+        lv_obj_set_size(c->picture,height*3/4,height);lv_image_set_inner_align(c->picture,LV_IMAGE_ALIGN_STRETCH);lv_obj_center(c->picture);
+    }
     lv_obj_invalidate(c->picture);softkeys(c);
 }
 static void camera_events(int fd,short events,void *user)
 {
     struct camera *c=user;
-    if(!c->finishing && (!c->page || page_top()!=c->page || plat_lid_closed())){c->wanted=false;stop(c);if(!c->finishing)return;}
+    if(!c->finishing && !seen(c)){c->wanted=false;stop(c);if(!c->finishing)return;}
     bool broken=false;
     for(unsigned i=0;i<8;i++) {
         struct fcam_message message;ssize_t n=recv(fd,&message,sizeof message,MSG_DONTWAIT|MSG_TRUNC);
@@ -175,7 +222,7 @@ static void camera_events(int fd,short events,void *user)
         if(message.type==FCAM_READY)continue;
         if(message.type==FCAM_FRAME) {
             if(c->finishing)continue;                  /* nobody is looking: no ACK, the producer waits; the shot does not */
-            if(!c->saving){memcpy(c->pixels,c->shared,FCAM_BYTES);frame_ready(c);}   /* the captured view stays while it is saved */
+            if(!c->saving)frame_ready(c,c->shared);   /* the captured view stays while it is saved */
             /* The other end may already be gone with an outcome still queued behind this frame: read on. */
             if(!send_command(c,FCAM_ACK,message.sequence))broken=true;
         } else if(message.type==FCAM_SAVED && c->saving && message.sequence==c->shot) {
@@ -191,15 +238,16 @@ static void camera_events(int fd,short events,void *user)
 }
 static void start(struct camera *c)
 {
-    if(!c->page || !c->wanted || c->pid || plat_lid_closed() || apps_call_in_progress() || page_top()!=c->page)return;
+    if(!c->wanted || c->pid || apps_call_in_progress() || !seen(c))return;
     for(struct camera *other=cameras;other;other=other->next)if(other->pid)return;
-    lv_obj_add_flag(c->error,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(c->picture,LV_OBJ_FLAG_HIDDEN);
+    failed(c,false);lv_obj_add_flag(c->picture,LV_OBJ_FLAG_HIDDEN);
     page_loading_active(c->spinner,true);softkeys(c);
     const char *fixture=getenv("FLIPUI_CAMERA_FRAME");
     if(fixture) {
-        FILE *f=fopen(fixture,"rb");bool loaded=f && fread(c->pixels,1,FCAM_BYTES,f)==FCAM_BYTES;
+        FILE *f=fopen(fixture,"rb");void *frame=malloc(FCAM_BYTES);bool loaded=f && frame && fread(frame,1,FCAM_BYTES,f)==FCAM_BYTES;
         if(f)fclose(f);
-        if(loaded)frame_ready(c);else unavailable(c);return;
+        if(loaded)frame_ready(c,frame);else unavailable(c);
+        free(frame);return;
     }
     char *const owner[]={"flip-camera","3","4",NULL};
     int pid=plat_owner_start(CAMERA_OWNER,owner,!strcmp(CAMERA_OWNER,"/usr/local/sbin/flip-camera"),FCAM_BYTES,&c->fd,&c->memory,&c->shared);   /* a test's own owner runs itself */
@@ -210,33 +258,78 @@ static void start(struct camera *c)
 }
 static void start_waiting(void)
 {
-    for(struct camera *c=cameras;c;c=c->next)if(c->page && c->wanted && !c->pid && page_top()==c->page){start(c);return;}
+    for(struct camera *c=cameras;c;c=c->next)if(c->wanted && !c->pid && seen(c)){start(c);return;}
 }
-static void shown(page_t *p) {
-    struct camera *c=p->ctx;c->wanted=true;idle_arm(c,CAMERA_IDLE_MS);present();
-    if(!c->ready){lv_obj_add_flag(c->error,LV_OBJ_FLAG_HIDDEN);page_loading_active(c->spinner,true);softkeys(c);}
+static void look(struct camera *c)
+{
+    c->wanted=true;idle_arm(c,c->outer?CAMERA_OUTER_MS:CAMERA_IDLE_MS);
+    if(!c->ready){failed(c,false);page_loading_active(c->spinner,true);softkeys(c);}
     start(c);
 }
+static void shown(page_t *p) {present();look(p->ctx);}
 static void hidden(page_t *p) {struct camera *c=p->ctx;c->wanted=false;stop(c);}
-static void destroyed(page_t *p) {struct camera *c=p->ctx;lv_image_set_src(c->picture,NULL);c->page=NULL;c->wanted=false;stop(c);if(!c->pid)free_camera(c);}
+static void gone(struct camera *c) {lv_image_set_src(c->picture,NULL);c->page=NULL;c->stage=NULL;c->wanted=false;stop(c);if(!c->pid)free_camera(c);}
+static void destroyed(page_t *p) {gone(p->ctx);}
 static void gallery(page_t *p) {struct camera *c=p->ctx;if(c->saving)c->open_gallery=true;else view(c);}
-static bool camera_key(page_t *p,int code)
+static void shoot(struct camera *c)
 {
-    struct camera *c=p->ctx;
-    if(c->idle)idle_arm(c,CAMERA_IDLE_MS);             /* any key is the user being there */
-    if(code!=K_OK && code!=K_CAMERA)return false;
-    if(c->saving)return true;
-    if(!c->ready){if(!c->wanted)shown(p);return true;}
-    if(getenv("FLIPUI_CAMERA_FRAME")){shell_toast_outcome("Saved");return true;}
+    if(c->saving)return;
+    if(!c->ready){if(!c->wanted)look(c);return;}
+    if(getenv("FLIPUI_CAMERA_FRAME")){c->saving=true;outcome(c,0);return;}
     c->shot++;if(!c->shot)c->shot++;
-    if(!send_command(c,FCAM_SHUTTER,c->shot)){unavailable(c);return true;}
+    if(!send_command(c,FCAM_SHUTTER,c->shot)){unavailable(c);return;}
     /* At once: the view goes dark for a moment, then holds what was captured under the shared loader until the
      * outcome. Nothing here waits for the camera. */
     c->saving=true;page_loading_active(c->spinner,true);softkeys(c);
     lv_obj_add_flag(c->picture,LV_OBJ_FLAG_HIDDEN);
     if(!timer_once(&c->blink,CAMERA_BLINK_MS,blink_expired,c))lv_obj_remove_flag(c->picture,LV_OBJ_FLAG_HIDDEN);
-    return true;
 }
+static bool camera_key(page_t *p,int code)
+{
+    struct camera *c=p->ctx;
+    if(c->idle)idle_arm(c,CAMERA_IDLE_MS);             /* any key is the user being there */
+    if(code!=K_OK && code!=K_CAMERA)return false;
+    shoot(c);return true;
+}
+static struct camera *camera_new(void)
+{
+    struct camera *c=calloc(1,sizeof *c);
+    if(c && !(c->pixels=malloc(FCAM_BYTES))){free(c);c=NULL;}
+    if(!c){shell_toast("Memory unavailable");return NULL;}
+    c->fd=c->memory=-1;c->next=cameras;cameras=c;
+    return c;
+}
+/* A picture of frames of W x H, shown SHOWN_W x SHOWN_H, and what stands there until the first one. */
+static void camera_dress(struct camera *c,unsigned w,unsigned h,int shown_w,int shown_h)
+{
+    c->image.header.magic=LV_IMAGE_HEADER_MAGIC;c->image.header.cf=LV_COLOR_FORMAT_XRGB8888;
+    c->image.header.w=w;c->image.header.h=h;c->image.header.stride=w*4;
+    c->image.data=c->pixels;c->image.data_size=w*h*4;
+    c->picture=page_picture(c->stage,shown_w,shown_h,NULL,false);lv_obj_center(c->picture);lv_obj_add_flag(c->picture,LV_OBJ_FLAG_HIDDEN);
+    c->spinner=page_loading(c->stage);lv_obj_center(c->spinner);
+}
+/* ---- on the outer display: the lid is closed, and the side keys are all there is */
+static struct camera *camera_outer(void) {for(struct camera *c=cameras;c;c=c->next)if(c->outer && c->stage)return c;return NULL;}
+static void outer_close(struct camera *c)
+{
+    lv_obj_t *stage=c->stage;
+    outer_view_say("");gone(c);lv_obj_clean(stage);
+    shell_outer_wake();                                /* the clock again, for its own time */
+}
+bool camera_outer_open(void) {return camera_outer();}
+void camera_outer_toggle(void)
+{
+    if(camera_outer()){outer_close(camera_outer());return;}
+    if(!plat_lid_closed() || !plat_outer_display() || apps_call_in_progress() || alerts_foreground())return;
+    media_interrupt();
+    struct camera *c=camera_new();if(!c)return;
+    c->outer=true;c->stage=outer_view();
+    if(!c->stage){free_camera(c);return;}
+    camera_dress(c,OUTER_VIEW_W,OUTER_VIEW_H,OUTER_VIEW_W,OUTER_VIEW_H);
+    look(c);
+}
+void camera_outer_shoot(void) {struct camera *c=camera_outer();if(!c)return;idle_arm(c,CAMERA_OUTER_MS);shoot(c);}
+bool camera_outer_draw(void) {return camera_outer() && outer_view();}
 bool camera_foreground(void)
 {
     for(struct camera *c=cameras;c;c=c->next)if(c->page && page_top()==c->page && (c->wanted||c->ready||c->saving))return true;
@@ -245,10 +338,12 @@ bool camera_foreground(void)
 void camera_interrupt(void)
 {
     for(struct camera *c=cameras;c;c=c->next){c->wanted=false;stop(c);}
+    if(camera_outer())outer_close(camera_outer());
 }
 void camera_lid(bool closed)
 {
-    if(closed){camera_interrupt();return;}
+    camera_interrupt();
+    if(closed)return;
     present();
     for(struct camera *c=cameras;c;c=c->next)if(c->page && page_top()==c->page)shown(c->page);
 }
@@ -257,25 +352,17 @@ void camera_open(void)
     if(apps_call_in_progress()){shell_toast("Call in progress");return;}
     camera_recover();
     for(struct camera *c=cameras;c;c=c->next)if(c->page){page_reveal(c->page);shown(c->page);return;}
-    media_interrupt();struct camera *c=calloc(1,sizeof *c);
-    if(!c)return;
-    c->fd=c->memory=-1;c->pixels=malloc(FCAM_BYTES);
-    if(!c->pixels){free(c);shell_toast("Memory unavailable");return;}
-    c->page=page_push("Camera");if(!c->page){free(c->pixels);free(c);return;}
+    media_interrupt();struct camera *c=camera_new();if(!c)return;
+    c->page=page_push("Camera");if(!c->page){free_camera(c);return;}
     page_set_fullscreen(c->page,true);
-    c->next=cameras;cameras=c;c->page->ctx=c;c->page->on_key=camera_key;c->page->on_destroy=destroyed;
+    c->stage=c->page->root;c->page->ctx=c;c->page->on_key=camera_key;c->page->on_destroy=destroyed;
     c->page->on_show=shown;c->page->on_hide=hidden;c->page->on_left=gallery;
-    lv_obj_set_layout(c->page->root,LV_LAYOUT_NONE);lv_obj_remove_flag(c->page->root,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_layout(c->stage,LV_LAYOUT_NONE);lv_obj_remove_flag(c->stage,LV_OBJ_FLAG_SCROLLABLE);
     page_flush(c->page);page_picture_surface(c->page,true);
-    c->image.header.magic=LV_IMAGE_HEADER_MAGIC;c->image.header.cf=LV_COLOR_FORMAT_XRGB8888;
-    c->image.header.w=FCAM_WIDTH;c->image.header.h=FCAM_HEIGHT;c->image.header.stride=FCAM_WIDTH*4;
-    c->image.data=c->pixels;c->image.data_size=FCAM_BYTES;
-    lv_obj_update_layout(c->page->root);int height=lv_obj_get_content_height(c->page->root),width=lv_obj_get_content_width(c->page->root);
+    lv_obj_update_layout(c->stage);int height=lv_obj_get_content_height(c->stage),width=lv_obj_get_content_width(c->stage);
     if(height>width*4/3)height=width*4/3;
-    width=height*3/4;
-    c->picture=page_picture(c->page->root,width,height,NULL,false);lv_obj_center(c->picture);lv_obj_add_flag(c->picture,LV_OBJ_FLAG_HIDDEN);
-    c->spinner=page_loading(c->page->root);lv_obj_center(c->spinner);
-    c->error=page_label(c->page->root,"Camera unavailable",NULL);lv_obj_center(c->error);lv_obj_add_flag(c->error,LV_OBJ_FLAG_HIDDEN);
+    camera_dress(c,FCAM_WIDTH,FCAM_HEIGHT,height*3/4,height);
+    c->error=page_label(c->stage,"Camera unavailable",NULL);lv_obj_center(c->error);lv_obj_add_flag(c->error,LV_OBJ_FLAG_HIDDEN);
     page_text_role(c->error,PAGE_TEXT_CENTRED);
     shown(c->page);
 }

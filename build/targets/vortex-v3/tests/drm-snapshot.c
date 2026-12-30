@@ -1,4 +1,4 @@
-/* Read the current XRGB8888 scanout without taking DRM master (run as root).
+/* Read the current scanout (XRGB8888, or the outer panel's RGB565) without taking DRM master (run as root).
  * Only capture synthetic screens: this reads whatever is currently displayed. */
 #define _GNU_SOURCE
 #include <xf86drm.h>
@@ -21,7 +21,7 @@ int main(int argc, char **argv)
     for (int i = 0; i < res->count_crtcs; i++) {
         drmModeCrtc *crtc = drmModeGetCrtc(fd, res->crtcs[i]);
         drmModeFB2 *fb = crtc && crtc->buffer_id ? drmModeGetFB2(fd, crtc->buffer_id) : NULL;
-        if (fb && fb->pixel_format == DRM_FORMAT_XRGB8888 && fb->handles[0]) {
+        if (fb && (fb->pixel_format == DRM_FORMAT_XRGB8888 || fb->pixel_format == DRM_FORMAT_RGB565) && fb->handles[0]) {
             struct drm_mode_map_dumb map = {.handle = fb->handles[0]};
             size_t size = (size_t)fb->pitches[0] * fb->height;
             if (!drmIoctl(fd, DRM_IOCTL_MODE_MAP_DUMB, &map)) {
@@ -31,7 +31,9 @@ int main(int argc, char **argv)
                     for (uint32_t y = 0; y < fb->height; y++) {
                         uint32_t *row = (uint32_t *)(pixels + y * fb->pitches[0]);
                         for (uint32_t x = 0; x < fb->width; x++) {
-                            uint8_t rgb[] = {row[x] >> 16, row[x] >> 8, row[x]};
+                            uint32_t v = row[fb->pixel_format == DRM_FORMAT_RGB565 ? x / 2 : x];
+                            if (fb->pixel_format == DRM_FORMAT_RGB565) { v = v >> (x % 2 * 16) & 0xffff; v = (v >> 11) << 19 | (v >> 5 & 63) << 10 | (v & 31) << 3; }
+                            uint8_t rgb[] = {v >> 16, v >> 8, v};
                             if (fwrite(rgb, 1, 3, stdout) != 3) goto unmap;
                         }
                     }

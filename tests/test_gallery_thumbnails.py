@@ -1,5 +1,6 @@
 """Real codec thumbnail geometry plus private, bounded and invalidated caches."""
 from contextlib import redirect_stdout
+import re
 import importlib.machinery
 import io
 import os
@@ -157,6 +158,11 @@ class SongPictures(unittest.TestCase):
         self.assertEqual(self.batch(40,'notes.txt')[0][2],'1')
         for side in (39,100,4096):
             with self.assertRaises(ValueError):M.thumbnails(TOKEN,[str(self.root/'song.mp3')],side)
+    def test_the_sizes_music_asks_for_are_made(self):
+        """The interface's tests stand in for flip-media: a size it refuses would show only on the phone."""
+        for name,define in (('music.c','NOW_PICTURE'),('outer_card.c','COVER')):
+            side=re.search(rf'#define {define} (\d+)',(ROOT/'build/gui'/name).read_text())
+            self.assertIn(int(side[1]),M.THUMB_SIDES,define)
     def test_mixed_sizes_share_one_byte_budget(self):
         os.environ['FLIP_FFMPEG']='/usr/bin/ffmpeg';row=self.batch(40,'song.mp3')[0];directory=Path(row[1]).parent
         for i in range(40):

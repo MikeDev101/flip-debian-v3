@@ -60,11 +60,12 @@ becomes a new component (or a parameter of one) used by every screen that has th
 | Picture surfaces | `page_picture`, `page_photo`, `page_mark` | the viewer, Camera, the E-Label pictograms |
 | Toast, busy, loading | `shell_toast`, `shell_toast_outcome`, `page_busy`, `page_loading`, `page_progress` | outcomes of saves and sends; operations a page owns ([busy-operations.md](busy-operations.md)); the shared loader ([shared-loading.md](shared-loading.md)) |
 | Share | `apps_share_file`, `apps_share_files`, `apps_share_text` | Gallery and the viewer, Files (recordings included), Forward, Contacts (vCard), Note, Music |
-| Outer-display card | `outer_card`, `outer_clock` | calls, alerts, messages, alarms, Now playing |
+| Outer-display card | `outer_card`, `outer_clock`, `outer_playing`, `outer_view` | calls, alerts, messages, alarms; what plays with its picture; the camera ([outer-display.md](outer-display.md)) |
 | Tabs | `page_tabs_strip`, `page_tabs_key` | Clock (Alarm, Timer, Stopwatch) |
 | Running time | `page_time_face`, `page_time_face_set` | Clock's Timer and Stopwatch: 48 px while it fits, 28 px beyond |
 | Page of text | `page_text_file`, `page_text_file_scroll` | Files' text viewer, Legal info: one 16 KB window in memory, cut at a line's end |
 | Volume panel | `page_volume_panel` | every volume key ([volume.md](volume.md)) |
+| Links and parts of a text | `page_text_links`, `link_choose`, `text_select_open` | conversations, received files ([links.md](links.md)); a new text with links uses these |
 | Symbols | `page_symbols` | `*` in any field and in the Terminal: stock's symbol table |
 
 `page_field_options` gives a field's Copy and Paste to its page's own Options; where the page's left key is free the

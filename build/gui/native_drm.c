@@ -22,6 +22,9 @@ struct native_buffer {
 	void *map;
 };
 
+enum { CONNECTOR_CRTC, CRTC_MODE, CRTC_ACTIVE, PLANE_FB, PLANE_CRTC, PLANE_X, PLANE_Y, PLANE_W, PLANE_H,
+	SOURCE_X, SOURCE_Y, SOURCE_W, SOURCE_H, PLANE_DAMAGE, PROPERTIES };
+
 struct native_drm {
 	int fd;
 	unsigned width;
@@ -32,6 +35,7 @@ struct native_drm {
 	uint32_t crtc;
 	uint32_t plane;
 	uint32_t mode_blob;
+	uint32_t property[PROPERTIES];
 
 	drmModeModeInfo mode;
 
@@ -73,20 +77,39 @@ static uint32_t property_id(
 	return id;
 }
 
-static int add_property(
-	struct native_drm *d, drmModeAtomicReq *req,
-	uint32_t object, uint32_t type,
-	const char *name, uint64_t value)
+/* The properties of a frame, looked up once: each lookup is an ioctl for every property of the object. */
+static const struct { const char *name; uint32_t type; } property[] = {
+	[CONNECTOR_CRTC] = {"CRTC_ID", DRM_MODE_OBJECT_CONNECTOR},
+	[CRTC_MODE] = {"MODE_ID", DRM_MODE_OBJECT_CRTC}, [CRTC_ACTIVE] = {"ACTIVE", DRM_MODE_OBJECT_CRTC},
+	[PLANE_FB] = {"FB_ID", DRM_MODE_OBJECT_PLANE}, [PLANE_CRTC] = {"CRTC_ID", DRM_MODE_OBJECT_PLANE},
+	[PLANE_X] = {"CRTC_X", DRM_MODE_OBJECT_PLANE}, [PLANE_Y] = {"CRTC_Y", DRM_MODE_OBJECT_PLANE},
+	[PLANE_W] = {"CRTC_W", DRM_MODE_OBJECT_PLANE}, [PLANE_H] = {"CRTC_H", DRM_MODE_OBJECT_PLANE},
+	[SOURCE_X] = {"SRC_X", DRM_MODE_OBJECT_PLANE}, [SOURCE_Y] = {"SRC_Y", DRM_MODE_OBJECT_PLANE},
+	[SOURCE_W] = {"SRC_W", DRM_MODE_OBJECT_PLANE}, [SOURCE_H] = {"SRC_H", DRM_MODE_OBJECT_PLANE},
+	[PLANE_DAMAGE] = {"FB_DAMAGE_CLIPS", DRM_MODE_OBJECT_PLANE},      /* the last one: a driver may not have it */
+};
+
+static uint32_t object_of(const struct native_drm *d, unsigned which)
 {
-	uint32_t id = property_id(d->fd, object, type, name);
+	return property[which].type == DRM_MODE_OBJECT_CONNECTOR ? d->connector :
+		property[which].type == DRM_MODE_OBJECT_CRTC ? d->crtc : d->plane;
+}
 
-	if (!id) {
-		fprintf(stderr, "DRM: missing property %s\n", name);
-		return -1;
+static int find_properties(struct native_drm *d)
+{
+	for (unsigned i = 0; i < PROPERTIES; i++) {
+		d->property[i] = property_id(d->fd, object_of(d, i), property[i].type, property[i].name);
+		if (!d->property[i] && i != PLANE_DAMAGE) {
+			fprintf(stderr, "DRM: missing property %s\n", property[i].name);
+			return -1;
+		}
 	}
+	return 0;
+}
 
-	return drmModeAtomicAddProperty(
-		req, object, id, value) < 0 ? -1 : 0;
+static int add_property(struct native_drm *d, drmModeAtomicReq *req, unsigned which, uint64_t value)
+{
+	return drmModeAtomicAddProperty(req, object_of(d, which), d->property[which], value) < 0 ? -1 : 0;
 }
 
 static int create_buffer(
@@ -156,49 +179,31 @@ static void destroy_buffer(
 	}
 }
 
-static int commit_frame(struct native_drm *d, int index)
+/* CHANGED: what of the frame differs from the one shown, for a driver that sends only that (the outer panel, over
+ * SPI: a whole frame there is 32 KB); NULL: all of it. */
+static int commit_frame(struct native_drm *d, int index, const struct drm_mode_rect *changed)
 {
+	const uint64_t value[PLANE_DAMAGE] = {
+		[CONNECTOR_CRTC] = d->crtc, [CRTC_MODE] = d->mode_blob, [CRTC_ACTIVE] = 1,
+		[PLANE_FB] = d->buffers[index].fb, [PLANE_CRTC] = d->crtc,
+		[PLANE_W] = d->width, [PLANE_H] = d->height,
+		[SOURCE_W] = (uint64_t)d->width << 16, [SOURCE_H] = (uint64_t)d->height << 16,
+	};
 	drmModeAtomicReq *req = drmModeAtomicAlloc();
-	int ret = -1;
+	uint32_t damage = 0;
+	int ret = req ? 0 : -1;
 
-	if (!req)
-		return -1;
+	for (unsigned i = 0; !ret && i < PLANE_DAMAGE; i++)
+		ret = add_property(d, req, i, value[i]);
 
-#define ADD(obj, type, name, val) \
-	do { \
-		if (add_property(d, req, obj, type, name, val)) \
-			goto out; \
-	} while (0)
+	/* without the blob the whole frame is sent: slower, as right */
+	if (!ret && changed && d->property[PLANE_DAMAGE] &&
+	    !drmModeCreatePropertyBlob(d->fd, changed, sizeof *changed, &damage))
+		ret = add_property(d, req, PLANE_DAMAGE, damage);
 
-	ADD(d->connector, DRM_MODE_OBJECT_CONNECTOR,
-		"CRTC_ID", d->crtc);
-
-	ADD(d->crtc, DRM_MODE_OBJECT_CRTC,
-		"MODE_ID", d->mode_blob);
-
-	ADD(d->crtc, DRM_MODE_OBJECT_CRTC,
-		"ACTIVE", 1);
-
-	ADD(d->plane, DRM_MODE_OBJECT_PLANE,
-		"FB_ID", d->buffers[index].fb);
-
-	ADD(d->plane, DRM_MODE_OBJECT_PLANE,
-		"CRTC_ID", d->crtc);
-
-	ADD(d->plane, DRM_MODE_OBJECT_PLANE, "CRTC_X", 0);
-	ADD(d->plane, DRM_MODE_OBJECT_PLANE, "CRTC_Y", 0);
-	ADD(d->plane, DRM_MODE_OBJECT_PLANE, "CRTC_W", d->width);
-	ADD(d->plane, DRM_MODE_OBJECT_PLANE, "CRTC_H", d->height);
-
-	ADD(d->plane, DRM_MODE_OBJECT_PLANE, "SRC_X", 0);
-	ADD(d->plane, DRM_MODE_OBJECT_PLANE, "SRC_Y", 0);
-	ADD(d->plane, DRM_MODE_OBJECT_PLANE,
-		"SRC_W", (uint64_t)d->width << 16);
-	ADD(d->plane, DRM_MODE_OBJECT_PLANE,
-		"SRC_H", (uint64_t)d->height << 16);
-
-	ret = drmModeAtomicCommit(d->fd, req,
-		DRM_MODE_ATOMIC_ALLOW_MODESET, NULL);
+	if (!ret)
+		ret = drmModeAtomicCommit(d->fd, req,
+			DRM_MODE_ATOMIC_ALLOW_MODESET, NULL);
 
 	if (!ret) {
 		d->front = index;
@@ -206,11 +211,10 @@ static int commit_frame(struct native_drm *d, int index)
 		d->active = true;
 	}
 
-out:
+	if (damage)
+		drmModeDestroyPropertyBlob(d->fd, damage);
 	drmModeAtomicFree(req);
 	return ret;
-
-#undef ADD
 }
 
 struct native_drm *native_drm_open(
@@ -310,6 +314,9 @@ struct native_drm *native_drm_open(
 	if (!d->plane)
 		goto fail;
 
+	if (find_properties(d))
+		goto fail;
+
 	if (drmModeCreatePropertyBlob(d->fd, &d->mode,
 			sizeof(d->mode), &d->mode_blob))
 		goto fail;
@@ -336,6 +343,36 @@ fail:
 	return NULL;
 }
 
+/* The smallest rectangle that holds every pixel of B that differs from A (16 bits each); false: none does. */
+bool native_drm_changed(const void *a, unsigned a_stride, const void *b, unsigned b_stride,
+	unsigned width, unsigned height, struct drm_mode_rect *out)
+{
+	int left = (int)width, right = 0, top = -1, bottom = 0;
+
+	for (unsigned y = 0; y < height; y++) {
+		const uint16_t *x1 = (const uint16_t *)((const char *)a + y * a_stride);
+		const uint16_t *x2 = (const uint16_t *)((const char *)b + y * b_stride);
+		int from = 0, to = (int)width;
+
+		if (!memcmp(x1, x2, width * sizeof *x1))
+			continue;
+		while (x1[from] == x2[from])
+			from++;
+		while (x1[to - 1] == x2[to - 1])
+			to--;
+		if (from < left)
+			left = from;
+		if (to > right)
+			right = to;
+		if (top < 0)
+			top = (int)y;
+		bottom = (int)y + 1;
+	}
+
+	*out = (struct drm_mode_rect){.x1 = left, .y1 = top, .x2 = right, .y2 = bottom};
+	return top >= 0;
+}
+
 int native_drm_present(
 	struct native_drm *d, const void *pixels,
 	unsigned stride)
@@ -353,13 +390,21 @@ int native_drm_present(
 	if (stride < row_bytes || b->pitch < row_bytes)
 		return -EINVAL;
 
+	struct drm_mode_rect changed;
+	bool part = d->bpp == 16 && d->configured;
+	if (part) {
+		const struct native_buffer *shown = &d->buffers[d->front];
+		if (!native_drm_changed(shown->map, shown->pitch, pixels, stride, d->width, d->height, &changed))
+			return 0;
+	}
+
 	for (unsigned y = 0; y < d->height; y++) {
 		memcpy((char *)b->map + y * b->pitch,
 			(const char *)pixels + y * stride,
 			row_bytes);
 	}
 
-	return commit_frame(d, index);
+	return commit_frame(d, index, part ? &changed : NULL);
 }
 
 int native_drm_power(struct native_drm *d, bool on)
@@ -368,7 +413,7 @@ int native_drm_power(struct native_drm *d, bool on)
 		return -EINVAL;
 
 	if (!d->configured) {
-		int ret = commit_frame(d, 0);
+		int ret = commit_frame(d, 0, NULL);
 
 		if (ret || on)
 			return ret;
@@ -381,8 +426,7 @@ int native_drm_power(struct native_drm *d, bool on)
 	if (!req)
 		return -ENOMEM;
 
-	int ret = add_property(d, req, d->crtc,
-		DRM_MODE_OBJECT_CRTC, "ACTIVE", on);
+	int ret = add_property(d, req, CRTC_ACTIVE, on);
 
 	if (!ret)
 		ret = drmModeAtomicCommit(d->fd, req,

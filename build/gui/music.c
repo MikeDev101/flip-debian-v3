@@ -232,6 +232,18 @@ static const char *current_by(void)
     const struct music_song *s = song_of(music_current(&player));
     return s ? music_song_artist(s) : station_title;
 }
+/* The song's picture, else its album's (stock MediaPlaybackActivity AlbumArtHandler); NULL: none. */
+static const char *current_picture(void)
+{
+    static char song[PATH_MAX]; static const char *text; static const char *picture;        /* looked up once per song */
+    const char *current = now_web() ? NULL : music_current(&player);
+    if (strcmp(song, current ? current : "") || text != library.text) {
+        int index = current ? music_library_find(&library, current) : -1;
+        picture = index >= 0 ? music_album_picture(&library, (unsigned)index) : NULL;
+        snprintf(song, sizeof song, "%s", current ? current : ""); text = library.text;
+    }
+    return picture;
+}
 static unsigned fx_duration(void *context, const char *path) { (void)context; const struct music_song *s = song_of(path); return s ? s->duration_ms : 0; }
 static const char *phone_root(void) { const char *v = getenv("FLIP_FILE_ROOT"); return v ? v : "/var/lib/flip/media"; }
 static const char *mounts_path(void) { return getenv("FLIP_FILE_MOUNTS"); }
@@ -1090,13 +1102,7 @@ static void now_refresh(void)
     }
     label_text(now_title, current_title(title, sizeof title));
     label_text(now_artist, current_by());
-    /* The song's picture, else its album's (stock MediaPlaybackActivity AlbumArtHandler); the note when none. */
-    static char art_song[PATH_MAX]; static const char *art_library; static const char *art;   /* looked up once per song */
-    if (strcmp(art_song, current ? current : "") || art_library != library.text) {
-        int index = current ? music_library_find(&library, current) : -1;
-        art = index >= 0 ? music_album_picture(&library, (unsigned)index) : NULL;
-        snprintf(art_song, sizeof art_song, "%s", current ? current : ""); art_library = library.text;
-    }
+    const char *art = current_picture();
     if (strcmp(now_art_path, art ? art : "") || !now_art) {
         lv_obj_t *fresh = inline_picture(now_page->root, art, NOW_PICTURE, LV_SYMBOL_AUDIO, &lv_font_montserrat_48);
         if (fresh) {
@@ -1124,7 +1130,19 @@ static void now_tick(lv_timer_t *timer)
     if (scan.scanning) scan.target = music_scan_target(scan.from, (unsigned)(plat_now_ms() - scan.since), scan.code == K_RIGHT, player.duration_ms);
     if (plat_screen_on()) now_refresh();
 }
-static void now_toggle(void) { if (now_web()) web_media_do(now_active() ? FWEB_MEDIA_PAUSE : FWEB_MEDIA_PLAY); else music_toggle(&player); }
+static bool closed_pause;                 /* paused with the lid closed: its side keys can go on with it, until it is opened */
+static void now_toggle(void)
+{
+    closed_pause = plat_lid_closed() && now_active();
+    if (now_web()) web_media_do(now_active() ? FWEB_MEDIA_PAUSE : FWEB_MEDIA_PLAY); else music_toggle(&player);
+}
+void music_step(bool next)
+{
+    if (now_web()) { if (next ? now_web()->next : now_web()->previous) web_media_do(next ? FWEB_MEDIA_NEXT : FWEB_MEDIA_PREVIOUS); }
+    else if (next) music_next(&player);
+    else music_previous(&player);
+    now_refresh();
+}
 static bool now_key(page_t *p, int code)
 {
     (void)p;
@@ -1145,14 +1163,8 @@ static void now_key_release(page_t *p, int code)
     if ((code != K_LEFT && code != K_RIGHT) || code != scan.code) return;   /* only the release of the press it saw */
     bool scanned = scan.scanning; unsigned target = scan.target;
     scan.code = 0; scan.scanning = false;
-    if (now_web()) {
-        if (code == K_RIGHT ? now_web()->next : now_web()->previous) web_media_do(code == K_RIGHT ? FWEB_MEDIA_NEXT : FWEB_MEDIA_PREVIOUS);
-        return;
-    }
-    if (scanned) music_seek(&player, target);
-    else if (code == K_RIGHT) music_next(&player);
-    else music_previous(&player);
-    now_refresh();
+    if (scanned) { music_seek(&player, target); now_refresh(); }
+    else music_step(code == K_RIGHT);
 }
 static void now_destroy(page_t *p)
 {
@@ -1230,14 +1242,16 @@ void music_open(void)
  * clock runs only while that page is on a lit main display and something moves. */
 void music_tick(void)
 {
+    if (!plat_lid_closed()) closed_pause = false;
     if (!clock_timer || !now_page || page_top() != now_page || !plat_screen_on()) return;
     if (clock_runs()) { lv_timer_resume(clock_timer); now_refresh(); }
 }
-bool music_outer_draw(const char *time)
+bool music_outer_controls(void) { return now_any() && (now_active() || closed_pause); }
+bool music_outer_draw(const char *time, const char *battery, const char *marks)
 {
-    if (!now_active()) return false;
+    if (!music_outer_controls()) return false;
     char title[256];
-    outer_card(LV_SYMBOL_AUDIO, current_title(title, sizeof title), current_by(), time);
+    outer_playing(current_title(title, sizeof title), now_active() ? current_by() : "Paused", current_picture(), time, battery, marks);
     return true;
 }
 static bool calling; static unsigned sounding;

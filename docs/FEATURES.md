@@ -46,8 +46,10 @@ firmware unless a line says otherwise; the design notes say how stock was traced
 
 | Area | What it does | State |
 |---|---|---|
+| Links | Links in messages chosen with the keys, a part of a message copied, received links, web pages and PDFs opened in the Browser or Radio ([design](ui/links.md)) | Phone, verified by the owner |
+| Outer camera | The camera on the outer display with the lid closed, photo with the ringer key ([design](ui/outer-display.md)) | Phone (Vortex V3), verified by the owner |
 | Camera and Gallery | Keypad preview, 2 MP photos saved atomically, Gallery grid, Zoom/Fit, Share, Details, Delete ([design](platform/camera.md)) | Phone; dim-light quality, zoom while shooting and video recording not done |
-| Music | Songs, artists, albums, folders, playlists, album art, search, Now playing on both displays | Phone |
+| Music | Songs, artists, albums, folders, playlists, album art, search, Now playing on both displays, with the picture on the outer one and the side keys working it while the lid is closed ([design](ui/outer-display.md)) | Phone |
 | Radio | Internet radio (MP3 stations) in the Music player: saved stations, a public directory, typed addresses, titles, reconnecting ([design](ui/radio.md)); no FM tuner | Phone (Vortex V3), partly: STATUS December 21 |
 | Minimal mode | Leaves out radio, hotspot, USB networking, Terminal and Bluetooth files except contact cards, in the interface and in the services under it ([design](ui/minimal-mode.md)) | Phone (Vortex V3); a running hotspot or station ended by it and a transfer from another phone not tried there |
 | Recorder | Record, keep, discard, play, rename, share, delete | Phone |

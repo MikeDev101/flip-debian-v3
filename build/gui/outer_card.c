@@ -1,13 +1,19 @@
-/* Outer display (128x128, lid closed): two layouts, one implementation.
+/* Outer display (128x128, lid closed): its layouts, one implementation.
  *   outer_clock()  idle: time large, date, counters, battery
+ *   outer_playing() music: the time and battery above, the cover, title and artist, which scroll when long
+ *   outer_view()   an empty surface for a picture (the camera), with one short line over it
  *   outer_card()   something is happening (call, alert, message, alarm): what it is, large; a short second
  *                  line; the time small at the top. No battery line: the event has the space.
  * Callers pass text only (docs/ui/STANDARD.md, components). */
 #include "flipui.h"
+#include <stdio.h>
 #include <string.h>
 
 static lv_obj_t *clock_box, *clock_time, *clock_ampm, *clock_date, *clock_counters, *clock_battery;
 static lv_obj_t *card_box, *card_time, *card_glyph, *card_title, *card_subtitle;
+static lv_obj_t *play_box, *play_time, *play_battery, *play_art, *play_title, *play_by, *play_marks; static char play_picture[512];
+static lv_obj_t *view_box, *view_says;
+#define COVER 64
 
 static lv_obj_t *text(lv_obj_t *parent, const lv_font_t *font, lv_color_t color)
 {
@@ -30,6 +36,7 @@ static bool build(void)
 	if (clock_box) return true;
 	lv_obj_t *screen = lv_display_get_screen_active(display);
 	lv_obj_set_style_bg_color(screen, lv_color_black(), 0); lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
+	lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
 	lv_color_t white = lv_color_white(), accent = lv_color_hex(FLIP_ACCENT_HEX), muted = lv_color_hex(0xaeb6c2);
 
 	clock_box = column(screen);
@@ -52,6 +59,37 @@ static bool build(void)
 	card_subtitle = text(card_box, &lv_font_montserrat_12, accent);
 	lv_obj_set_width(card_subtitle, OUT_W - 12); lv_label_set_long_mode(card_subtitle, LV_LABEL_LONG_DOT);
 	lv_obj_set_style_max_height(card_subtitle,2*lv_font_montserrat_12.line_height,0);
+
+	play_box = column(screen); lv_obj_set_style_pad_row(play_box, 2, 0); lv_obj_set_style_pad_hor(play_box, 4, 0);
+	row = lv_obj_create(play_box); lv_obj_remove_style_all(row);
+	lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT); lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+	lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	play_time = text(row, &lv_font_montserrat_12, white);
+	play_battery = text(row, &lv_font_montserrat_12, lv_color_hex(0x7ee787));
+	play_title = text(play_box, &lv_font_montserrat_14, white); play_by = text(play_box, &lv_font_montserrat_12, accent);
+	for (unsigned i = 0; i < 2; i++) {
+		lv_obj_t *label = i ? play_by : play_title;
+		lv_obj_set_width(label, lv_pct(100)); lv_label_set_long_mode(label, LV_LABEL_LONG_SCROLL_CIRCULAR);
+	}
+	play_marks = text(play_box, &lv_font_montserrat_14, accent); lv_obj_add_flag(play_marks, LV_OBJ_FLAG_IGNORE_LAYOUT);
+	lv_obj_align(play_marks, LV_ALIGN_LEFT_MID, 2, -8);           /* beside the cover */
+
+	view_box = lv_obj_create(screen); lv_obj_remove_style_all(view_box); lv_obj_set_size(view_box, OUT_W, OUT_H);
+	lv_obj_remove_flag(view_box, LV_OBJ_FLAG_SCROLLABLE);
+	view_says = text(screen, &lv_font_montserrat_12, white); lv_obj_align(view_says, LV_ALIGN_BOTTOM_MID, 0, -6);
+	lv_obj_set_style_bg_color(view_says, lv_color_black(), 0); lv_obj_set_style_bg_opa(view_says, LV_OPA_70, 0);
+	lv_obj_set_style_radius(view_says, 4, 0); lv_obj_set_style_pad_hor(view_says, 6, 0); lv_obj_set_style_pad_ver(view_says, 3, 0);
+	lv_obj_add_flag(view_says, LV_OBJ_FLAG_HIDDEN);
+	return true;
+}
+static bool show(lv_obj_t *const *layout)
+{
+	if (!build()) return false;
+	lv_obj_t *const all[] = {clock_box, card_box, play_box, view_box};
+	for (unsigned i = 0; i < sizeof all / sizeof *all; i++)
+		if (all[i] == *layout) lv_obj_remove_flag(all[i], LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(all[i], LV_OBJ_FLAG_HIDDEN);
+	if (*layout != view_box) lv_obj_add_flag(view_says, LV_OBJ_FLAG_HIDDEN);
+	if (*layout != play_box && play_art) { lv_obj_delete(play_art); play_art = NULL; }
 	return true;
 }
 static void line(lv_obj_t *label, const char *value)
@@ -65,14 +103,32 @@ static void line(lv_obj_t *label, const char *value)
 }
 void outer_clock(const char *time, const char *ampm, const char *date, const char *counters, const char *battery)
 {
-	if (!build()) return;
-	lv_obj_add_flag(card_box, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(clock_box, LV_OBJ_FLAG_HIDDEN);
+	if (!show(&clock_box)) return;
 	lv_label_set_text(clock_time, time ? time : ""); line(clock_ampm, ampm);
 	line(clock_date, date); line(clock_counters, counters); line(clock_battery, battery);
 }
 void outer_card(const char *glyph, const char *title, const char *subtitle, const char *time)
 {
-	if (!build()) return;
-	lv_obj_add_flag(clock_box, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(card_box, LV_OBJ_FLAG_HIDDEN);
+	if (!show(&card_box)) return;
 	line(card_time, time); line(card_glyph, glyph); line(card_title, title); line(card_subtitle, subtitle);
+}
+static void same_or(lv_obj_t *label, const char *value) { if (strcmp(lv_label_get_text(label), value)) lv_label_set_text(label, value); }     /* or its scrolling begins again */
+void outer_playing(const char *title, const char *by, const char *picture, const char *time, const char *battery, const char *marks)
+{
+	if (!show(&play_box)) return;
+	same_or(play_marks, marks);
+	same_or(play_time, time); same_or(play_battery, battery); same_or(play_title, title); same_or(play_by, by);
+	if (!play_art || strcmp(play_picture, picture ? picture : "")) {
+		if (play_art) lv_obj_delete(play_art);
+		play_art = inline_picture(play_box, picture, COVER, LV_SYMBOL_AUDIO, &lv_font_montserrat_28);
+		snprintf(play_picture, sizeof play_picture, "%s", picture ? picture : "");
+		if (play_art) lv_obj_move_to_index(play_art, 1);
+	}
+	lv_obj_update_layout(play_box);
+	inline_photos_load(NULL);
+}
+lv_obj_t *outer_view(void) { return show(&view_box) ? view_box : NULL; }
+void outer_view_say(const char *text)
+{
+	if (view_says) { line(view_says, text); lv_obj_move_foreground(view_says); }
 }

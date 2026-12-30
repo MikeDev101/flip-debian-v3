@@ -131,7 +131,7 @@ def thumbnails(mock, pictures, broken=False):
         album = Path(song or source).parent.name if song else Path(source).parent.name
         if source != "=" and not broken and album in styles:
             back, front = styles[album]
-            for side in (40, 120):
+            for side in (40, 64, 120):
                 art = Image.new("RGB", (side, side), back); draw = ImageDraw.Draw(art)
                 draw.ellipse((side * .18, side * .18, side * .82, side * .82), fill=front)
                 draw.rectangle((side * .40, side * .05, side * .60, side * .95), fill=back)

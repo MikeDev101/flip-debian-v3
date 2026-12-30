@@ -27,7 +27,8 @@ long lists, playlists; light and dark).
 
 ## Everywhere
 
-- Music keeps playing when the app is left and with the lid closed; Home and the outer display show what plays.
+- Music keeps playing when the app is left and with the lid closed; Home and the outer display show what plays;
+  with the lid closed the volume keys, held, and the ringer key work the player ([outer-display.md](outer-display.md)).
 - The headset button, with no call and no viewer on top, plays or pauses the queue (TclMusic's media button);
   unplugging a headset pauses.
 - While music plays the volume keys set the media volume and never reach Vibrate or Silent

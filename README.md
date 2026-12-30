@@ -91,6 +91,8 @@ has been done on one 4058G only. Read [docs/FLASHING.md](docs/FLASHING.md) befor
 | Own ringtones, system sounds | PC only | Add and remove sounds from files; tones for a call's end, the lid, start up and power off ([docs/ui/sounds.md](docs/ui/sounds.md)) |
 | Settings | Verified on the phone | Sound, ringtones, Silent and Vibrate, display, date and time, call settings, About phone (with the Vortex V3's own numbers and E-Label) |
 | Web browser | On the phone | Firefox inside the interface, with a pointer on the arrow keys, bookmarks, tabs, zoom and extensions with their pop-ups (uBlock Origin and Bitwarden tried); Minimize and Close on End, sound with Now playing controls, website notifications. Mozilla account with Send to device: its sign-in page opens, a real account not tried. Video plays, 960x540 with about a fifth of its pictures dropped; the Browser key below SOS opens it (PC only); a call during browsing not tried |
+| Links and received files | Verified on the phone | Received web pages, PDFs and links, and links in messages, open in the Browser or Radio; part of a message can be copied |
+| Lid closed | On the phone | Side keys change nothing by accident, work the player while it plays; cover art and camera on the outer display |
 | Minimal mode | On the phone, accepted by the owner | Hides and blocks internet radio, the web browser, hotspot, USB networking, the Terminal and Bluetooth files other than contact cards; asked at first setup. To turn off minimal mode, go to Settings > System > Minimal mode |
 | Airplane mode | Verified on the phone | Radio, Wi-Fi and Bluetooth off, and back as they were |
 | Phone lock | Verified on the phone | PIN or password |

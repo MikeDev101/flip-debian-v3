@@ -20,7 +20,7 @@ The previews use synthetic pixels. Raw photographs from the phone stay private a
   that file was removed, it opens the grid. Pressed during a save, it waits for the result first.
 - Right or Back closes Camera; End returns Home.
 - Hiding Camera, closing the lid, a call or leaving the app stops the native session; returning to Camera (or
-  opening the lid with Camera in front) resumes it.
+  opening the lid with Camera in front) resumes it. With the lid closed the camera key shows the camera on the outer display ([outer-display.md](outer-display.md)).
 - Without a key press for 2 minutes the camera is released and the previous page returns. Any key resets the timer;
   a hidden Camera has none; a save in progress completes first. Stock keeps the camera open and the screen on
   without limit (below); the 2-minute release is a deliberate difference that bounds idle battery use.

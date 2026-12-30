@@ -116,6 +116,10 @@ class CameraIsp(unittest.TestCase):
         balls = sum(changed[:, 280 + 90 * i:320 + 90 * i].mean() > .5 for i in range(6))
         self.assertEqual(balls, 1)
 
+    def test_a_closed_lid_turns_the_photo_over(self):
+        plain = self.truth(view(self.sharp, 0, 0), 110); turned = self.picture("ideal-turned", self.dir / "ideal.f32")
+        self.assertGreater(self.close(turned[::-1, ::-1], plain, (0, 0, W, H)), 38)
+
     def test_darkness_is_dark(self):
         got = self.frames([np.zeros((H, W, 3))] * 6, 8, 70)
         self.assertLess(got.mean(), 12); self.assertLess(np.abs(got[..., 0] - got[..., 1]).mean(), 4)

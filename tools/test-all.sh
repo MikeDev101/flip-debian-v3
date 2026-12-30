@@ -105,6 +105,7 @@ c_suite low-battery     build/gui                ../../tests/test_low_battery.c
 c_suite clock-timer     tools/ux/clock-timer     test_timer_rules.c timer_rules.c
 c_suite nanp            tools/ux/nanp            test_nanp.c nanp.c
 c_suite textutil        tools/ux/textutil        test_textutil.c textutil.c
+c_suite links           tools/ux/links           test_links.c links.c
 c_suite t9rules         tools/ux/t9rules         test_t9rules.c t9rules.c
 c_suite datausage       tools/ux/datausage       test_datausage.c datausage.c
 c_suite mmi             tools/ux/mmi             test_mmi.c mmi.c

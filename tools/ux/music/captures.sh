@@ -47,8 +47,11 @@ shot m17-seek-held "$NOW,106=1:2600" 7
 shot m18-music-now-row "$NOW,158:600,158:800" 8
 shot m19-home-playing "$NOW,116=1:60,116=0:900" 6
 : > "$work/mock/flip-message.notifications-ui"
-shot m20-lid-closed "$NOW,252=1:1500" 6
-FLIPUI_THEME=dark shot m21-lid-closed-dark "$NOW,252=1:1500" 6
+cp "$work/mock/flip-call-log.missed-newest" "$work/missed.saved"; printf '0\t\t0\t\n' > "$work/mock/flip-call-log.missed-newest"
+shot m20-lid-closed "$NOW,252=1:1500" 6                                    # the outer display has one look in both appearances
+cp "$work/missed.saved" "$work/mock/flip-call-log.missed-newest"              # with a missed call: a mark beside the picture
+shot m21-lid-closed-paused "$NOW,252=1:800,183:700" 7
+shot m58-lid-closed-no-picture "$SONGS,108,108,108,28:1200,252=1:1500" 11
 cp "$work/notifications.saved" "$work/mock/flip-message.notifications-ui"
 shot m22-songs-empty "$SONGS" 4 --empty
 shot m23-long-list-more "$SONGS,108=1:3500,108=0:600" 8 --rows 60

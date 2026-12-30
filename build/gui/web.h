@@ -4,7 +4,6 @@
 #include "flipui.h"
 #include "../tools/flip-web-protocol.h"
 bool web_say(uint32_t type, int a, int b, int c, const char *text);      /* false: no browser. One at rest goes on */
-void web_view(const char *address);     /* the page: on ADDRESS (or words to search for), or as it was (NULL) */
 bool web_start(void);                   /* unless it runs; false: it ended by itself and Retry is the person's */
 void web_starting(page_t *page, bool so);        /* the pop-up on PAGE while it waits for the browser to start */
 void web_sight(void);                   /* what is on top has changed */

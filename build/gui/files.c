@@ -41,7 +41,7 @@ static bool extension(const char *path, const char *ext)
 static void destroy(page_t *p) { free(p->ctx); }
 /* What a row shows: a photo as itself (the shared thumbnail worker, visible rows only), audio and video as their
  * kind, anything else as a file. By name only: the list never opens a file to draw itself. */
-static bool any_extension(const char *name, const char *const *list)
+bool files_any_extension(const char *name, const char *const *list)
 {
     for (; *list; list++) if (extension(name, *list)) return true;
     return false;
@@ -51,13 +51,13 @@ bool files_is_audio(const char *name)          /* by its name, as a row's icon s
 {
     static const char *const audio[] = {"mp3", "m4a", "aac", "ogg", "oga", "opus", "amr", "wav", "flac", "m4b", "wma", "aif", "aiff",
         "aifc", "caf", "au", "mp2", "ac3", "eac3", "dts", "ape", "wv", "tta", "tak", "mpc", "dsf", "mka", "spx", "w64", NULL};
-    return any_extension(name, audio);
+    return files_any_extension(name, audio);
 }
 static const char *row_icon(const struct file_row *row)
 {
     static const char *const video[] = {"mp4", "3gp", "webm", "mkv", "ogv", NULL};
-    return row->directory ? LV_SYMBOL_DIRECTORY : any_extension(row->name, picture_extensions) ? LV_SYMBOL_IMAGE :
-           files_is_audio(row->name) ? LV_SYMBOL_AUDIO : any_extension(row->name, video) ? LV_SYMBOL_VIDEO : LV_SYMBOL_FILE;
+    return row->directory ? LV_SYMBOL_DIRECTORY : files_any_extension(row->name, picture_extensions) ? LV_SYMBOL_IMAGE :
+           files_is_audio(row->name) ? LV_SYMBOL_AUDIO : files_any_extension(row->name, video) ? LV_SYMBOL_VIDEO : LV_SYMBOL_FILE;
 }
 /* Storage roots: the phone's media folder first, then every microSD mount. */
 #define STORAGE_ROOTS 4
@@ -304,7 +304,10 @@ void file_open_named(const char *path, const char *name)
         if(stored && image)media_view_collection(path,shown,"files");
         else if(stored)media_view_stored(path,shown);
         else media_view(path,shown);
-    } else file_details(path);
+    } else if (!link_received(path,type_name)) {
+        if (web_shows(type_name)) web_file(path,type_name);
+        else file_details(path);
+    }
 }
 void file_open(const char *path) {file_open_named(path,NULL);}
 
@@ -465,7 +468,7 @@ static void browse_query(const char *path,const char *root,bool imports,unsigned
     lv_obj_t *restore=NULL;
     for (unsigned i=0;i<c->count;i++) {
         lv_obj_t *row=list_item(p,list,row_icon(&c->rows[i]),c->rows[i].name,selected,&c->rows[i]);
-        if (!c->rows[i].directory && any_extension(c->rows[i].name,picture_extensions)) page_row_picture(row,c->rows[i].path,40,LV_SYMBOL_IMAGE);
+        if (!c->rows[i].directory && files_any_extension(c->rows[i].name,picture_extensions)) page_row_picture(row,c->rows[i].path,40,LV_SYMBOL_IMAGE);
         if (!imports && !c->rows[i].directory) page_row_keys(row,&file_keys,&c->rows[i]);
         c->row_obj[i]=row;
         if (c->rows[i].directory || imports) page_select_exclude(row);

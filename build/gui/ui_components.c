@@ -1,5 +1,6 @@
 /* Shared controls; app controllers supply data and actions, never variant layouts. */
 #include "flipui.h"
+#include "src/misc/lv_text_private.h"
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -108,7 +109,7 @@ static const uint32_t role_colors[ROLE_COUNT][2] = {
 	{0x475365, 0xaeb6c2}, {FLIP_ACCENT_LIGHT_HEX, FLIP_ACCENT_HEX}, {0xb42318, 0xff8577},
 };
 /* role_text follows the appearance; role_on_dark holds [1] for text on a dark fill (PAGE_STATE_ON_DARK) or a picture. */
-static lv_style_t role_text[ROLE_COUNT], role_on_dark[ROLE_COUNT], setting_row_style, grid_app_style;
+static lv_style_t role_text[ROLE_COUNT], role_on_dark[ROLE_COUNT], setting_row_style, grid_app_style, text_chosen_style;
 static bool component_styles_ready;
 #define PAGE_STATE_ON_DARK LV_STATE_USER_1
 
@@ -594,6 +595,89 @@ bool page_scroll_step(lv_obj_t *area, int step)
 	lv_obj_scroll_to_y(area, target, LV_ANIM_ON);
 	return true;
 }
+/* ---- marks in a text: its links underlined, and a stretch of it chosen (a link, words to copy) */
+struct text_marks { int width; unsigned rows; struct link_row { int x, y, width; } *row; unsigned count; struct span link[]; };
+static uint32_t letter_at(const lv_obj_t *label, size_t byte) { return lv_text_encoded_get_char_id(lv_label_get_text(label), (uint32_t)byte); }
+/* Where the lines go: one under each row of a link. Found again when the label has another width. */
+static void links_place(lv_obj_t *label, struct text_marks *m)
+{
+	const char *all = lv_label_get_text(label); const lv_font_t *font = lv_obj_get_style_text_font(label, 0);
+	int height = lv_font_get_line_height(font);
+	m->width = lv_obj_get_content_width(label); m->rows = 0;
+	for (unsigned i = 0; i < m->count; i++) {
+		uint32_t to = letter_at(label, m->link[i].end), byte = (uint32_t)m->link[i].start;
+		struct link_row *row = NULL;
+		for (uint32_t c = letter_at(label, m->link[i].start); c < to; c++) {
+			lv_point_t at; lv_label_get_letter_pos(label, c, &at);
+			if (!row || at.y + height - 2 != row->y) {
+				struct link_row *more = realloc(m->row, (m->rows + 1) * sizeof *more);
+				if (!more) return;
+				m->row = more; row = &more[m->rows++]; *row = (struct link_row){.x = at.x, .y = at.y + height - 2};
+			}
+			uint32_t letter = lv_text_encoded_next(all, &byte);
+			row->width = at.x + lv_font_get_glyph_width(font, letter, 0) - row->x;
+		}
+	}
+}
+static void links_drawn(lv_event_t *event)
+{
+	struct text_marks *m = lv_event_get_user_data(event);
+	lv_obj_t *label = lv_event_get_current_target(event); lv_area_t text; lv_obj_get_content_coords(label, &text);
+	if (m->width != lv_obj_get_content_width(label)) links_place(label, m);
+	lv_draw_rect_dsc_t line; lv_draw_rect_dsc_init(&line); line.bg_color = lv_color_hex(shell_dark_mode() ? FLIP_ACCENT_HEX : FLIP_ACCENT_LIGHT_HEX);
+	for (unsigned i = 0; i < m->rows; i++) {
+		int x = text.x1 + m->row[i].x, y = text.y1 + m->row[i].y;
+		lv_draw_rect(lv_event_get_layer(event), &line, &(lv_area_t){x, y, x + m->row[i].width - 1, y});
+	}
+}
+static void links_freed(lv_event_t *event) { struct text_marks *m = lv_event_get_user_data(event); free(m->row); free(m); }
+unsigned page_text_links(lv_obj_t *label)
+{
+	const char *text = lv_label_get_text(label); struct span s; unsigned count = 0;
+	for (size_t from = 0; count < PAGE_LINKS_MAX && text_link(text, from, &s); from = s.end) count++;
+	struct text_marks *m = count ? malloc(sizeof *m + count * sizeof *m->link) : NULL;
+	if (!m) return 0;
+	*m = (struct text_marks){.width = -1};
+	for (size_t from = 0; m->count < count && text_link(text, from, &s); from = s.end) m->link[m->count++] = s;
+	lv_obj_add_event_cb(label, links_drawn, LV_EVENT_DRAW_MAIN_END, m); lv_obj_add_event_cb(label, links_freed, LV_EVENT_DELETE, m);
+	return count;
+}
+bool page_text_link(lv_obj_t *label, unsigned index, struct span *link)
+{
+	for (size_t from = 0; text_link(lv_label_get_text(label), from, link); from = link->end) if (!index--) return true;
+	return false;
+}
+void page_text_mark(lv_obj_t *label, const struct span *chosen)
+{
+	if (chosen) {
+		ensure_component_styles(); lv_obj_remove_style(label, &text_chosen_style, LV_PART_SELECTED); lv_obj_add_style(label, &text_chosen_style, LV_PART_SELECTED);
+	}
+	lv_label_set_text_selection_start(label, chosen ? letter_at(label, chosen->start) : LV_DRAW_LABEL_NO_TXT_SEL);
+	lv_label_set_text_selection_end(label, chosen ? letter_at(label, chosen->end) : LV_DRAW_LABEL_NO_TXT_SEL);
+	lv_obj_invalidate(label);
+}
+int page_text_top(lv_obj_t *label, size_t byte, int *x)
+{
+	lv_point_t at; lv_label_get_letter_pos(label, letter_at(label, byte), &at);
+	if (x) *x = at.x;
+	return at.y;
+}
+int page_text_line(lv_obj_t *label) { return lv_font_get_line_height(lv_obj_get_style_text_font(label, 0)) + lv_obj_get_style_text_line_space(label, 0); }
+size_t page_text_at(lv_obj_t *label, int x, int y)
+{
+	return lv_text_encoded_get_byte_id(lv_label_get_text(label), lv_label_get_letter_on(label, &(lv_point_t){x, y}, false));
+}
+bool page_text_visible(lv_obj_t *label, struct span s, lv_obj_t *area, bool scroll)
+{
+	lv_area_t text, view;
+	lv_obj_update_layout(area); lv_obj_get_content_coords(label, &text); lv_obj_get_coords(area, &view);
+	int height = lv_font_get_line_height(lv_obj_get_style_text_font(label, 0));
+	int top = text.y1 + page_text_top(label, s.start, NULL) - view.y1, bottom = text.y1 + page_text_top(label, s.end - 1, NULL) + height - view.y2;
+	if (top >= 0 && bottom <= 0) return true;
+	if (scroll) lv_obj_scroll_by_bounded(area, 0, top < 0 ? 4 - top : -bottom - 4, LV_ANIM_OFF);
+	return false;
+}
+
 int page_focused_row(page_t *p, const void *rows, unsigned count, size_t stride, size_t object_offset)
 {
 	lv_obj_t *focused = p ? lv_group_get_focused(p->group) : NULL;
@@ -1099,11 +1183,13 @@ void page_components_theme(void)
 			lv_style_init(&role_on_dark[i]);
 			lv_style_set_text_color(&role_on_dark[i], lv_color_hex(role_colors[i][1]));
 		}
-		lv_style_init(&setting_row_style);
+		lv_style_init(&setting_row_style); lv_style_init(&text_chosen_style);
 		component_styles_ready = true;
 	}
 	for (unsigned i = 0; i < ROLE_COUNT; i++)      /* shell_set_dark_mode's theme re-init refreshes every object */
 		lv_style_set_text_color(&role_text[i], lv_color_hex(role_colors[i][dark]));
+	lv_style_set_bg_color(&text_chosen_style, lv_color_hex(dark ? FLIP_ACCENT_HEX : FLIP_ACCENT_LIGHT_HEX));
+	lv_style_set_text_color(&text_chosen_style, dark ? lv_color_black() : lv_color_white());
 	lv_style_set_text_color(&setting_row_style, lv_color_hex(dark ? 0xf2f4f7 : 0x18202a));
 	if (report) lv_obj_report_style_change(&setting_row_style);
 	page_grid_theme();

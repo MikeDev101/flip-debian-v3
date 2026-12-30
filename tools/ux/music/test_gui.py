@@ -170,6 +170,39 @@ class Gui(unittest.TestCase):
         self.assertEqual(paused.role("soft-middle"), "Play")
         self.assertEqual(paused.panels(), {"Vibrate"}); self.assertEqual(mode.read_text().strip(), "1")
 
+    def test_the_side_keys_of_a_closed_lid_are_the_music_s(self):
+        """docs/ui/outer-display.md: held, the volume keys are next and previous; the ringer key pauses and plays; the
+        ringer mode stays. After a pause of theirs it can go on; one made before the lid closed stays."""
+        work = self.fresh()
+        settings = work / "settings"; settings.mkdir(); (settings / "volume").write_text("60\n"); (settings / "ringer_mode").write_text("2\n")
+        env = {"FLIP_SETTINGS_DIR": str(settings)}
+        hold = lambda key: ",%s=1:700,%s=0:900" % (key, key)
+        run = self.run_ui(work, NOW + ",252=1:800,183:300,183:700" + hold(114) + hold(115) + ",0:300", env=env)
+        a, b, c = run.tokens()
+        self.assertEqual([p.split("/")[-1] for _, p in run.plays()], ["03 First Light.mp3", "01 Glass Rain.mp3", "03 First Light.mp3"])
+        self.assertEqual(run.controls(), [(a, "stream-pause"), (a, "stream-resume"), (a, "stream-stop"), (b, "stream-stop")])
+        self.assertEqual(((settings / "volume").read_text(), (settings / "ringer_mode").read_text()), ("60\n", "2\n"))
+        run = self.run_ui(self.fresh(), NOW + ",252=1:800,115:600,0:300", env=env)           # a short press: the volume
+        self.assertLess(int((settings / "volume").read_text()), 60); self.assertEqual(len(run.plays()), 1)
+        (settings / "volume").write_text("60\n")
+        run = self.run_ui(self.fresh(), NOW + ",252=1:800,114:600,0:300", env=env)           # the keys change places with the lid
+        self.assertGreater(int((settings / "volume").read_text()), 60)
+        (settings / "volume").write_text("60\n")
+        run = self.run_ui(self.fresh(), NOW + ",28:600,252=1:800,183:600,115:600" + hold(115) + ",0:300", env=env)   # paused before
+        self.assertNotIn("stream-resume", [c for _, c in run.controls()]); self.assertEqual(len(run.plays()), 1)
+        run = self.run_ui(self.fresh(), NOW + ",252=1:800,183:600,252=0:1500,252=1:600,183:600,0:300", env=env)      # opened in between
+        self.assertEqual(run.controls()[0][1], "stream-pause"); self.assertNotIn("stream-resume", [c for _, c in run.controls()]); self.assertEqual(len(run.plays()), 1)
+        self.assertEqual(((settings / "volume").read_text(), (settings / "ringer_mode").read_text()), ("60\n", "2\n"))
+
+    def test_the_press_that_lights_a_dark_outer_display_does_only_that(self):
+        work = self.fresh(); settings = work / "settings"; settings.mkdir(); (settings / "volume").write_text("60\n")
+        for wake in ("183:700", "114=1:700,114=0:700", "212:700"):
+            run = self.run_ui(self.fresh(), NOW + ",252=1:11500," + wake + ",0:300", env={"FLIP_SETTINGS_DIR": str(settings)})
+            self.assertEqual(len(run.plays()), 1); self.assertNotIn("stream-pause", [c for _, c in run.controls()])
+            self.assertEqual((settings / "volume").read_text(), "60\n")
+        run = self.run_ui(self.fresh(), NOW + ",252=1:11500,183:700,183:700,0:300", env={"FLIP_SETTINGS_DIR": str(settings)})
+        self.assertEqual(run.controls()[0][1], "stream-pause")
+
     def test_outer_card_follows_pause(self):
         """Three runs in one clock minute (else again): the outer display shows the time, so only runs of the same
         minute compare. Playing: the music card, not the clock. Paused: the clock, exactly as with nothing played."""
@@ -184,6 +217,14 @@ class Gui(unittest.TestCase):
             self.skipTest("the clock minute changed during every attempt")
         self.assertNotEqual(playing.outer, idle.outer)
         self.assertEqual(paused.outer, idle.outer)
+
+    def test_what_plays_goes_before_a_missed_call_already_told(self):
+        for keys in (NOW + ",252=1:1500", NOW + ",252=1:800,183:300,183:800"):
+            missed, playing = self.fresh(), self.fresh()
+            for work in (missed, playing): (work / "mock/flip-call-log.missed-newest").write_text("1\t+15550100177\t1797944400\t\n")
+            told = self.run_ui(missed, "252=1:1500"); played = self.run_ui(playing, keys)
+            cover = lambda outer: outer[(30 * 128 + 36) * 2:][:2] != b"\0\0"      # the picture's corner, where a card has nothing
+            self.assertTrue(cover(played.outer)); self.assertFalse(cover(told.outer))
 
     # ---- interruptions
     def test_incoming_call_pauses_and_the_end_resumes_where_it_was(self):

@@ -74,15 +74,14 @@ static struct native_drm *drm_for_fb(struct fb *fb)
 
 static lv_display_t *disp_main, *disp_outer;
 static bool screen_on = true;
-/* All current animations belong to the inner UI; the cover display uses static
- * event-driven redraws. A new animation can resume LVGL's timer while blanked,
- * so its callback must enforce this policy too, not just the lid transition. */
+static bool outer_on;
+/* Animations run while a display is lit: the inner one, or the outer one (what plays there scrolls). A new animation can
+ * resume LVGL's timer while both are dark, so its callback must enforce this policy too, not just the lid transition. */
 static void animation_tick(lv_timer_t *timer)
 {
-	if(screen_on)lv_anim_refr_now();
+	if(screen_on || outer_on)lv_anim_refr_now();
 	else lv_timer_pause(timer);
 }
-static bool outer_on;
 static bool initial_lid_closed;
 static unsigned initial_switches;
 static volatile sig_atomic_t quit_requested;
@@ -827,6 +826,7 @@ void plat_outer(bool on)
 {
 	if (!disp_outer) return;
 	outer_on = on;
+	if (on && lv_anim_count_running()) lv_timer_resume(lv_anim_get_timer());
 	display_drawn(disp_outer, &outer_drawn, on || fb1.fake);      /* before its first frame below */
 	if (!fb1.fake) {
 		write_sysfs("/sys/class/leds/subbacklight/brightness", "0");
