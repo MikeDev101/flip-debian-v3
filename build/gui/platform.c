@@ -89,7 +89,9 @@ static volatile sig_atomic_t quit_requested;
 static int child_pipe[2]={-1,-1};
 static int wifi_link_fd=-1;
 static void (*wifi_link_changed)(bool connected);
-#define PLATFORM_WATCHES 16
+/* Room to spare: with a headset connected and a song playing 16 are taken, and each page that shows a camera, a web page,
+ * a terminal or a folder needs one more. Full is a defect: whoever asked then fails, and the journal says so. */
+#define PLATFORM_WATCHES 64
 /* Both watch tables begin each entry with what it watches (an fd or a pid) and whether the entry is in use, so one
  * function claims a slot in either (watch_claim). */
 struct watch_key {int key;bool used;};
@@ -258,6 +260,7 @@ static int watch_claim(void *table,size_t size,int key)
 		if (k->used && k->key==key) return -1;
 		if (!k->used && free_at<0) free_at=(int)i;
 	}
+	if (free_at<0) fprintf(stderr,"flip-ui: all %d watches are taken\n",PLATFORM_WATCHES);
 	return free_at;
 }
 bool plat_watch_fd_events(int fd,short events,plat_fd_cb callback,void *user)

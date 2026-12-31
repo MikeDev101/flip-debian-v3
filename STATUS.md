@@ -2,6 +2,16 @@
 
 Newest first. An entry says what changed and whether it was verified on the phone or on the computer only.
 
+## 2026-12-30: the camera opens while a headset is connected and music plays
+
+- The owner found the Camera page saying "Camera unavailable". The camera was fine; the interface listens to at most a fixed number of
+  things at once (`PLATFORM_WATCHES`, 16), and all 16 were taken with a headset connected and a song playing: the headset work had
+  added two. The camera got no place and nothing was logged. The browser, Terminal, pairing and received files ask the same table.
+- The table has 64 places, and a full one is written to the journal. New: `tests/test_gui_events.py` (40 descriptors at once on the
+  real ARM objects; fails with 16).
+- **On the phone**, headset connected and a song playing: the Camera page shows its live picture, with 17 places taken.
+  **Not tried there:** taking a photo, the camera with the lid closed, and the browser, Terminal and pairing in that state.
+
 ## 2026-12-30: the outer display shows the volume of what plays
 
 - With the lid closed, a volume key that changes the volume of what plays shows it over the title for 3 s: a speaker, the

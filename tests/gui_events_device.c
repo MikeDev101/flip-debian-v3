@@ -17,6 +17,24 @@ static void child_done(int status,void *user)
 {
     assert(user==&child_seen);assert(WIFEXITED(status) && WEXITSTATUS(status)==9);child_seen++;
 }
+/* As many at once as a phone in use has, and as many again: each is accepted and each is heard. */
+static unsigned heard;
+static void one_heard(int fd,short events,void *user)
+{
+    (void)events;(void)user;char byte;assert(read(fd,&byte,1)==1);heard++;plat_unwatch_fd(fd);
+}
+static void many(void)
+{
+    enum {MANY=40};int pipes[MANY][2];
+    for(unsigned i=0;i<MANY;i++) {
+        assert(!pipe2(pipes[i],O_CLOEXEC|O_NONBLOCK));
+        assert(plat_watch_fd(pipes[i][0],one_heard,NULL));
+    }
+    for(unsigned i=0;i<MANY;i++)assert(write(pipes[i][1],"x",1)==1);
+    for(unsigned n=0;n<20 && heard<MANY;n++)plat_poll(100);
+    assert(heard==MANY);
+    for(unsigned i=0;i<MANY;i++){close(pipes[i][0]);close(pipes[i][1]);}
+}
 int main(void)
 {
     plat_init();int descriptors[2];assert(!pipe2(descriptors,O_CLOEXEC|O_NONBLOCK));
@@ -32,6 +50,7 @@ int main(void)
     assert(WIFEXITED(status) && WEXITSTATUS(status)==7);
     for(unsigned n=0;n<2;n++)plat_poll(0);
     assert(descriptor_seen==1 && child_seen==1);
+    many();
     close(descriptors[0]);close(descriptors[1]);plat_shutdown();
-    puts("GUI descriptor callback, one-shot child callback and foreign child preservation: OK");return 0;
+    puts("GUI descriptor callback, one-shot child callback, 40 descriptors at once and foreign child preservation: OK");return 0;
 }
