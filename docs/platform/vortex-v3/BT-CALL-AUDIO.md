@@ -67,7 +67,7 @@ a Bluetooth call; it only tells the modem's speech DSP that the call is on Bluet
 4. An incoming call: it rings in the headset; answer and hang up with its key. Redial with its key.
 5. The headset switched off during a call: the call goes on at the earpiece; switched on again: it comes back.
 6. Music, then a call, then the music again; pause, next and previous with the headset's keys.
-7. A car: name of the caller, dialing from the car, signal and battery, song title. Two calls: hold and swap.
+7. (Later: the owner has no car to test with at the moment, 2026-12-31.) A car: name of the caller, dialing from the car, signal and battery, song title. Two calls: hold and swap.
 
 Tests: `make -C tools/platform/bt-audio`, `tests/test_audiod_alsa.py`, `tests/test_bt_status.py`,
 `tools/platform/bt-audio/ui/test_headset_ui.py`.
