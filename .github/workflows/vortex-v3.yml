@@ -14,7 +14,7 @@ permissions:
   contents: read
 concurrency:
   group: vortex-v3-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}      # on main a started build finishes; of the waiting ones the newest stays
 env:
   VORTEX_ARTIFACTS: ${{ github.workspace }}/artifacts/vortex-v3
   VORTEX_SSH_KEYS: none
