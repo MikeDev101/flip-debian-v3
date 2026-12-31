@@ -9,13 +9,19 @@ import gzip
 import struct
 import sys
 import zlib
-from hashlib import sha1
+from hashlib import sha1, sha256
 from pathlib import Path
 
 TARGET = Path(__file__).resolve().parents[1]
 PARTITION, PAGE, KERNEL, RAMDISK, TAGS = 0x1800000, 2048, 0x40200000, 0x45000000, 0x44000000
 SCRIPTS = {"init": "init", "bin/vortex-arm64-emmc": "vortex-arm64-emmc", "bin/vortex-arm64-sd": "vortex-arm64-sd",
            "bin/vortex-recovery": "vortex-recovery", "bin/vortex-boot-class": "vortex-boot-class"}
+# The labels the overlay in the phone's dtbo partition refers to (read from a phone, 2026-12-31): one missing, and the
+# boot loader gives up the device tree and stops
+LABELS = set("""accdet apuart0 apuart1 audgpio auxadc camera_flashlight_enable chosen consys gpio_usage_mapping i2c0 i2c1 i2c2
+    i2c3 i2c4 i2c5 kd_camera_hw1 keypad main_pmic mhall mt_pmic_vcama_ldo_reg mt_pmic_vcamd_ldo_reg mt_pmic_vcamio_ldo_reg
+    mt_pmic_vldo28_ldo_reg mt_pmic_vsim1_ldo_reg mt_pmic_vsim2_ldo_reg mtkfb odm otg_iddig pio pmic_clock_buffer_ctrl
+    touch""".split())
 PROGRAMS = ("bin/busybox", "sbin/e2fsck", "bin/vortex-recovery-ui", "bin/vortex-keycheck", "bin/vortex-restart2")
 
 
@@ -112,17 +118,31 @@ def main(argv):
     for part in (kernel, ramdisk, b"", b"", table):
         digest.update(part + struct.pack("<I", len(part)))
     check("image id", boot[576:608] == digest.digest().ljust(32, b"\0"))
-    check("device tree table", table[:4] == b"\xd7\xb7\xab\x1e")
+    magic, whole, _, entry, count, entries = struct.unpack_from(">6I", table)
+    check("device tree table with one tree", (magic, whole, entry, count) == (0xd7b7ab1e, len(table), 32, 1))
+    size, begin = struct.unpack_from(">2I", table, entries)
+    loader = table[begin:begin + size]
+    check("boot loader's device tree is whole", loader[:4] == b"\xd0\x0d\xfe\xed" and struct.unpack_from(">I", loader, 4)[0] == size)
+    known = {(node, name): value for node, name, value in properties(loader)}
+    nodes = {node for node, _ in known}
+    missing = sorted(label for label in LABELS if ("/__symbols__", label) not in known)
+    check("boot loader's device tree has every label of the phone's overlay", not missing, " ".join(missing))
+    check("boot loader's device tree has the nodes it writes to", {"/chosen", "/memory", "/reserved-memory"} <= nodes)
 
     footer = boot[-64:]
     data_size, meta_at, meta_size = struct.unpack_from(">3Q", footer, 12)
     check("signature footer points to its block behind the data",
           footer[:4] == b"AVBf" and data_size == at <= meta_at and boot[meta_at:meta_at + 4] == b"AVB0"
           and meta_at + meta_size <= PARTITION - 64)
+    if boot[meta_at + 28:meta_at + 32] == bytes(4):       # ours, without a signature; a stock one is for the stock image
+        name, salt, length = struct.unpack_from(">3I", boot, meta_at + 256 + 56)
+        at = meta_at + 256 + 132
+        check("signature block has the hash of the data", boot[at:at + name] == b"boot" and length == 32 and
+              boot[at + name + salt:at + name + salt + 32] == sha256(boot[at + name:at + name + salt] + boot[:data_size]).digest())
 
     stream = zlib.decompressobj(31)
     image = stream.decompress(kernel)
-    check("kernel: whole gzip stream, then a device tree", stream.eof and stream.unused_data[:4] == b"\xd0\x0d\xfe\xed")
+    check("kernel: whole gzip stream, then the same device tree", stream.eof and stream.unused_data[:size] == loader)
     offset, memory = struct.unpack_from("<2Q", image, 8)
     check("kernel: arm64 Image, below the boot loader's own memory", image[56:60] == b"ARM\x64" and
           (KERNEL - offset) % 0x200000 == 0 and KERNEL + max(memory, len(image)) <= 0x41e00000, hex(memory))

@@ -94,6 +94,7 @@ if [ -n "${VORTEX_MODEM_SERVICES:-}" ]; then
 	mounts+=(-v "$(realpath "$VORTEX_MODEM_SERVICES"):/modem:ro")
 fi
 info="image=vortex-v3-arm64
+release=$(python3 -B "$ROOT/tools/install/release.py")
 revision=$revision
 debian_snapshot=$snapshot
 vendor_wifi_firmware=$firmware

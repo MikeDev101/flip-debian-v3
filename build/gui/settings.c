@@ -856,10 +856,11 @@ static const struct entry entries[] = {
     {HARDWARE_INFO, .title = "Up time", .fact = "?uptime"},
     {HARDWARE_INFO, .title = "Wi-Fi MAC address", .fact = "?wifi_mac"},
     {HARDWARE_INFO, .title = "Bluetooth address", .fact = "?bt_address"},
-    /* stock tct_software_info.xml: the modem, the kernel, the system, the stock build under it */
+    /* stock tct_software_info.xml: the modem, the kernel, the system, its release here, the stock build under it */
     {SOFTWARE_INFO, .title = "Baseband version", .fact = ":baseband"},
     {SOFTWARE_INFO, .title = "Kernel version", .fact = "?kernel"},
     {SOFTWARE_INFO, .title = "Software version", .fact = "?os_version"},
+    {SOFTWARE_INFO, .title = "Release", .fact = "?release"},
     {SOFTWARE_INFO, .title = "Stock firmware", .fact = "?firmware"},
     /* stock TctElabelInfoActivity (tct_elabel_info.xml; *#07# too), in its order: docs/ui/regulatory.md */
     {ELABEL, .title = "Model number", .fact = ":model"},

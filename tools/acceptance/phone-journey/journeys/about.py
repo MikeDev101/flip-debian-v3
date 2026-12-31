@@ -89,6 +89,6 @@ def run(phone):
     phone.focus_option("Software information")
     phone.keys(f"{j.OK}:2500")
     phone.expect("Software information", "Kernel version", kernel.split("-")[0], "Software version", "Debian", debian,
-                 "Stock firmware", firmware, "Back")
+                 "Release", "Stock firmware", firmware, "Back")
     phone.publish("software", "Settings > About phone > Software information")
     phone.home()

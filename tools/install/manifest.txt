@@ -106,6 +106,7 @@ file 0755 tools/telephony/cellbroadcast/flip-alert-event /usr/local/sbin/
 gen 0644 /usr/share/flip/cb-default-channels tools/telephony/cellbroadcast/cell_broadcast.py "" ""
 # This system's own licence text (NOTICE and the licence files it names), first under Settings > About phone > Legal info
 gen 0644 /usr/share/doc/flipian/copyright tools/open-source/phone-notice.py
+gen 0644 /usr/local/share/flip/release tools/install/release.py
 
 # --- inside the target, after the files ------------------------------------------------------------------------
 run depmod -a 4.14.186-gf745a32-dirty

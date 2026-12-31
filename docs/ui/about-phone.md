@@ -42,7 +42,9 @@ E-Label. A value the phone cannot give reads "Unavailable" (stock's word), never
 - **Hardware information**: Model number (the vendor property `ro.product.model`: 4058G on the test phone; each
   variant shows its own), Up time (hours:minutes:seconds, as stock), Wi-Fi MAC address, Bluetooth address (while
   Bluetooth is on; stock reads it from the running stack too).
-- **Software information**: Kernel version, Software version (the system, "Debian 13.x"), Stock firmware (the stock
+- **Software information**: Kernel version, Software version (the system, "Debian 13.x"), Release (this
+  system's own: the tag it was released under, such as v1.2.0, or "Unreleased" with the commit; `tools/install/release.py`
+  writes it when the image is built), Stock firmware (the stock
   build the vendor parts and modem firmware come from, `ro.build.version.incremental`, for example UPEJ).
 - **Baseband version** (Software information, first, as stock): the modem's `AT+CGMR` without its date, asked with
   Status's facts; without an answer the row is left out. On the TCL phones it has not been tried.

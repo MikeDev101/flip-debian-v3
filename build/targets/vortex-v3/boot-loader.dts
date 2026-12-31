@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * The device tree a Vortex V3 boot image hands to the boot loader (LK). It is not Linux's: the kernel has its own tree
+ * built in, and reads only /chosen of this one.
+ *
+ * LK does not start a kernel without a tree. It
+ *  - lays the overlay of the phone's own dtbo partition over it. Every label the overlay names has to exist (dtc -@
+ *    writes them to __symbols__), or LK drops the tree and stops. The nodes can be empty;
+ *  - writes the boot mode, boot reason and memory layout into /chosen, /memory and /reserved-memory;
+ *  - checks its own memory reservations against /reserved-memory.
+ */
+/dts-v1/;
+
+/ {
+	model = "mt6739";
+	compatible = "mediatek,mt6739";
+	#address-cells = <2>;
+	#size-cells = <2>;
+
+	chosen: chosen {
+		bootargs = "androidboot.hardware=mt6739";
+	};
+
+	/* LK replaces it with what it finds */
+	memory {
+		device_type = "memory";
+		reg = <0 0x40000000 0 0x20000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		consys-reserve-memory {
+			compatible = "mediatek,consys-reserve-memory";
+			no-map;
+			size = <0 0x200000>;
+			alignment = <0 0x200000>;
+			alloc-ranges = <0 0x40000000 0 0x38000000>;
+		};
+	};
+
+	/* only the labels the dtbo partition's overlay refers to */
+	accdet: accdet { };
+	apuart0: apuart0 { };
+	apuart1: apuart1 { };
+	audgpio: audgpio { };
+	auxadc: auxadc { };
+	camera_flashlight_enable: flashlights_gpio { };
+	consys: consys { };
+	gpio_usage_mapping: gpio { };
+	i2c0: i2c0 { };
+	i2c1: i2c1 { };
+	i2c2: i2c2 { };
+	i2c3: i2c3 { };
+	i2c4: i2c4 { };
+	i2c5: i2c5 { };
+	kd_camera_hw1: kd_camera_hw1 { };
+	keypad: keypad { };
+	mhall: hall { };
+	mtkfb: mtkfb { };
+	odm: odm { };
+	otg_iddig: otg_iddig { };
+	pio: pinctrl { };
+	pmic_clock_buffer_ctrl: pmic_clock_buffer_ctrl { };
+	touch: touch { };
+
+	main_pmic: pmic {
+		mt_pmic_vcama_ldo_reg: ldo_vcama { };
+		mt_pmic_vcamd_ldo_reg: ldo_vcamd { };
+		mt_pmic_vcamio_ldo_reg: ldo_vcamio { };
+		mt_pmic_vldo28_ldo_reg: ldo_vldo28 { };
+		mt_pmic_vsim1_ldo_reg: ldo_vsim1 { };
+		mt_pmic_vsim2_ldo_reg: ldo_vsim2 { };
+	};
+};

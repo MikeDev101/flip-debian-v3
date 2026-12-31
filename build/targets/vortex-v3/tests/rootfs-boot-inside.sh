@@ -107,6 +107,7 @@ check "32-bit adbd loads" "$(guest '/lib/ld-linux-armhf.so.3 --library-path /opt
 check "message store as the interface" "$(guest 'runuser -u flip-ui -- env PATH=/usr/local/sbin:/usr/bin:/bin flip-message threads-ui >/dev/null 2>/tmp/e; echo $?; head -3 /tmp/e' | xargs)" 0
 check "call log as the interface" "$(guest 'runuser -u flip-ui -- env PATH=/usr/local/sbin:/usr/bin:/bin flip-call-log list-ui >/dev/null 2>/tmp/e; echo $?; head -3 /tmp/e' | xargs)" 0
 check "settings facts" "$(guest 'flip-settings-info | grep -c "^os_version"')" 1
+check "Settings names the image's release" "$(guest 'name=$(sed -n "s/^release=//p" /etc/vortex-image); [ -n "$name" ] && flip-settings-info | grep -cxF "$(printf "release\t%s" "$name")"')" 1
 # The interface on the emulated screen, at the place where it looks for the phone's inner one
 guest 'systemctl stop flip-ui; systemctl reset-failed flip-ui; mkdir -p /dev/dri/by-path; ln -s ../card0 /dev/dri/by-path/platform-1400b000.display-dma-card; systemctl start flip-ui; sleep 40' || true
 check "the interface runs" "$(guest 'systemctl is-active flip-ui; systemctl show -P NRestarts flip-ui' | xargs)" "active 0"

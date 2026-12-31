@@ -22,11 +22,10 @@ Fetched by the build, all public and pinned: the kernel, the base source of the 
 `busybox` and `e2fsck` of the recovery and the 32-bit `adbd` with its libraries (`fetch-inputs.sh`,
 `debian-inputs.lock`); Dropbear, for the recovery's SSH, as source.
 
-**From your own phone.** None of these are in this repository, and an image with them is for that phone only:
+**From your own phone**, all optional. None of these are in this repository, and an image with them is for that phone only:
 
 | What | Where it goes | Without it |
 |---|---|---|
-| `boot_a`, all 24 MiB, as stock Android had it | `artifacts/vortex-v3/inputs/stock-boot.img` | no boot image: the boot loader wants its header, device tree table and signature block |
 | the outer screen's start-up commands, `vortex,v3-outer-lcd.bin`, 185 bytes | `VORTEX_OUTER_LCD=FILE` | the outer screen stays dark |
 | the carriers' settings: `defaults.json`, `assets/`, `xml/`, from the assets and `res/xml` of the stock MtkCarrierConfig app and `tools/telephony/carrierconfig/tools/extract-defaults.py` | `tools/telephony/carrierconfig/stock/` in the checkout | `VORTEX_CARRIER_SETTINGS=none`: the same built in rules for every carrier |
 | Wi-Fi firmware, calibration, the modem's file services | named under Build | no Wi-Fi, no Bluetooth, no mobile network |
@@ -34,6 +33,35 @@ Fetched by the build, all public and pinned: the kernel, the base source of the 
 There is no script yet that reads the outer screen's commands from a phone.
 
 `VORTEX_ARTIFACTS` is another place than `artifacts/vortex-v3/`.
+
+## What the boot loader wants
+
+No partition of a phone is needed for the boot image. `pack-boot.py` makes what the boot loader (MediaTek's LK) wants
+around the kernel:
+
+- **The header**: Android's version 2, with this phone's addresses and `bootopt=64S3,32S1,64S1`, which starts a 64-bit kernel.
+- **A device tree** ([`boot-loader.dts`](../../../build/targets/vortex-v3/boot-loader.dts)). It is for the boot loader, not for
+  Linux: LK lays the overlay of the phone's `dtbo` partition over it, and stops when a label the overlay names is missing.
+  So it has those 31 labels, on empty nodes, and the nodes LK writes to.
+- **A signature block** (AVB) with the image's hash and no signature. The phone has to be unlocked, as for any image that is
+  not stock.
+
+Checked on 2026-12-31 by running the phone's own LK program in an emulator (its header, overlay and AVB steps, with
+the `dtbo` and `vbmeta` partitions of one phone): it takes the image, merges the tree, and its AVB check ends with the same
+result as for the images that start on the phone today. With one label left out it refuses, as expected. **No phone has started
+such an image yet.** If one refuses it, `VORTEX_STOCK_BOOT=FILE`, that phone's stock `boot_a`, takes the tree and the
+signature block from there, as every image so far did.
+
+## Releases
+
+A release is a tag on a commit: `v` and a number.
+
+    git tag v1.2.0
+    git push origin v1.2.0
+
+That starts the pipeline. The image has the tag's name in `/etc/vortex-image`, and Settings > About phone > Software information shows it
+as *Release*. A build of any other commit, or with local changes, reads *Unreleased* with the commit
+(`tools/install/release.py`). `deploy-userspace.py` brings the name to a phone too.
 
 ## Build
 
@@ -70,12 +98,12 @@ a phone.
 
 ## The pipeline
 
-[`.github/workflows/vortex-v3.yml`](../../../.github/workflows/vortex-v3.yml) does this on GitHub for every change to the code:
+[`.github/workflows/vortex-v3.yml`](../../../.github/workflows/vortex-v3.yml) does this on GitHub when a version is tagged for
+release, or when started by hand on the Actions page:
 
-1. Builds the boot image and the root filesystem from nothing, as above, but without anything of a phone. For `boot_a` it
-   uses a stand-in with the same layout (`tests/make-stock-boot.py`).
-2. Takes the finished boot image apart (`tests/check-boot-image.py`): size, header, addresses, signature footer, the
-   kernel, its device tree with the ramdisk's place, and every program of the recovery.
+1. Builds the boot image and the root filesystem from nothing, as above, but without anything of a phone.
+2. Takes the finished boot image apart (`tests/check-boot-image.py`): size, header, addresses, the boot loader's
+   device tree, the signature block and its hash, the kernel, its device tree with the ramdisk's place, and every program of the recovery.
 3. Starts a clean install in an emulator (`tests/test-rootfs-boot.sh`), on a disk with the phone's userdata size as partition
    45. The boot image's own ramdisks do the start: without Debian it has to end in the recovery with nothing written;
    with the root filesystem, Debian has to come up, grow to the whole partition and keep its data over a restart.
@@ -85,8 +113,8 @@ a phone.
 The phone's kernel has the phone's device tree inside and starts on nothing else, so the emulator uses Debian's own. A
 new boot image still has to be tried on a phone.
 
-The images are not offered for download. Without your phone's `boot_a` the boot image starts on no phone, and many files
-of the Wi-Fi driver's source carry no license notice.
+The images are not offered for download: neither has been on a phone, and many files of the Wi-Fi driver's source carry no
+license notice.
 
 ## Install from the recovery
 

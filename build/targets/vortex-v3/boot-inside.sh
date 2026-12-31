@@ -83,6 +83,7 @@ cat > "$OUT/vortex-v3-boot.dts" <<D
 D
 dtc -q -I dts -O dtb -i "$LINUX/arch/arm64/boot/dts/mediatek/vortex-v3" \
 	-o "$OUT/arch/arm64/boot/vortex-v3-arm64.dtb" "$OUT/vortex-v3-boot.dts"
+dtc -q -@ -I dts -O dtb -o "$BOOT/boot-loader.dtb" "$TARGET/boot-loader.dts"      # the boot loader's own (pack-boot.py)
 rm -f "$OUT/arch/arm64/kernel/head.o"        # it contains that device tree, which make does not know
 
 echo "== kernel"

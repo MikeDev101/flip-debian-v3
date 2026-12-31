@@ -87,13 +87,14 @@ class AboutPhone(unittest.TestCase):
         title, texts = run(ABOUT + "," + DOWN + "," + DOWN + "," + OK)
         self.assertEqual(title, "Software information")
         self.assertEqual([(label, value) for label, value, _, _ in rows(texts)],
-                         [("Baseband version", "MOLY.LR12A.R3.MP.V000.P0"), ("Kernel version", "4.14.186"), ("Software version", "Debian 13.7"), ("Stock firmware", "UPEJ")])
+                         [("Baseband version", "MOLY.LR12A.R3.MP.V000.P0"), ("Kernel version", "4.14.186"), ("Software version", "Debian 13.7"),
+                          ("Release", "v1.2.0"), ("Stock firmware", "UPEJ")])
 
     def test_what_the_phone_cannot_give_reads_unavailable(self):
         _, texts = run(ABOUT + "," + DOWN + "," + OK, drop=("model", "wifi_mac"))
         self.assertEqual([(label, value) for label, value, _, _ in rows(texts)][:3:2], [("Model number", "Unavailable"), ("Wi-Fi MAC address", "Unavailable")])
         _, texts = run(ABOUT + "," + DOWN + "," + DOWN + "," + OK, drop=("firmware",))
-        self.assertEqual(rows(texts)[3][:2], ("Stock firmware", "Unavailable"))
+        self.assertEqual(rows(texts)[4][:2], ("Stock firmware", "Unavailable"))
         _, texts = run(ABOUT + "," + DOWN + "," + DOWN + "," + OK, status="#exit 1\n")      # no answer from the modem: no row
         self.assertEqual(rows(texts)[0][:2], ("Kernel version", "4.14.186"))
 

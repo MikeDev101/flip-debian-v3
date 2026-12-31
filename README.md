@@ -42,7 +42,7 @@ On the Vortex V3, 2026-12-30:
 | Camera and Gallery | Photos and live preview; no video recording |
 | Music, internet radio, recorder | Work |
 | Web browser | Firefox with extensions, sound and website notifications |
-| Settings | Nine pages, on the phone; the search over all of them is tried on the computer only |
+| Settings | Nine pages, on the phone; the search over all of them, and the release's name under About phone, are tried on the computer only |
 | Outer display, lid closed | Clock, player with its volume, camera, and side keys that do nothing by accident. [Still to be checked](docs/ui/review-2026-12-30-interface-update.md) |
 | Minimal mode | Hides and blocks the internet features |
 | Emergency calls and alerts, SIM PIN, GPS | Not tried on this phone |
@@ -75,8 +75,8 @@ Not here:
 ## Building
 
 [docs/platform/vortex-v3/IMAGE.md](docs/platform/vortex-v3/IMAGE.md) has the inputs, the build and the installation. GitHub
-[builds both images and tries a clean install in an emulator](.github/workflows/vortex-v3.yml) after every change to the code. The
-interface alone, on a computer:
+[builds both images and tries a clean install in an emulator](.github/workflows/vortex-v3.yml) when a version is tagged for
+release. The interface alone, on a computer:
 
 ```sh
 build/gui/fetch-lvgl.sh

@@ -2,6 +2,16 @@
 
 Newest first. An entry says what changed and whether it was verified on the phone or on the computer only.
 
+## 2026-12-31: releases by tag, their name in Settings, and a boot image without the phone's own
+
+- The boot image needs no partition of a phone any more. `pack-boot.py` writes the header and an unsigned signature block, and
+  `boot-loader.dts` is the small device tree the boot loader wants ([IMAGE.md](docs/platform/vortex-v3/IMAGE.md)).
+  With `VORTEX_STOCK_BOOT` it packs as before, byte for byte.
+- GitHub builds and tests the images only when a version is tagged (`v1.2.0`), or when started by hand.
+- Settings > About phone > Software information has *Release*: the tag, or "Unreleased" with the commit.
+- **On the computer only.** The phone's own boot loader program, run in an emulator, takes the image: header, overlay and
+  AVB. No phone has started one (GAPS 110). The Settings row: `tests/test_about_phone.py`, `tests/test_release_name.py`, captures 913 and 914.
+
 ## 2026-12-31: a ringing alarm stays in front of the camera when the lid opens
 
 - Found by the owner on the phone: rear camera on, an alarm rang, lid opened: the camera came over the alarm. With the Camera app underneath, going back to

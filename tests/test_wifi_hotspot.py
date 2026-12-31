@@ -146,18 +146,19 @@ class SettingsFacts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for name, text in (("run/android-props", "ro.product.model=4058G\nro.build.version.incremental=UPEJ\nother=x=y\n"),
-                               ("etc/debian_version", "13.7\n"), ("proc/uptime", "363723.51 1000.00\n"),
+                               ("etc/debian_version", "13.7\n"), ("usr/local/share/flip/release", "v1.2.0\n"), ("proc/uptime", "363723.51 1000.00\n"),
                                ("sys/class/net/wlan0/address", "02:00:00:aa:bb:cc\n")):
                 (root / name).parent.mkdir(parents=True, exist_ok=True); (root / name).write_text(text)
             facts = self.facts(tmp, FLIP_FACTS_ROOT=tmp)
-            self.assertEqual([facts[key] for key in ("model", "firmware", "os_version", "uptime", "wifi_mac")],
-                             ["4058G", "UPEJ", "Debian 13.7", "101:02:03", "02:00:00:aa:bb:cc"])
+            self.assertEqual([facts[key] for key in ("model", "firmware", "os_version", "release", "uptime", "wifi_mac")],
+                             ["4058G", "UPEJ", "Debian 13.7", "v1.2.0", "101:02:03", "02:00:00:aa:bb:cc"])
             self.assertEqual(facts["kernel"], os.uname().release)
             self.assertIn("bt_address", facts)
             (root / "sys/class/net/wlan0/address").write_text("not an address\n")
             (root / "proc/uptime").write_text("soon\n"); (root / "run/android-props").unlink(); (root / "etc/debian_version").unlink()
+            (root / "usr/local/share/flip/release").unlink()
             facts = self.facts(tmp, FLIP_FACTS_ROOT=tmp)
-            self.assertEqual([facts[key] for key in ("model", "firmware", "os_version", "uptime", "wifi_mac")], [""] * 5)
+            self.assertEqual([facts[key] for key in ("model", "firmware", "os_version", "release", "uptime", "wifi_mac")], [""] * 6)
 
     def test_only_a_supervisor_counts_as_a_hotspot(self):
         import tempfile

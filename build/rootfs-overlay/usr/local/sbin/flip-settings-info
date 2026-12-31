@@ -90,6 +90,7 @@ def about(root=Path(os.environ.get('FLIP_FACTS_ROOT', '/'))):
     emit('firmware', props.get('ro.build.display.id') or props.get('ro.build.version.incremental', ''))
     debian = text('etc/debian_version')
     emit('os_version', 'Debian ' + debian if debian else '')
+    emit('release', text('usr/local/share/flip/release'))      # tools/install/release.py
     emit('kernel', os.uname().release)
     try:
         seconds = int(float(text('proc/uptime').split()[0]))
