@@ -1,7 +1,7 @@
 #!/bin/bash
 # flip-bt-tether with Debian's own NetworkManager, dnsmasq and nft, and real packets: a made-up BlueZ takes the bridge as a
 # network access point, and the paired device is a network namespace on a link that joins it as BlueZ's bnep0 does.
-# Needs docker. Not covered: the real bluetoothd, the radio.
+# Needs docker. Not covered: the real bluetoothd, the radio, the end of the devices' connections (needs BNEP).
 set -eu
 TARGET=$(cd "$(dirname "$0")/.." && pwd)
 IMAGE=${VORTEX_TEST_IMAGE:-debian:trixie}
@@ -27,6 +27,8 @@ class Adapter(dbus.service.Object):
     def Register(self, uuid, bridge): said("register %s %s" % (uuid, bridge))
     @dbus.service.method("org.bluez.NetworkServer1", in_signature="s")
     def Unregister(self, uuid): said("unregister " + uuid)
+    @dbus.service.method("org.freedesktop.DBus.Properties", in_signature="ss", out_signature="v")
+    def Get(self, interface, name): return ADAPTER[interface][name]
 root, adapter = Root(bus, "/"), Adapter(bus, "/org/bluez/hci0")
 GLib.MainLoop().run()
 P
@@ -53,6 +55,7 @@ check "refused: nothing left" "$(left)" "0 0 0"
 python3 /stub/bluez.py & bluez=$!; sleep 2
 check "on" "$(tether on)" "done"
 check "BlueZ has the bridge" "$(cat /run/bluez)" "register nap btnap0"
+check "the bridge has the phone's Bluetooth address (Android sends to no other)" "$(cat /sys/class/net/btnap0/address)" 02:00:00:00:00:01
 check "on once more" "$(tether on)" "done"
 ip link add bnep0 type veth peer name eth0 netns device; ip link set bnep0 master btnap0 up; ip -n device link set eth0 up
 printf '#!/bin/sh\n[ "$1" = bound ] || exit 0\nip addr add $ip/24 dev $interface\nip route add default via $router\necho "$ip $router $dns" > /run/lease\n' > /run/script

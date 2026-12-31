@@ -56,13 +56,14 @@ interface under qemu). Not covered there: the radio, the bus policy, the unit's 
 On the phone: send a photo from a paired phone and accept; decline one; let one time out; stop a large one halfway;
 switch the sender's Bluetooth off halfway; one with the lid closed; then `systemctl status vortex-bt-receive` and its memory.
 
-## Tethering (installed 2026-12-30; on the phone it turns on and off, no device has joined yet)
+## Tethering (installed 2026-12-30; confirmed by the owner with an Android phone)
 
 Settings > Network > Hotspot & tethering > Bluetooth tethering runs `flip-bt-tether set on|off`: a NetworkManager connection of type
 `bluetooth`, `nap`, in `/run`. NetworkManager makes the bridge `btnap0` and gives it to BlueZ (`NetworkServer1`); the sharing
 and the firewall are those of [SHARING.md](SHARING.md). Off after a restart, and when Bluetooth or airplane mode turns it off,
-as Android's. Minimal mode refuses it. `tests/test-vortex-bt-tether.sh` runs Debian's NetworkManager, dnsmasq and nft
-with real packets and a made-up BlueZ. On the phone still: a real device, its speed, music and calls meanwhile.
+as Android's. Minimal mode refuses it. The bridge has the phone's Bluetooth address: with one of its own, an Android phone
+got its lease and nothing more (2026-12-30). "Off" ends the devices' connections, which BlueZ would leave open. `tests/test-vortex-bt-tether.sh` runs Debian's NetworkManager, dnsmasq and nft
+with real packets and a made-up BlueZ. On the phone still: its speed, music and calls meanwhile.
 
 ## SIM sharing (SIM Access Profile): studied, not built
 

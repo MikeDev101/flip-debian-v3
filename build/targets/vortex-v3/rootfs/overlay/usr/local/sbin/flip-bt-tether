@@ -4,7 +4,13 @@
 It is the bridge btnap0, which NetworkManager makes and gives to BlueZ as the phone's network access point (NAP): there
 while tethering is on. The sharing is that of the hotspot and of USB tethering (vortex_nm.shared_ip,
 docs/platform/vortex-v3/SHARING.md). It ends with Bluetooth (flip-bt) and with the phone."""
+import ctypes
+import fcntl
 import os
+import re
+import socket
+import struct
+import subprocess
 import sys
 import time
 
@@ -13,9 +19,45 @@ import vortex_nm as nm
 
 NAME, BRIDGE = "flip-bt-tether", "btnap0"
 UUID = "3c1f7e08-9a43-4d8e-b6a5-61c2f0de7b14"
+# linux/net/bluetooth/bnep/bnep.h
+BTPROTO_BNEP, BNEPCONNDEL, BNEPGETCONNLIST, NAP = 4, 0x400442C9, 0x800442D2, 0x1116
+CONNECTION, MOST = struct.Struct("=IHH6s16s2x"), 16
+
+
+def let_go():
+    """Ends the connections of the devices that use the tethering. BlueZ leaves them open without the bridge, and a
+    device then believes that it still has a network, also after the next "on"."""
+    try:
+        bnep = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, BTPROTO_BNEP)
+    except OSError:                                                # no BNEP in the kernel yet: no device ever joined
+        return
+    with bnep:
+        found = ctypes.create_string_buffer(CONNECTION.size * MOST)
+        request = bytearray(struct.pack("@IP", MOST, ctypes.addressof(found)))
+        fcntl.ioctl(bnep, BNEPGETCONNLIST, request)
+        for n in range(struct.unpack_from("@I", request)[0]):
+            _, role, _, device, _ = CONNECTION.unpack_from(found, n * CONNECTION.size)
+            if role == NAP:
+                try:
+                    fcntl.ioctl(bnep, BNEPCONNDEL, struct.pack("=I6s2x", 0, device))
+                except FileNotFoundError:                          # it left by itself
+                    pass
+
+
+def address():
+    """The phone's Bluetooth address, for the bridge. Android sends a frame only to the Bluetooth address of the phone
+    it is connected to (forward_bnep in its btif_pan.cc), so with an address of the bridge's own a device gets
+    its lease, by broadcast, and nothing after that."""
+    result = subprocess.run(["busctl", "get-property", "org.bluez", "/org/bluez/hci0", "org.bluez.Adapter1", "Address"],
+                            capture_output=True, text=True, timeout=10)
+    found = re.fullmatch(r's "((?:[0-9A-F]{2}:){5}[0-9A-F]{2})"', result.stdout.strip())
+    if not found:
+        raise nm.Failed("no Bluetooth address: " + (result.stderr or result.stdout).strip())
+    return found.group(1)
 
 
 def off():
+    let_go()
     nm.nmcli("connection", "delete", "uuid", UUID, check=False)    # it may not exist
     end = time.monotonic() + 10                                    # nmcli does not wait for the bridge to go
     while os.path.exists("/sys/class/net/" + BRIDGE):
@@ -29,9 +71,9 @@ def on():
     try:
         nm.load_profile(NAME, ["[connection]", "id=" + NAME, "uuid=" + UUID, "type=bluetooth", "interface-name=" + BRIDGE,
                                "autoconnect=false"],
-                        ["[bluetooth]", "type=nap"], ["[bridge]", "stp=false"], *nm.shared_ip())
+                        ["[bluetooth]", "type=nap"], ["[bridge]", "stp=false", "mac-address=" + address()], *nm.shared_ip())
         nm.nmcli("--wait", "20", "connection", "up", "uuid", UUID, timeout=30)
-    except (nm.Failed, OSError):
+    except (nm.Failed, OSError, subprocess.TimeoutExpired):
         off()
         raise
 
@@ -41,5 +83,5 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     try:
         {"on": on, "off": off}[sys.argv[2]]()
-    except (nm.Failed, OSError) as error:
+    except (nm.Failed, OSError, subprocess.TimeoutExpired) as error:
         sys.exit("flip-bt-tether: ERROR: %s" % error)
