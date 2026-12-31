@@ -1,6 +1,6 @@
 [![AI Assisted](https://www.aihonestybadge.com/badges/ai-assisted-small.svg)](https://www.aihonestybadge.com/ai-assisted-badge)
 
-# flip-debian for the Vortex V3
+# Flipian (Debian for Flip Phones) on the Vortex V3
 
 Debian 13 as the system of a flip phone, the Vortex V3 (MediaTek MT6739), with an interface made for its keypad: calls,
 messages, contacts, camera, music, browser and settings. No Android runs on it.
