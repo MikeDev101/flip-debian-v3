@@ -21,7 +21,7 @@ None of these are in this repository. They go into `artifacts/vortex-v3/` (`VORT
 | Path | What | From |
 |---|---|---|
 | `images/vortex-v3-6.18.67.img` | the boot image: kernel, device tree, recovery | the kernel is [linux_vortex_v3](https://github.com/MikeDev101/linux_vortex_v3); the recovery is `build/targets/vortex-v3/initramfs`, packed by `pack-boot.py` with your phone's own `boot_a`. **The script that joins them is not published yet** |
-| `modules/` | the kernel's modules, with Wi-Fi and Bluetooth | the kernel's build. **The Wi-Fi and Bluetooth modules' sources and patches are not published yet** |
+| `modules/` | the kernel's modules, with Wi-Fi and Bluetooth | the kernel's build, and its `vortex-v3/wireless/build.sh` for Wi-Fi and Bluetooth |
 | `wireless/build/mtk_stp_launcher` | starts the Wi-Fi and Bluetooth chip | built with those modules |
 | `inputs/adbd-recovery/` | `adbd`, its libraries, `SHA256SUMS` | Debian's arm64 `adbd` and what it links to |
 

@@ -67,8 +67,8 @@ this repository: its kernel parts are only in the original project.
 
 Not here:
 
-- **The kernel.** It is in [linux_vortex_v3](https://github.com/MikeDev101/linux_vortex_v3). The script that joins kernel
-  and recovery into a boot image, and the Wi-Fi and Bluetooth modules, are in neither repository yet.
+- **The kernel.** It is in [linux_vortex_v3](https://github.com/MikeDev101/linux_vortex_v3). So are
+  the Wi-Fi and Bluetooth modules. The script that joins kernel and recovery into a boot image is in neither yet.
 - **Firmware, stock files, calibration data, or anything read from a phone.** What the image needs of them has to come from
   your own phone: [the list](docs/platform/vortex-v3/IMAGE.md#inputs).
 
