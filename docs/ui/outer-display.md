@@ -25,6 +25,9 @@ A press on a dark outer display lights it and does nothing else (owner, 2026-12-
 goes on until the lid is opened; a pause made with the lid open is not undone by it. The decisions are `apps_closed_press()` and `apps_closed_volume()` in
 `build/gui/apps.c`; press and hold are told apart by `struct hold_key` in `build/gui/shell.c`, which the headset's button uses too.
 
+A short press shows the new volume over the foot of the display for 3 s: a speaker, the step (0 to 15) and as many segments (`outer_volume()`; owner, 2026-12-30). Only
+while something plays, as only then the keys change it. ![](m60-lid-closed-volume.png) ![](m61-lid-closed-volume-off.png)
+
 ## What plays
 
 The clock and the battery on top, the picture (64 x 64), the title and the artist; a line longer than the display goes round. For

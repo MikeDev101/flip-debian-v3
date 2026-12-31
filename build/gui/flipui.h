@@ -475,6 +475,7 @@ void page_progress_set(lv_obj_t *bar, int value);
  * number; or MODE (a ringer mode's word, with its stock mark) in their place. Each call shows it again for 3 s. */
 void page_volume_panel(const char *title, int level, int levels, const lv_image_dsc_t *mode_mark, const char *mode);
 bool page_volume_panel_shown(void);
+void page_level_bar(lv_obj_t *bar, int level, int levels);     /* BAR drawn as LEVEL of LEVELS segments in its text colour, along its longer side */
 const lv_obj_t *page_volume_panel_object(void);     /* for the state dump (NULL until first shown) */
 page_t *page_code_dialog(const char *title, const char *peer, const char *code, int progress_max, lv_obj_t **progress_out);
 lv_obj_t *page_code_input(page_t *p, const char *placeholder, unsigned max_len, bool digits_only,
@@ -738,6 +739,8 @@ bool shell_outer_notice(void);             /* the outer display was lit by somet
 void outer_clock(const char *time,const char *ampm,const char *date,const char *counters,const char *battery);
 void outer_card(const char *glyph,const char *title,const char *subtitle,const char *time);
 void outer_playing(const char *title,const char *by,const char *picture,const char *time,const char *battery, const char *marks);
+void outer_volume(int level, int levels);     /* over the foot of the clock or of what plays, gone 3 s after the last change */
+bool outer_volume_shown(void);
 lv_obj_t *outer_view(void);                /* the outer display, empty, for a picture; NULL: there is none */
 void outer_view_say(const char *text);     /* one short line over it; "": none */
 void message_notifications_refresh(bool announce);

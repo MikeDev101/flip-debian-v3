@@ -2,6 +2,15 @@
 
 Newest first. An entry says what changed and whether it was verified on the phone or on the computer only.
 
+## 2026-12-30: the outer display shows the volume of what plays
+
+- With the lid closed, a volume key that changes the volume of what plays shows it over the title for 3 s: a speaker, the
+  step (0 to 15) and as many segments. The segments are those of the volume panel, now one part (`page_level_bar`).
+- **On the phone, seen by the owner.** On the computer: the new case in `tools/ux/music/test_gui.py`, captures m60 and m61.
+- Also confirmed by the owner on the phone: switching the sound during a call with a Bluetooth headset;
+  ringing, answering and hanging up on the headset; the side keys' volume with the lid closed.
+- **Not tested: a car.** The owner has none to try at the moment (2026-12-31); the check waits (GAPS 108).
+
 ## 2026-12-30: the images are built and tried on GitHub
 
 - `build/targets/vortex-v3/build-boot.sh` builds the kernel from linux_vortex_v3 at a pinned commit, with the Wi-Fi and

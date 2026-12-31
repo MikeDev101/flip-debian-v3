@@ -2,6 +2,7 @@
  *   outer_clock()  idle: time large, date, counters, battery
  *   outer_playing() music: the time and battery above, the cover, title and artist, which scroll when long
  *   outer_view()   an empty surface for a picture (the camera), with one short line over it
+ *   outer_volume() the volume of what plays, over the foot of the first two for 3 s after a volume key
  *   outer_card()   something is happening (call, alert, message, alarm): what it is, large; a short second
  *                  line; the time small at the top. No battery line: the event has the space.
  * Callers pass text only (docs/ui/STANDARD.md, components). */
@@ -13,6 +14,7 @@ static lv_obj_t *clock_box, *clock_time, *clock_ampm, *clock_date, *clock_counte
 static lv_obj_t *card_box, *card_time, *card_glyph, *card_title, *card_subtitle;
 static lv_obj_t *play_box, *play_time, *play_battery, *play_art, *play_title, *play_by, *play_marks; static char play_picture[512];
 static lv_obj_t *view_box, *view_says;
+static lv_obj_t *volume_box, *volume_glyph, *volume_number, *volume_bar; static lv_timer_t *volume_timer;
 #define COVER 64
 
 static lv_obj_t *text(lv_obj_t *parent, const lv_font_t *font, lv_color_t color)
@@ -29,6 +31,13 @@ static lv_obj_t *column(lv_obj_t *screen)
 	lv_obj_set_flex_align(box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	lv_obj_set_style_pad_row(box, 4, 0); lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
 	return box;
+}
+static lv_obj_t *spread(lv_obj_t *parent)     /* a line with something at each end */
+{
+	lv_obj_t *row = lv_obj_create(parent); lv_obj_remove_style_all(row);
+	lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT); lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+	lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	return row;
 }
 static bool build(void)
 {
@@ -61,9 +70,7 @@ static bool build(void)
 	lv_obj_set_style_max_height(card_subtitle,2*lv_font_montserrat_12.line_height,0);
 
 	play_box = column(screen); lv_obj_set_style_pad_row(play_box, 2, 0); lv_obj_set_style_pad_hor(play_box, 4, 0);
-	row = lv_obj_create(play_box); lv_obj_remove_style_all(row);
-	lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT); lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-	lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	row = spread(play_box);
 	play_time = text(row, &lv_font_montserrat_12, white);
 	play_battery = text(row, &lv_font_montserrat_12, lv_color_hex(0x7ee787));
 	play_title = text(play_box, &lv_font_montserrat_14, white); play_by = text(play_box, &lv_font_montserrat_12, accent);
@@ -73,6 +80,14 @@ static bool build(void)
 	}
 	play_marks = text(play_box, &lv_font_montserrat_14, accent); lv_obj_add_flag(play_marks, LV_OBJ_FLAG_IGNORE_LAYOUT);
 	lv_obj_align(play_marks, LV_ALIGN_LEFT_MID, 2, -8);           /* beside the cover */
+
+	volume_box = column(screen); lv_obj_set_size(volume_box, OUT_W, 42); lv_obj_align(volume_box, LV_ALIGN_BOTTOM_MID, 0, 0);   /* title and artist */
+	lv_obj_set_style_bg_color(volume_box, lv_color_black(), 0); lv_obj_set_style_bg_opa(volume_box, LV_OPA_COVER, 0);
+	lv_obj_set_style_pad_hor(volume_box, 4, 0); lv_obj_add_flag(volume_box, LV_OBJ_FLAG_HIDDEN);
+	row = spread(volume_box);
+	volume_glyph = text(row, &lv_font_montserrat_14, accent); volume_number = text(row, &lv_font_montserrat_14, white);
+	volume_bar = lv_obj_create(volume_box); lv_obj_remove_style_all(volume_bar);
+	lv_obj_set_size(volume_bar, lv_pct(100), 12); lv_obj_set_style_text_color(volume_bar, accent, 0);
 
 	view_box = lv_obj_create(screen); lv_obj_remove_style_all(view_box); lv_obj_set_size(view_box, OUT_W, OUT_H);
 	lv_obj_remove_flag(view_box, LV_OBJ_FLAG_SCROLLABLE);
@@ -89,6 +104,7 @@ static bool show(lv_obj_t *const *layout)
 	for (unsigned i = 0; i < sizeof all / sizeof *all; i++)
 		if (all[i] == *layout) lv_obj_remove_flag(all[i], LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(all[i], LV_OBJ_FLAG_HIDDEN);
 	if (*layout != view_box) lv_obj_add_flag(view_says, LV_OBJ_FLAG_HIDDEN);
+	if (*layout == card_box || *layout == view_box) lv_obj_add_flag(volume_box, LV_OBJ_FLAG_HIDDEN);
 	if (*layout != play_box && play_art) { lv_obj_delete(play_art); play_art = NULL; }
 	return true;
 }
@@ -126,6 +142,16 @@ void outer_playing(const char *title, const char *by, const char *picture, const
 	}
 	lv_obj_update_layout(play_box);
 	inline_photos_load(NULL);
+}
+static void volume_gone(lv_timer_t *timer) { (void)timer; volume_timer = NULL; lv_obj_add_flag(volume_box, LV_OBJ_FLAG_HIDDEN); }
+bool outer_volume_shown(void) { return volume_box && !lv_obj_has_flag(volume_box, LV_OBJ_FLAG_HIDDEN); }
+void outer_volume(int level, int levels)
+{
+	if (!build()) return;
+	lv_label_set_text(volume_glyph, level ? LV_SYMBOL_VOLUME_MAX : LV_SYMBOL_MUTE); lv_label_set_text_fmt(volume_number, "%d", level);
+	page_level_bar(volume_bar, level, levels);
+	lv_obj_remove_flag(volume_box, LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(volume_box);
+	timer_once(&volume_timer, 3000, volume_gone, NULL);
 }
 lv_obj_t *outer_view(void) { return show(&view_box) ? view_box : NULL; }
 void outer_view_say(const char *text)

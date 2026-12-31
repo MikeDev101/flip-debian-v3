@@ -1956,17 +1956,27 @@ void page_name_entry(const char *title,const char *initial,void (*save)(void *us
  * last change (DIALOG_TIMEOUT_MILLIS). */
 static lv_obj_t *volume_card, *volume_main, *volume_title, *volume_level, *volume_bar, *volume_mode, *volume_mark, *volume_word;
 static lv_timer_t *volume_timer;
-static void volume_bar_draw(lv_event_t *event)
+static void level_bar_draw(lv_event_t *event)
 {
  lv_obj_t *bar=lv_event_get_target(event);uintptr_t scale=(uintptr_t)lv_event_get_user_data(event);
  int level=(int)(scale&0xff),levels=(int)(scale>>8);if(levels<1)return;
  lv_area_t box;lv_obj_get_coords(bar,&box);
- int32_t gap=2,height=(lv_area_get_height(&box)-gap*(levels+1))/levels,bottom=box.y2-gap;
+ bool wide=lv_area_get_width(&box)>lv_area_get_height(&box);
+ int32_t gap=2,length=wide?(lv_area_get_width(&box)+gap)/levels-gap:(lv_area_get_height(&box)-gap*(levels+1))/levels;
  lv_draw_rect_dsc_t cell;lv_draw_rect_dsc_init(&cell);cell.bg_color=lv_obj_get_style_text_color(bar,0);
- for(int i=0;i<levels;i++,bottom-=height+gap) {
+ for(int i=0;i<levels;i++) {
+  int32_t from=(wide?0:gap)+i*(length+gap);
   cell.bg_opa=i<level?LV_OPA_COVER:LV_OPA_20;
-  lv_area_t area={box.x1+gap,bottom-height+1,box.x2-gap,bottom};lv_draw_rect(lv_event_get_layer(event),&cell,&area);
+  lv_area_t area={box.x1+gap,box.y2-from-length+1,box.x2-gap,box.y2-from};
+  if(wide)area=(lv_area_t){box.x1+from,box.y1,box.x1+from+length-1,box.y2};
+  lv_draw_rect(lv_event_get_layer(event),&cell,&area);
  }
+}
+void page_level_bar(lv_obj_t *bar,int level,int levels)
+{
+ lv_obj_remove_event_cb(bar,level_bar_draw);
+ lv_obj_add_event_cb(bar,level_bar_draw,LV_EVENT_DRAW_MAIN,(void *)(uintptr_t)((levels<<8)|(level&0xff)));
+ lv_obj_invalidate(bar);
 }
 static void volume_panel_gone(lv_timer_t *timer) {(void)timer;volume_timer=NULL;lv_obj_add_flag(volume_card,LV_OBJ_FLAG_HIDDEN);}
 static lv_obj_t *volume_part(lv_obj_t *parent,const char *text,const lv_font_t *font,lv_align_t align,int32_t x,int32_t y)
@@ -1998,8 +2008,7 @@ void page_volume_panel(const char *title,int level,int levels,const lv_image_dsc
 {
  if(!volume_card)volume_panel_build();
  lv_label_set_text(volume_title,title);lv_label_set_text_fmt(volume_level,"%d",level);
- lv_obj_remove_event_cb(volume_bar,volume_bar_draw);
- lv_obj_add_event_cb(volume_bar,volume_bar_draw,LV_EVENT_DRAW_MAIN,(void *)(uintptr_t)((levels<<8)|(level&0xff)));
+ page_level_bar(volume_bar,level,levels);
  lv_obj_remove_event_cb(volume_mark,row_image_draw);
  if(mode_mark)lv_obj_add_event_cb(volume_mark,row_image_draw,LV_EVENT_DRAW_MAIN,(void *)mode_mark);
  lv_label_set_text(volume_word,mode?mode:"");

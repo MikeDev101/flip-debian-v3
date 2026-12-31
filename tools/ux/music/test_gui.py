@@ -23,6 +23,7 @@ import music_test_support as support
 sys.path.insert(0, str(support.ROOT / "tools/ux/journeys"))
 import harness
 
+ACCENT = 0x88b4ff             # FLIP_ACCENT_HEX
 BINARY = None                 # MUSIC_GUI_BINARY, else built from this tree's sources in setUpClass
 # Music is the tenth tile of the Menu, under Camera (Clock took the ninth)
 MENU = "28:600"; MUSIC = MENU + ",105:400,2,28:700"; SONGS = MUSIC + ",28:800"; NOW = SONGS + ",108,28:1200"
@@ -193,6 +194,23 @@ class Gui(unittest.TestCase):
         run = self.run_ui(self.fresh(), NOW + ",252=1:800,183:600,252=0:1500,252=1:600,183:600,0:300", env=env)      # opened in between
         self.assertEqual(run.controls()[0][1], "stream-pause"); self.assertNotIn("stream-resume", [c for _, c in run.controls()]); self.assertEqual(len(run.plays()), 1)
         self.assertEqual(((settings / "volume").read_text(), (settings / "ringer_mode").read_text()), ("60\n", "2\n"))
+
+    def test_the_volume_is_shown_on_the_outer_display(self):
+        """For 3 s after a volume key while something plays: 15 segments along the foot, over the title and artist."""
+        settings = self.fresh() / "settings"; settings.mkdir()
+        def segments(stored, keys, after=1):           # how many are lit, or None: no bar. AFTER: seconds from the last key to the look
+            (settings / "volume").write_text(stored)
+            keys = NOW + ",252=1:800," + keys
+            outer = self.run_ui(self.fresh(), keys, seconds=int(harness.duration_ms(keys) / 1000 + 1 + after), env={"FLIP_SETTINGS_DIR": str(settings)}).outer
+            middles = [outer[(116 * 128 + 4 + 8 * i + 3) * 2:][:2] for i in range(15)]
+            accent = (ACCENT >> 19 << 11 | (ACCENT >> 10 & 63) << 5 | (ACCENT >> 3 & 31)).to_bytes(2, "little")
+            return None if b"\0\0" in middles else middles.count(accent)
+        self.assertEqual(segments("60\n", "114:300"), 10)
+        self.assertEqual(segments("60\n", "115:300"), 8)
+        self.assertEqual(segments("7\n", "115:300"), 0)
+        self.assertEqual(segments("100\n", "114:300"), 15)
+        self.assertIsNone(segments("60\n", "114:300", after=6))
+        self.assertIsNone(segments("60\n", "183:600,114:300"))            # paused: the keys change nothing and show nothing
 
     def test_the_press_that_lights_a_dark_outer_display_does_only_that(self):
         work = self.fresh(); settings = work / "settings"; settings.mkdir(); (settings / "volume").write_text("60\n")

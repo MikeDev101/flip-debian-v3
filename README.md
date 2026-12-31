@@ -38,12 +38,12 @@ On the Vortex V3, 2026-12-30:
 | Call forwarding and waiting | Read over LTE and Wi-Fi; call waiting switched. Changing a forwarding is not tried. T-Mobile US only |
 | Mobile data, Wi-Fi, hotspot | Work; IPv6 over LTE is not checked |
 | USB | File transfer and tethering with a Linux computer; Windows and macOS not tried |
-| Bluetooth | Pairing, music, receiving files and tethering (one Android phone) work. Calls work both ways on one headset; switching a call between headset and phone, and cars are not checked |
+| Bluetooth | Pairing, music, receiving files and tethering (one Android phone) work. Calls work both ways on one headset, with ringing, answering, hanging up and switching the sound during a call. Cars are not tested |
 | Camera and Gallery | Photos and live preview; no video recording |
 | Music, internet radio, recorder | Work |
 | Web browser | Firefox with extensions, sound and website notifications |
 | Settings | Nine pages, on the phone; the search over all of them is tried on the computer only |
-| Outer display, lid closed | Clock, player, camera, and side keys that do nothing by accident. [Still to be checked](docs/ui/review-2026-12-30-interface-update.md) |
+| Outer display, lid closed | Clock, player with its volume, camera, and side keys that do nothing by accident. [Still to be checked](docs/ui/review-2026-12-30-interface-update.md) |
 | Minimal mode | Hides and blocks the internet features |
 | Emergency calls and alerts, SIM PIN, GPS | Not tried on this phone |
 | System sleep | Not done; processor sleep states work |

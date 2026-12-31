@@ -49,6 +49,12 @@ shot m19-home-playing "$NOW,116=1:60,116=0:900" 6
 : > "$work/mock/flip-message.notifications-ui"
 cp "$work/mock/flip-call-log.missed-newest" "$work/missed.saved"; printf '0\t\t0\t\n' > "$work/mock/flip-call-log.missed-newest"
 shot m20-lid-closed "$NOW,252=1:1500" 6                                    # the outer display has one look in both appearances
+volume_shot() {   # NAME KEY STORED: a volume key with the lid closed; the settings are made afresh
+    mkdir -p "$work/volume"; rm -f "$work/volume"/*; echo "$3" > "$work/volume/volume"
+    FLIP_SETTINGS_DIR="$work/volume" FLIP_UI_PREVIEW_SCRATCH_MORE="$work/volume" shot "$1" "$NOW,252=1:1500,$2:700" 7
+}
+volume_shot m60-lid-closed-volume 114 60
+volume_shot m61-lid-closed-volume-off 115 7
 cp "$work/missed.saved" "$work/mock/flip-call-log.missed-newest"              # with a missed call: a mark beside the picture
 shot m21-lid-closed-paused "$NOW,252=1:800,183:700" 7
 shot m58-lid-closed-no-picture "$SONGS,108,108,108,28:1200,252=1:1500" 11

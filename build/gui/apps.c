@@ -4630,6 +4630,7 @@ static void volume_panel(bool open)
 static void volume_show(void)
 {
 	volume_panel(false);
+	if (outer_volume_shown()) outer_volume(volume_at(), volume_last());
 	if (!volume_slider) return;
 	page_set_softkeys(sound_page,"",call_active?"":apps_sound_preview_active(sound_page)?"Stop":"Test","Back");
 	int position = volume_at();
@@ -5111,7 +5112,7 @@ void apps_closed_volume(int code, bool held)
 	bool upper = code == K_VOLDOWN;
 	if (camera_outer_open() || !music_outer_controls()) return;
 	if (held) music_step(upper);
-	else if (music_playing()) volume_step_by(upper ? 1 : -1);
+	else if (music_playing()) { volume_step_by(upper ? 1 : -1); outer_volume(volume_at(), volume_last()); }
 }
 void apps_volume_key(int code)
 {
