@@ -38,7 +38,7 @@ On the Vortex V3, 2026-12-30:
 | Call forwarding and waiting | Read over LTE and Wi-Fi; call waiting switched. Changing a forwarding is not tried. T-Mobile US only |
 | Mobile data, Wi-Fi, hotspot | Work; IPv6 over LTE is not checked |
 | USB | File transfer and tethering with a Linux computer; Windows and macOS not tried |
-| Bluetooth | Pairing, music, receiving files and tethering (one Android phone) work. Calls are heard on one headset; its microphone, switching a call between headset and phone, and cars are not checked |
+| Bluetooth | Pairing, music, receiving files and tethering (one Android phone) work. Calls work both ways on one headset; switching a call between headset and phone, and cars are not checked |
 | Camera and Gallery | Photos and live preview; no video recording |
 | Music, internet radio, recorder | Work |
 | Web browser | Firefox with extensions, sound and website notifications |

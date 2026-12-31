@@ -9,7 +9,7 @@ Newest first. An entry says what changed and whether it was verified on the phon
 - `.github/workflows/vortex-v3.yml` builds the boot image and the root filesystem without anything of a phone, takes the
   boot image apart, and does a clean install in an emulator: recovery first, then Debian up to the interface's first
   setup page, with one restart. What it cannot prove: [IMAGE.md](docs/platform/vortex-v3/IMAGE.md), "The pipeline".
-- **On the computer only.** Neither image has been on the phone (GAPS 106).
+- **On the computer only.** Neither image has been on the phone (GAPS 110).
 - The emulator's four failing checks were the test's fault, not the image's (GAPS 105).
 - `adbd` is Debian's own 32-bit build when none is given; IMAGE.md called it arm64, which was wrong.
 - `scripts/vortex-flash-boot.sh` takes the connected phone: it had one phone's serial number written in it.
@@ -23,7 +23,7 @@ Newest first. An entry says what changed and whether it was verified on the phon
   Hz, phone information, status bar icons, minimal mode, HD Calling.
 - **On the phone, waiting for the owner's review:** links and received files, the side keys with the lid closed, the outer
   display ([list](docs/ui/review-2026-12-30-interface-update.md)); Bluetooth calls (heard on one
-  headset, with music in stereo again after a call; its microphone and cars are open); Settings in nine pages, its search not tried on the phone.
+  headset, with music in stereo again after a call; both ends hear each other; cars are open); Settings in nine pages, its search not tried on the phone.
 - Changed for this repository, on the computer only: the image is built from a ready boot image instead of building the
   kernel; the license files are at the root; the carriers' settings of the stock firmware are an input, not a file here.
 - Known gaps: [docs/GAPS.md](docs/GAPS.md).

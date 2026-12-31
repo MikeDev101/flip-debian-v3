@@ -1,6 +1,6 @@
 # Vortex V3: calls on a Bluetooth headset or in a car
 
-State 2026-12-30: **installed on the phone; the owner hears calls on a WH-1000XM5.** Its microphone is not checked yet; the rest of the acceptance list is open.
+State 2026-12-30: **installed on the phone; calls work both ways on a WH-1000XM5 (the owner).** The rest of the acceptance list is open.
 
 ## How stock carries it (offline, the Vortex's own audio.primary.mt6739.so)
 
