@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the arm64 Debian root filesystem image of the Vortex V3, in a container (Docker): nothing is installed on this
-# computer, no root is needed beyond Docker's, and no phone is touched. build-image.sh runs this after the kernel.
+# computer, no root is needed beyond Docker's, and no phone is touched. build-image.sh runs this.
 #
 #   build-rootfs.sh [--update-lock]
 #
@@ -28,18 +28,18 @@ case "${1:-}" in "") ;; --update-lock) UPDATE_LOCK=1 ;; *) sed -n '2,/^set/p' "$
 
 die() { echo "build-rootfs: $*" >&2; exit 1; }
 for path in "$ART/inputs/adbd-recovery/adbd" "$ART/modules" "$ART/wireless/build/mtk_stp_launcher"; do
-	[ -e "$path" ] || die "missing $path (build-image.sh makes the modules; docs/platform/vortex-v3/IMAGE.md)"
+	[ -e "$path" ] || die "missing $path (docs/platform/vortex-v3/IMAGE.md: inputs)"
 done
 (cd "$ART/inputs/adbd-recovery" && sha256sum -c --quiet SHA256SUMS)
 [ -d "$ROOT/build/gui/lvgl" ] || "$ROOT/build/gui/fetch-lvgl.sh"
 
-source "$TARGET/kernel-source.env"
+source "$TARGET/build.env"
 snapshot=$(python3 -B "$TARGET/rootfs/stage.py" snapshot)
 docker build -q --target build --build-arg SNAPSHOT="$snapshot" -t vortex-v3-rootfs:"$snapshot" - < "$TARGET/rootfs/Dockerfile" >/dev/null
 
 SOURCE_DATE_EPOCH=$(git -C "$ROOT" log -1 --format=%ct)
 revision=$(git -C "$ROOT" rev-parse HEAD)
-[ -z "$(git -C "$ROOT" status --porcelain -- build tools kernel-patches modules)" ] || revision="$revision+changes"
+[ -z "$(git -C "$ROOT" status --porcelain -- build tools scripts)" ] || revision="$revision+changes"
 mounts=(-v "$ROOT:/src:ro" -v "$(realpath "$ART/inputs"):/inputs:ro" -v "$ART/modules:/modules:ro" -v "$OUT:/out"
 	-v "$ART/wireless/build/mtk_stp_launcher:/launcher:ro")
 # a git worktree's .git is a file naming the main checkout's: that one too, at its own path, for stage.py's git

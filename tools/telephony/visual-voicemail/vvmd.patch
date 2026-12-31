@@ -1,0 +1,519 @@
+diff --git a/src/service.c b/src/service.c
+index c299797..89a89ec 100644
+--- a/src/service.c
++++ b/src/service.c
+@@ -55,6 +55,7 @@
+ #include "vvmutil.h"
+ #include "phone-utils.h"
+ #include "resolve.h"
++#include "flip-service.h"
+ 
+ #define BEARER_SETUP_TIMEOUT    20      /* 20 seconds */
+ #define BEARER_IDLE_TIMEOUT     10      /* 10 seconds */
+@@ -100,6 +101,7 @@ struct vvm_service
+ };
+ 
+ static GList *service_list;
++static CURLcode flip_last;     /* how the last exchange with the mailbox ended */
+ 
+ gboolean global_debug = FALSE;
+ 
+@@ -116,6 +118,9 @@ static void append_message_entry (char                     *path,
+                                   GVariantBuilder          *message_builder);
+ static int vvm_message_unregister (const struct vvm_service *service,
+                                    struct voicemail         *vvm_msg);
++static void flip_uids_add (struct vvm_service *service, const char *list, const char *uid);
++static void flip_forget_message (struct vvm_service *service, struct voicemail *message);
++static void flip_set_heard (struct vvm_service *service, struct voicemail *message);
+ 
+ static void
+ handle_method_call_service (GDBusConnection       *connection,
+@@ -267,55 +272,39 @@ handle_method_call_message (GDBusConnection       *connection,
+   if (g_strcmp0 (method_name, "Delete") == 0)
+     {
+       struct vvm_service *service = user_data;
+-      struct voicemail *vvm_msg;
+-      const char *path = object_path;
+-      g_autofree char *uuid = NULL;
+-      g_autofree char *attachments = NULL;
+-      DBG ("message path %s", path);
++      struct voicemail *vvm_msg = g_hash_table_lookup (service->messages, object_path);
+ 
+-      vvm_msg = g_hash_table_lookup (service->messages, path);
+       if (vvm_msg == NULL)
+-        g_dbus_method_invocation_return_dbus_error (invocation,
+-                                                    VVM_MESSAGE_INTERFACE,
+-                                                    "Cannot find this VVM!");
+-
+-      uuid = g_strdup (vvm_msg->file_uuid);
+-      attachments = g_strdup (vvm_msg->attachments);
+-      if (vvm_message_unregister (service, vvm_msg) < 0)
+-        g_dbus_method_invocation_return_dbus_error (invocation,
+-                                                    VVM_MESSAGE_INTERFACE,
+-                                                    "There was an error deleting the VVM!");
+-      vvm_store_remove_attachments (service->identity, uuid, attachments);
+-      vvm_store_remove (service->identity, uuid);
++        {
++          g_dbus_method_invocation_return_dbus_error (invocation,
++                                                      VVM_MESSAGE_INTERFACE,
++                                                      "Cannot find this VVM!");
++          return;
++        }
++      flip_uids_add (service, "DeletePending", vvm_msg->uid);
++      flip_forget_message (service, vvm_msg);
++      flip_changed ();
+       g_dbus_method_invocation_return_value (invocation, NULL);
+-      DBG ("Successfully Deleted Message!");
+       return;
+     }
+   else if (g_strcmp0 (method_name, "MarkRead") == 0)
+     {
+       struct vvm_service *service = user_data;
+-      struct voicemail *vvm_msg;
+-      const char *path = object_path;
+-      GKeyFile *meta;
++      struct voicemail *vvm_msg = g_hash_table_lookup (service->messages, object_path);
+ 
+-      DBG ("message path %s", path);
+-
+-      vvm_msg = g_hash_table_lookup (service->messages, path);
+       if (vvm_msg == NULL)
+-        g_dbus_method_invocation_return_dbus_error (invocation,
+-                                                    VVM_MESSAGE_INTERFACE,
+-                                                    "Cannot find this VVM!");
+-
+-      meta = vvm_store_meta_open (service->identity, vvm_msg->file_uuid);
+-
+-      vvm_msg->lifetime_status = VVM_LIFETIME_STATUS_READ;
+-
+-      g_key_file_set_integer (meta, "info", "LifetimeStatus", vvm_msg->lifetime_status);
+-
+-      vvm_store_meta_close (service->identity, vvm_msg->file_uuid, meta, TRUE);
+-
+-      emit_msg_status_changed (path, "read");
+-
++        {
++          g_dbus_method_invocation_return_dbus_error (invocation,
++                                                      VVM_MESSAGE_INTERFACE,
++                                                      "Cannot find this VVM!");
++          return;
++        }
++      if (vvm_msg->lifetime_status != VVM_LIFETIME_STATUS_READ)
++        {
++          flip_uids_add (service, "HeardPending", vvm_msg->uid);
++          flip_set_heard (service, vvm_msg);
++          flip_changed ();
++        }
+       g_dbus_method_invocation_return_value (invocation, NULL);
+       return;
+     }
+@@ -560,8 +549,11 @@ static CURL
+   // Set Username and Password
+   curl_easy_setopt (curl, CURLOPT_USERNAME, service->mailbox_username);
+   curl_easy_setopt (curl, CURLOPT_PASSWORD, service->mailbox_password);
+-  //Do five second timeout
+-  curl_easy_setopt (curl, CURLOPT_TIMEOUT, 5L);
++  // A voicemail of several minutes over a slow link takes more than vvmd's 5 seconds; a dead link ends early
++  curl_easy_setopt (curl, CURLOPT_CONNECTTIMEOUT, 15L);
++  curl_easy_setopt (curl, CURLOPT_TIMEOUT, 180L);
++  curl_easy_setopt (curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
++  curl_easy_setopt (curl, CURLOPT_LOW_SPEED_TIME, 20L);
+ 
+   curl_easy_setopt (curl, CURLOPT_INTERFACE, service->mailbox_interface);
+   if ((service->mailbox_ca_bundle != NULL) && (service->mailbox_ca_bundle[0] != '\0'))
+@@ -632,6 +624,7 @@ vvm_service_try_imap_setting (struct vvm_service *service,
+   vvm_service_set_host_resolve (service);
+ 
+   res = curl_easy_perform (curl);
++  flip_last = res;
+   // Try to guess if the server is using legacy ciphers
+   if (res == CURLE_SSL_CONNECT_ERROR)
+     {
+@@ -639,6 +632,7 @@ vvm_service_try_imap_setting (struct vvm_service *service,
+       DBG ("Trying with legacy ciphers");
+       curl_easy_setopt (curl, CURLOPT_SSL_CIPHER_LIST, "ALL:@SECLEVEL=1");
+       res = curl_easy_perform (curl);
++      flip_last = res;
+       if (res == CURLE_OK)
+         {
+           service->mailbox_legacytls = TRUE;
+@@ -768,9 +762,16 @@ vvm_service_activate_vvm_imap_server (struct vvm_service *service)
+ 
+           g_free (URI);
+           g_free (mailbox_auth);
++          /* another way to log in does not help when nothing answers */
++          if (flip_last != CURLE_LOGIN_DENIED && flip_last != CURLE_AUTH_ERROR)
++            break;
+           j++;
+         }
+ 
++      /* no network, or every login refused: another port has the same answer, and a carrier may lock the mailbox */
++      if (flip_last == CURLE_COULDNT_RESOLVE_HOST || flip_last == CURLE_LOGIN_DENIED)
++        break;
++
+       i++;
+     }
+ 
+@@ -1002,7 +1003,7 @@ vvm_service_retrieve_vvm_email (struct vvm_service *service,
+ 
+   if (res == CURLE_OK)
+     {
+-      g_critical ("Downloaded email Successfully");
++      DBG ("Downloaded email Successfully");
+       vvm_msg->contents = g_string_free (chunk.response, FALSE);
+       //DBG("Email Contents: %s", vvm_msg->contents);
+     }
+@@ -1181,304 +1182,7 @@ emit_message_added (const struct vvm_service *service,
+     g_warning ("Error in Proxy call: %s\n", error->message);
+ }
+ 
+-static int
+-vvm_service_delete_vvm_email_from_server (struct vvm_service *service,
+-                                          struct voicemail   *vvm_msg)
+-{
+-  g_autofree char *URI = NULL;
+-  g_autofree char *mailbox = NULL;
+-  g_autofree char *mailbox_index = NULL;
+-  g_autofree char *delete_command = NULL;
+-  CURLcode res = CURLE_OK;
+-
+-  deactivate_curl_structure (service);
+-  activate_curl_structure (service);
+-
+-  DBG ("Deleting VVM Email from server");
+-  if (vvm_msg->uid)
+-    {
+-      //We have a uid, so use that
+-      mailbox = g_strdup ("UID");
+-      mailbox_index = g_strdup (vvm_msg->uid);
+-      delete_command = g_strdup_printf ("UID STORE %s +Flags \\Deleted", mailbox_index);
+-    }
+-  else {
+-      // I am using the mailindex to find the voicemail
+-      // (since I am looking at all of them)
+-      mailbox = g_strdup ("MAILINDEX");
+-      mailbox_index = g_strdup (vvm_msg->mailindex);
+-      delete_command = g_strdup_printf ("STORE %s +Flags \\Deleted", mailbox_index);
+-    }
+-
+-  URI = g_strdup_printf ("%s;%s=%s", service->mailbox_URI, mailbox, mailbox_index);
+-  DBG ("URL: %s", URI);
+-
+-  curl_easy_setopt (service->curl, CURLOPT_URL, URI);
+-  DBG ("Delete Command: %s", delete_command);
+-  curl_easy_setopt (service->curl, CURLOPT_CUSTOMREQUEST, delete_command);
+-  vvm_service_set_host_resolve (service);
+-  res = curl_easy_perform (service->curl);
+-
+-  if (res == CURLE_OK)
+-    {
+-      DBG ("Deleted email Successfully, now expunging everything");
+-      curl_easy_setopt (service->curl, CURLOPT_CUSTOMREQUEST, "EXPUNGE");
+-      res = curl_easy_perform (service->curl);
+-      if (res == CURLE_OK)
+-        DBG ("Deleted email Successfully");
+-      else {
+-          g_warning ("Error expunging email: %s\n", curl_easy_strerror (res));
+-          return FALSE;
+-        }
+-    }
+-  else {
+-      g_warning ("Error deleting email: %s\n", curl_easy_strerror (res));
+-      return FALSE;
+-    }
+-
+-  deactivate_curl_structure (service);
+-  activate_curl_structure (service);
+-
+-  return TRUE;
+-}
+-
+-int
+-vvm_service_new_vvm (struct vvm_service *service,
+-                     char               *sync_message,
+-                     char               *index,
+-                     const char         *mailbox_vvm_type)
+-{
+-  struct sms_control_message *sms_msg = NULL;
+-  struct voicemail *vvm_msg = NULL;
+-  g_autofree char *mailindex = NULL;
+-  g_autofree char *email_filename = NULL;
+-  g_autofree char *email_dir = NULL;
+-  g_autofree char *folderpath = NULL;
+-
+-  if (service->mailbox_active == FALSE)
+-    {
+-      if (vvm_service_activate_vvm_imap_server (service) == TRUE)
+-        activate_curl_structure (service);
+-      else
+-        return FALSE;
+-    }
+-
+-  vvm_msg = g_try_new0 (struct voicemail, 1);
+-  if (vvm_msg == NULL)
+-    {
+-      g_critical ("Could not allocate space for VVM Message!");
+-      return FALSE;
+-    }
+-
+-  if (sync_message)
+-    {
+-      //This is a sync message
+-      sms_msg = g_try_new0 (struct sms_control_message, 1);
+-      if (sms_msg == NULL)
+-        {
+-          g_critical ("Could not allocate space for SMS SYNC Message!");
+-          return FALSE;
+-        }
+-      vvm_util_parse_sync_sms_message (sync_message, sms_msg, mailbox_vvm_type);
+-      if (sms_msg->sync_status_reason != SYNC_SMS_NEW_MESSAGE && sms_msg->sync_status_reason != SYNC_SMS_MAILBOX_UPDATE)
+-        {
+-          vvm_util_delete_status_message (sms_msg);
+-          DBG ("This is not a New Message SYNC SMS.");
+-          return TRUE;
+-        }
+-      if (sms_msg->uid)
+-        mailindex = g_strdup (sms_msg->uid);
+-      else {
+-          // Some SYNC messages don't have a UID, so just do a normal sync
+-          DBG ("SYNC messages without UID.");
+-          vvm_util_delete_status_message (sms_msg);
+-          vvm_service_sync_vvm_imap_server (service);
+-          return TRUE;
+-        }
+-    }
+-  else
+-    //This was from vvm_service_sync_vvm_imap_server()
+-    mailindex = g_strdup (index);
+-  if (vvmd_service_retrieve_headers (service, mailindex, sms_msg, vvm_msg) == FALSE)
+-    {
+-      if (sms_msg)
+-        vvm_util_delete_status_message (sms_msg);
+-      vvm_util_delete_vvm_message (vvm_msg);
+-      return FALSE;
+-    }
+-  if (sms_msg)
+-    vvm_util_delete_status_message (sms_msg);
+-
+-  vvm_msg->file_uuid = vvm_store_generate_uuid_objpath ();
+-
+-  //Retrieve voicemail email
+-  if (vvm_service_retrieve_vvm_email (service, vvm_msg) == FALSE)
+-    {
+-      vvm_util_delete_vvm_message (vvm_msg);
+-      return FALSE;
+-    }
+-
+-  //Store voicemail email
+-  email_filename = g_strdup_printf ("%s%s", vvm_msg->file_uuid, VVM_META_EMAIL_SUFFIX);
+-  if (vvm_store (service->identity,
+-                 vvm_msg->contents,
+-                 NULL,
+-                 strlen (vvm_msg->contents),
+-                 email_filename, NULL) == FALSE)
+-    {
+-      g_critical ("Error storing VVM Email!");
+-      vvm_util_delete_vvm_message (vvm_msg);
+-      return FALSE;
+-    }
+-  email_dir = vvm_store_get_path (service->identity, " ");
+-  g_strstrip (email_dir);
+-  vvm_msg->email_filepath = g_strdup_printf ("%s%s", email_dir, email_filename);
+-
+-  folderpath = vvm_store_get_path (service->identity, " ");
+-  if (folderpath == NULL)
+-    {
+-      g_critical ("Could not make directory for attachments!");
+-      return FALSE;
+-    }
+-  g_strstrip (folderpath);
+-  //Decode voicemail email attachments
+-  if (vvm_util_decode_vvm_all_email_attachments (vvm_msg, folderpath) == FALSE)
+-    {
+-      g_warning ("Error decoding VVM Email!");
+-      vvm_store_remove (service->identity, vvm_msg->file_uuid);
+-      vvm_util_delete_vvm_message (vvm_msg);
+-      return FALSE;
+-    }
+-
+-  // vvm_msg->contents contains the entire email, and you already decoded
+-  // it. Let's free up the memory.
+-  g_free (vvm_msg->contents);
+-  vvm_msg->contents = NULL;
+-
+-  vvm_msg->lifetime_status = VVM_LIFETIME_STATUS_NOT_READ;
+-
+-  //Save Headers
+-  if (vvm_service_store_headers (service, vvm_msg) == FALSE)
+-    {
+-      g_warning ("Error storing headers!");
+-      vvm_store_remove_attachments (service->identity, vvm_msg->file_uuid, vvm_msg->attachments);
+-      vvm_store_remove (service->identity, vvm_msg->file_uuid);
+-      vvm_util_delete_vvm_message (vvm_msg);
+-      return FALSE;
+-    }
+-
+-  vvm_message_register (service, vvm_msg);
+-
+-  //Emit voicemail added
+-  emit_message_added (service, vvm_msg);
+-
+-  //DBG("NOT DELETING YET");
+-  //return TRUE;
+-
+-  //Delete voicemail from server
+-  if (vvm_service_delete_vvm_email_from_server (service, vvm_msg) == FALSE)
+-    {
+-      /*
+-       * Sometimes curl says there was an error but it works fine.
+-       * I would rather have a duplicate VVM versus accidentally
+-       * deleting one.
+-       */
+-      g_critical ("Error deleting email from server!");
+-      return FALSE;
+-    }
+-
+-  return TRUE;
+-}
+-
+-static gboolean
+-retry_sync_vvm_imap_server (gpointer user_data)
+-{
+-  struct vvm_service *service = user_data;
+-  DBG ("retrying sync....");
+-  if (vvm_service_sync_vvm_imap_server (service) == FALSE)
+-    g_critical ("Error resyncing voicemail!");
+-  return FALSE;
+-}
+-
+-int
+-vvm_service_sync_vvm_imap_server (struct vvm_service *service)
+-{
+-  g_autofree char *URI = NULL;
+-  struct struct_string chunk = {0};
+-  CURLcode res = CURLE_OK;
+-
+-  chunk.response = g_string_new (NULL);
+-  if (service->mailbox_active == FALSE)
+-    {
+-      if (vvm_service_activate_vvm_imap_server (service) == TRUE)
+-        activate_curl_structure (service);
+-      else
+-        return FALSE;
+-    }
+-  DBG ("Checking INBOX for new messages");
+-  URI = g_strdup_printf ("%s?ALL", service->mailbox_URI);
+-  curl_easy_setopt (service->curl, CURLOPT_URL, URI);
+-  curl_easy_setopt (service->curl, CURLOPT_WRITEFUNCTION, curl_string_cb);
+-  curl_easy_setopt (service->curl, CURLOPT_WRITEDATA, (void *)&chunk);
+-  vvm_service_set_host_resolve (service);
+-  res = curl_easy_perform (service->curl);
+-
+-  if (res == CURLE_OK)
+-    {
+-      g_auto(GStrv) tokens = NULL;
+-      g_auto(GStrv) lines = NULL;
+-      g_autofree char *inbox_response;
+-      const char *inbox_response_search = NULL;
+-      g_autofree char *inbox_response_to_parse = NULL;
+-      lines = g_strsplit_set (chunk.response->str, "\r\n", 2);
+-      g_string_free (chunk.response, TRUE);
+-      inbox_response = g_strdup (lines[0]);
+-      DBG ("Returned: %s", inbox_response);
+-      if (inbox_response == NULL)
+-        {
+-          g_critical ("Something weird happened!");
+-          vvm_service_deactivate_vvm_imap_server (service);
+-          return FALSE;
+-        }
+-      /*
+-       * The IMAP response I have seen is: " * SEARCH 1 2 3 4", where
+-       * "1", "2", "3", and "4" are emails coming in
+-       *
+-       * We need to reverse " * SEARCH 1 2 3 4" to "4 3 2 1" so we don't delete
+-       * messages then stumble over them!
+-       */
+-
+-      /* remove " * SEARCH" */
+-      inbox_response_search = g_strrstr (inbox_response, "SEARCH");
+-      if (inbox_response_search)
+-        {
+-          inbox_response_search = inbox_response_search + 6;
+-          inbox_response_to_parse = g_strdup (inbox_response_search);
+-        }
+-      else
+-        inbox_response_to_parse = g_strdup (inbox_response);
+-
+-      /* Now we have " 1 2 3 4 10" */
+-      g_strstrip (inbox_response_to_parse);
+-      tokens = g_strsplit (inbox_response_to_parse, " ", -1);
+-      /* Have to go in reverse since this the index changes as you delete voicemails */
+-      for (unsigned int i = g_strv_length (tokens); i-- > 0; )
+-        {
+-          DBG ("Token: %s", tokens[i]);
+-          if (vvm_service_new_vvm (service, NULL, tokens[i], service->mailbox_vvm_type) == FALSE)
+-            {
+-              g_critical ("Error creating VVM!");
+-              g_timeout_add_seconds (60, retry_sync_vvm_imap_server, service);
+-              return FALSE;
+-            }
+-        }
+-      return TRUE;
+-    }
+-  else {
+-      g_warning ("curl_easy_perform() failed: %s\n", curl_easy_strerror (res));
+-      return FALSE;
+-    }
+-}
++#include "flip-service.c"
+ 
+ static void
+ vvm_load_settings (struct vvm_service *service)
+@@ -2094,9 +1798,6 @@ vvm_service_register (struct vvm_service *service)
+ 
+   load_messages (service);
+ 
+-  if (service->mailbox_active)
+-    activate_curl_structure (service);
+-
+   return 0;
+ }
+ 
+diff --git a/src/service.h b/src/service.h
+index abcf830..9300fdd 100644
+--- a/src/service.h
++++ b/src/service.h
+@@ -79,9 +79,4 @@ int vvm_service_set_resolvers (struct vvm_service *service,
+                                const gchar        *ipv4_csv,
+                                const gchar        *ipv6_csv);
+ 
+-int vvm_service_new_vvm (struct vvm_service *service,
+-                         char               *sync_message,
+-                         char               *index,
+-                         const char         *mailbox_config);
+-
+ void vvm_service_deactivate_vvm_imap_server (struct vvm_service *service);
+diff --git a/src/vvmutil.c b/src/vvmutil.c
+index 5f3e593..7716391 100644
+--- a/src/vvmutil.c
++++ b/src/vvmutil.c
+@@ -37,6 +37,9 @@ parse_email_address (const char *input)
+   int full_email_length;
+   int input_parts_length;
+ 
++  if (input == NULL)
++    return NULL;
++
+   //T-Mobile does "VOICE=$NUMBER@domain.com"
+   input_parts = g_strsplit (input, "=", 2);
+   input_parts_length = g_strv_length (input_parts);
+@@ -898,7 +901,8 @@ vvm_util_decode_vvm_single_email_attachment (const char *attachment,
+         g_auto(GStrv) filename_parse = NULL;
+         filename_parse = g_strsplit_set (attribute_parse[i], "=", 2);
+         filename = g_strdup (filename_parse[1]);
+-        g_strdelimit (filename, "\"", ' ');
++        g_strdelimit (filename, "\"\t", ' ');
++        g_strdelimit (filename, "/", '_');      // a name, never a path
+         g_strstrip (filename);
+         DBG ("filename: %s", filename);
+       }

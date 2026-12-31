@@ -32,7 +32,7 @@ Signed-off-by.
 
 ## How to build the test kernel
 
-The normal build has them: `prepare-kernel.sh`, then `build-kernel.sh` ([BUILD.md](BUILD.md)). A source tree made before
+The normal build has them: `prepare-kernel.sh`, then `build-kernel.sh`. A source tree made before
 December 16 without them is refused: use another `VORTEX_ARTIFACTS` directory. Loadable modules (Wi-Fi, keypad light) must be rebuilt against this kernel. Flashing needs the owner's go-ahead,
 as always. To make them permanent, re-export them into
 `0001-vortex-v3-bringup.patch` and update `kernel-import-tree.txt`, with the

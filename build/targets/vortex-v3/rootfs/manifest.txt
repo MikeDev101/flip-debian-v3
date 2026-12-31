@@ -1,8 +1,8 @@
 # What the Vortex V3 root filesystem holds on top of Debian: read by stage.py with the TCL image's own installer
 # (tools/install/install.py; its manifest.txt documents the line kinds). Sources starting with @ are build results:
 #   @built/    the arm64 programs (compile-userspace.sh)
-#   @inputs/   private inputs of artifacts/vortex-v3/inputs (docs/platform/vortex-v3/BUILD.md)
-#   @modules/  the kernel's modules and ours (build-image.sh), laid out below /usr/lib/modules
+#   @inputs/   private inputs of artifacts/vortex-v3/inputs (docs/platform/vortex-v3/IMAGE.md)
+#   @modules/  the kernel's modules and ours (linux_vortex_v3), laid out below /usr/lib/modules
 # Nothing of Android is here, and nothing that needs it: no flip-rild, flip-wifi, flip-bt; flip-audiod and flip-camera are
 # built on their Linux back ends (ALSA, V4L2).
 
@@ -57,10 +57,9 @@ file 0755 tools/ux/tones/flip-tone tools/ux/music/flip-music-index tools/ux/radi
 file 0644 build/rootfs-overlay/usr/local/lib/flip/*.py tools/platform/hotspot/flip_hotspot.py /usr/local/lib/flip/
 file 0644 tools/platform/atomic-file/flip_atomic.py tools/telephony/voicemail-dial/voicemail_number.py /usr/local/lib/flip/
 # carrier_runtime's resolver and the stock carrier settings it reads, for every operator (vortex-mobile-data publishes the
-# SIM's). The settings are the TCL phones' stock files, which hold every carrier Android knows; this phone's own differ
-# in some carriers and are not in the repository.
+# SIM's). The settings come from a phone's stock firmware and are not in the repository (docs/platform/vortex-v3/IMAGE.md).
 file 0644 tools/telephony/carrierconfig/carrier_config.py /usr/local/lib/flip/carrierconfig/
-tree tools/telephony/carrierconfig/stock /usr/share/flip/carrierconfig
+build-tree tools/telephony/carrierconfig/stock /usr/share/flip/carrierconfig
 file 0644 tools/telephony/signal/signal_conf.py /usr/local/lib/flip/signal/
 file 0644 tools/telephony/mms/mms_pdu.py tools/telephony/mms/mms_net.py tools/telephony/mms/mms_store.py /usr/local/lib/flip/mms/
 file 0644 tools/telephony/mms/carrier_rules.py tools/telephony/mms/stock_http.py tools/telephony/mms/reports.py /usr/local/lib/flip/mms/

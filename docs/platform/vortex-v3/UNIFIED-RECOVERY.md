@@ -54,7 +54,7 @@ After a crash, a hang or a forced restart a notice comes before Debian and goes 
 ## Physical-Key Recovery Entry (`vortex-keycheck`, Kernel #75)
 
 - Hold **Volume Up** (`KEY_VOLUMEUP`) or **D-Pad Up** (`KEY_UP`) during startup to enter unified graphical recovery without a computer or reflashing `boot_a` (~1 ms `EVIOCGKEY` check on normal boot).
-- Verified standalone initramfs recovery matrix ([flash73-standalone-recovery.log](../../artifacts/vortex-v3/charging-mode/flash73-standalone-recovery.log)):
+- Verified standalone initramfs recovery matrix (log not published):
   - Running 100% from initramfs (`vortex.recovery=1`), `/dev/mmcblk0p45` unmounted, `vortex-recovery-ui` running (PID 174), live battery telemetry (`capacity=63`, `3.959 V`, `27.2°C`, `Not charging`).
   - All 8 storage-ownership transitions passed: `export-ro`, `mount-ro` rejected while exported, idempotent `export-ro`, `detach`, `mount-ro` (`ro,relatime,norecovery`), `export-ro` rejected while mounted, `umount`, idempotent `detach`.
 

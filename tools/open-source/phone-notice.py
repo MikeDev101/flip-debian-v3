@@ -49,7 +49,7 @@ def section(title, text):
     return "\n\n%s\n%s\n%s" % (title, "-" * len(title), text.rstrip("\n") + "\n")
 
 
-def build(root=ROOT, here=HERE):
+def build(root=ROOT, here=ROOT):
     notice = (here / "NOTICE").read_text(encoding="utf-8")
     out = notice.rstrip("\n") + "\n" + section("LICENSE", (here / "LICENSE").read_text(encoding="utf-8"))
     for title, path in named(notice, root):

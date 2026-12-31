@@ -41,9 +41,7 @@ for path in root.glob("*.png"):
 lines = ["# Phone screenshots", "", "Actual framebuffer captures from the phone. "
          "Main display: 240 × 320. Outer display: 128 × 128. "
          "Current screens and meaningful milestones only. Newest captures appear first.", "",
-         "The physical outer panel was confirmed working by the user after the "
-         "controller wake and SPI refresh fix on 2026-11-15. Images below are "
-         "framebuffer captures; host previews are kept separately in docs/ui.", "",
+         "Host previews are kept separately in docs/ui.", "",
          "Camera save/error and call-volume poses use isolated fixtures with synthetic data "
          "on the real framebuffer; they prove presentation, not a real call or photo outcome. "
          "Native lifecycle/outcome acceptance is recorded separately in STATUS.md. "

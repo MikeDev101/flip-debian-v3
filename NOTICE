@@ -1,8 +1,21 @@
-flipian: Debian on the TCL Flip 2
-Copyright (c) 2026 the flipian authors. The project's own work is under the MIT licence (LICENSE).
+flip-debian for the Vortex V3
+
+Copyright (c) 2026 the flipian authors (flip-debian, the original project; its creator is u/rebzera on Reddit,
+alltechdev on GitHub)
+Copyright (c) 2026 MikeDev101 (the Vortex V3 version)
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+License, version 3, as published by the Free Software Foundation (LICENSE). It is distributed in the hope that it will
+be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR
+PURPOSE.
+
+Permission. The original project is https://github.com/alltechdev/flip-debian. The first line above is its own copyright
+notice, which named the MIT licence. On 2026-12-30 its creator, u/rebzera, gave MikeDev101 full permission, in writing, to
+publish this version, on two conditions: the creator's parts are credited, and nothing secret is included. Asked about the
+license, the creator proposed the GPL, and version 3 was chosen.
 
 Material from others keeps its own licence. This file lists it: first what is in this repository, then what
-the build downloads (checked by SHA-256 or a pinned revision), then what was derived from the phone's stock
+the build downloads (checked by SHA-256 or a pinned revision), then what was derived from the phones' stock
 firmware. On the phone, Settings > About phone > Legal info shows this file, followed by the licence files it names
 (/usr/share/doc/flipian/copyright, made by tools/open-source/phone-notice.py), then each Debian package's own.
 
@@ -51,10 +64,6 @@ tools/ux/calendar-oracle/tzif/
 build/rootfs-overlay/usr/share/doc/flip-media/
     The licences of FFmpeg (GNU LGPL 2.1 or later) and zlib, for the media helper that tools/build-media.sh builds.
 
-kernel-patches/, modules/, stock/config-stock, stock/live.dts
-    Linux kernel material (a patch to, a module for, and the configuration and device tree of the phone's 4.14
-    kernel): GNU General Public License version 2.
-
 
 2. Downloaded by the build (not in this repository)
 ---------------------------------------------------
@@ -65,8 +74,6 @@ LVGL v9.2.2 (build/gui/fetch-lvgl.sh)
 BusyBox 1.37.0, Debian package busybox-static 1:1.37.0-6+b9 (build/fetch-busybox.sh)
     GNU GPL version 2. The binary goes into the boot ramdisk and the root file system unchanged; its source is
     Debian's busybox 1:1.37.0-6 source package (snapshot.debian.org).
-TCL's kernel source release OT_T408DL_20250716 (build/build-bt-modules.sh)
-    Linux kernel, GNU GPL version 2; used to build Bluetooth modules for the stock kernel.
 AOSP bionic headers, android-11.0.0_r48 (tools/fetch-bionic-headers.sh)
     BSD and Apache 2.0 licences, as marked in each header.
 FFmpeg 7.1.5 and zlib 1.3.1 (tools/build-media.sh)
@@ -74,6 +81,14 @@ FFmpeg 7.1.5 and zlib 1.3.1 (tools/build-media.sh)
 uMTP-Responder at commit 2727e787 (build/targets/vortex-v3/umtprd/build.sh)
     GNU GPL version 3 or later; Vortex V3 only, with the patches beside build.sh. Its licence is installed as
     /usr/share/doc/umtprd/copyright.
+vvmd 1.1 (tools/telephony/visual-voicemail/build.sh)
+    GNU GPL version 2 or later; Vortex V3 only. vvmd.patch beside build.sh changes it. Its licence is installed with it.
+ModemManager 1.24.0 (build/targets/vortex-v3/modemmanager/build.sh)
+    GNU GPL version 2 or later (libraries: LGPL). Only its headers are used, for this phone's plugin; the daemon is
+    Debian's.
+Mesa, with phhusson's work for this graphics chip (build/targets/vortex-v3/gpu/sources.sh)
+    MIT and compatible licences, as marked in its files. mesa-reuse-memory.patch beside sources.sh changes it. The other
+    two projects sources.sh fetches, Imagination_Rogue and testGpuFwVulkan, are used for tests and the chip's firmware.
 Debian 13 (trixie) packages (debootstrap, build/configure-rootfs.sh)
     Each under its own licence, installed with its /usr/share/doc/*/copyright file.
 lv_font_conv 1.5.3 (npx, tools/fonts/)
@@ -98,13 +113,10 @@ What this repository does derive from the stock firmware:
 - Documentation: docs/ (notably docs/audit/ and docs/telephony/) describes the behaviour of the stock binaries:
   names of classes, methods and services, constants, property names and the observed order of operations, read
   from the stock images. No stock code is copied.
-- Configuration data: tools/telephony/carrierconfig/stock/ holds carrier configuration files from the stock
-  firmware's CarrierConfig (AOSP-format data); build/rootfs-overlay/usr/share/flip/models/*.props hold
-  non-identifying property values of each model's stock build, and models/regulatory.tsv each model's public
-  regulatory identifiers (FCC ID, Canada IC, Bluetooth Declaration ID) as its stock E-Label shows them; stock-identities and stock-owners list the stock
-  services' users, groups and file owners; the MCC table in phone-regions.json was read from stock's MccTable
-  (AOSP); stock/ holds the stock kernel's configuration and the device tree read from the phone. These are data
-  the stock system uses, kept so that the phone behaves as stock does.
+- Configuration data: build/rootfs-overlay/usr/share/flip/models/regulatory.tsv holds each model's public regulatory
+  identifiers as its stock E-Label shows them; stock-identities and stock-owners list the stock services' users, groups
+  and file owners; the MCC table in phone-regions.json was read from stock's MccTable (AOSP). The carriers' settings of
+  the stock firmware are not in this repository.
 
-TCL, Flip and Android are trademarks of their owners. This project is not affiliated with or endorsed by TCL,
-Google or Debian.
+TCL, Flip, Vortex and Android are trademarks of their owners. This project is not affiliated with or endorsed by TCL,
+Vortex, MediaTek, Google or Debian.

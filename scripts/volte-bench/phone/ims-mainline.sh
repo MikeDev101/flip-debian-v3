@@ -125,7 +125,7 @@ apns() {
 	at 'AT+EAPNLOCK=0'
 }
 
-# In the stock order (TCL Flip trace, docs/collab/to-claude.md 21:57): the IMS settings and EIMSPDN onoff with the radio
+# In the stock order (TCL Flip trace): the IMS settings and EIMSPDN onoff with the radio
 # off, then the radio on.
 ims() {
 	apns || return

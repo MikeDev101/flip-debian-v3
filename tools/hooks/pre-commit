@@ -1,0 +1,47 @@
+#!/bin/sh
+# Owner rules enforced at commit time (AGENTS.md):
+#  1. No copy-paste and shared components only: when shipped C sources are staged, tools/dup-lint.py (no new
+#     near-duplicate functions) and tools/ui-component-lint.py (no LVGL widgets/styles outside the components)
+#     must pass. No escape hatch: fold the duplicate into one shared function instead.
+#  2. A GUI change ships with its screenshots: refuse commits that change GUI sources without updated docs/ui
+#     captures. Non-visual GUI change: FLIP_UI_UNCHANGED=1 git commit ...   (this skips rule 2 only)
+#  3. STATUS.md (and README "What works now") are kept current with every commit (owner, 2026-11-19: "EVERY TIME
+#     YOU COMMIT YOU KEEP THOSE UP TO DATE"): a commit that changes build/ or tools/ must stage STATUS.md. Nothing to
+#     report (a typo, a comment): FLIP_STATUS_UNCHANGED=1 git commit ... and say so in the message.
+R=$(git rev-parse --show-toplevel)
+staged=$(git diff --cached --name-only --diff-filter=ACMRD)
+status=0
+if echo "$staged" | grep -qE '^(build/gui|build/tools|tools/ux/[^/]+)/[^/]+\.(c|h)$'; then
+	if ! out=$(python3 -I -B "$R/tools/dup-lint.py"); then
+		printf '%s\n' "$out" >&2
+		echo "pre-commit: new copy-paste (tools/dup-lint.py). Use one shared function; never raise tools/dup-baseline.txt." >&2
+		status=1
+	fi
+fi
+if echo "$staged" | grep -qE '^build/gui/[^/]+\.c$'; then
+	if ! out=$(python3 -I "$R/tools/ui-component-lint.py"); then
+		printf '%s\n' "$out" >&2
+		echo "pre-commit: GUI code bypasses the shared components (tools/ui-component-lint.py)." >&2
+		status=1
+	fi
+fi
+if [ "${FLIP_STATUS_UNCHANGED:-}" != 1 ] && echo "$staged" | grep -qE '^(build|tools)/' &&
+   ! echo "$staged" | grep -qx 'STATUS.md'; then
+	cat >&2 <<'MSG'
+pre-commit: build/ or tools/ changed but STATUS.md is not staged (owner: keep STATUS.md and README current with
+  every commit). Add a dated STATUS.md entry (what changed, verified on the phone or host-only, commits) and update
+  the area it affects: its row in docs/FEATURES.md, and its one line in README "What works now" when the state
+  changes. Nothing to report: FLIP_STATUS_UNCHANGED=1 git commit ... (AGENTS.md)
+MSG
+	status=1
+fi
+[ "$status" -eq 0 ] || exit 1
+[ "${FLIP_UI_UNCHANGED:-}" = 1 ] && exit 0
+echo "$staged" | grep -qE '^build/gui/[^/]+\.(c|h)$' || exit 0
+echo "$staged" | grep -qE '^docs/ui/.*\.png$' && exit 0
+cat >&2 <<'MSG'
+pre-commit: build/gui changed but no docs/ui/*.png is staged.
+  Add the screen to tools/ui-previews-all.sh, run it, stage the changed captures (delete superseded ones).
+  If nothing drawn changed: FLIP_UI_UNCHANGED=1 git commit ...   (AGENTS.md)
+MSG
+exit 1

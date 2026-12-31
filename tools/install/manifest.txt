@@ -97,7 +97,7 @@ file 0644 tools/telephony/mms/carrier_rules.py tools/telephony/mms/stock_http.py
 file 0644 tools/telephony/mms/mms_carrier_params.json tools/telephony/mms/mms_carrier_rules.json /usr/local/lib/flip/mms/
 file 0755 tools/telephony/mms/flip-mms /usr/local/sbin/
 file 0644 tools/telephony/carrierconfig/carrier_config.py /usr/local/lib/flip/carrierconfig/
-tree tools/telephony/carrierconfig/stock /usr/share/flip/carrierconfig
+build-tree tools/telephony/carrierconfig/stock /usr/share/flip/carrierconfig
 file 0644 tools/telephony/signal/signal_conf.py /usr/local/lib/flip/signal/
 file 0644 tools/telephony/cellbroadcast/cell_broadcast.py tools/telephony/cellbroadcast/cb_pdu.py /usr/local/lib/flip/cellbroadcast/
 file 0644 tools/telephony/cellbroadcast/alerts.py tools/telephony/cellbroadcast/alert_ui.py /usr/local/lib/flip/cellbroadcast/

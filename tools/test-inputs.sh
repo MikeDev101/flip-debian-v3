@@ -20,6 +20,7 @@ sqlite|build/dl/sqlite: SQLite's header and static library, the phone's version,
 busybox|build/busybox.static|[ -s build/busybox.static ]|build/fetch-busybox.sh|py-busybox_deadline py-rescue_callers py-rescue_console
 ffmpeg|build/tools/flip-ffmpeg|[ -x build/tools/flip-ffmpeg ]|tools/build-media.sh|py-gui py-gui_video py-index py-recorder py-session_ownership py-stream tests-gallery_thumbnails
 bionic|the pinned AOSP 11 bionic headers (build/dl/bionic-headers)|tools/fetch-bionic-headers.sh --check|tools/fetch-bionic-headers.sh|py-radio_boot_milestone py-session_ownership tests-property_set_arm tests-vendor_log_floor_arm
+carrierconfig|tools/telephony/carrierconfig/stock, the carrier settings of a phone's stock firmware (not in Git; docs/platform/vortex-v3/IMAGE.md)|[ -s tools/telephony/carrierconfig/stock/defaults.json ]||py-carrier_config py-dial_policy_publish py-install tests-carrier tests-carrier_runtime
 android-rt|build/android-rt as build-all.sh leaves it|python3 -I tools/platform/android-rt/android-rt-check.py build/android-rt|build/extract-android-rt.sh && build/build-propshim.sh|py-android_rt py-radio_boot_milestone py-session_ownership tests-audio_call tests-property_set_arm tests-vendor_log_floor_arm
 EOF
 }

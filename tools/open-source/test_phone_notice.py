@@ -30,9 +30,9 @@ def repository(files):
 class PhoneNotice(unittest.TestCase):
     def test_the_real_text(self):
         out = subprocess.run([sys.executable, "-I", "-B", str(HERE / "phone-notice.py")], capture_output=True, text=True, check=True).stdout
-        text = (HERE / "NOTICE").read_text()
+        text = (ROOT / "NOTICE").read_text()
         self.assertTrue(out.startswith(text.rstrip("\n") + "\n"))
-        self.assertIn("\n\nLICENSE\n-------\n" + (HERE / "LICENSE").read_text(), out)
+        self.assertIn("\n\nLICENSE\n-------\n" + (ROOT / "LICENSE").read_text(), out)
         for name in ("build/gui/vterm/LICENSE", "build/gui/fonts/Roboto-LICENSE.txt", "build/tools/boot-art-LICENSE.txt",
                      "build/rootfs-overlay/usr/share/flip/t9-NOTICE.txt", "build/rootfs-overlay/usr/share/flip/carrier-data-NOTICE.txt",
                      "build/rootfs-overlay/usr/share/flip/phone-number-NOTICE.txt", "build/rootfs-overlay/usr/share/flip/stock-media-NOTICE.md",

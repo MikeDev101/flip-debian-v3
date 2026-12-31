@@ -2,9 +2,8 @@
 
 # Stock firmware, kernel and toolchain inputs
 /dump
-/stock/*
-!/stock/config-stock
-!/stock/live.dts
+/stock/
+/tools/telephony/carrierconfig/stock/
 /kernel-4.14/
 /kernel-4.14.*/
 /kbuild/
@@ -92,4 +91,4 @@
 /.venv/
 __pycache__/
 
-/artifacts/vortex-v3/
+/artifacts/

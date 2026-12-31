@@ -9,15 +9,35 @@
 | `vortex-v3-rootfs.ext4.zst` | the same, compressed, for SSH | |
 | `SHA256SUMS`, `packages.txt` | checksums; every Debian package | |
 
-**State, 2026-12-17:** the boot image of Kernel #154 runs on the phone: charging and its safety cutoff pass, and Wi-Fi
-scans with this build's modules. The root filesystem is **not installed and has not run on the phone**; it is only
-booted in an emulator. Use a kernel's own modules with it: every kernel has the same version string, so older ones load,
-and the December 15 ones on the phone crash the Wi-Fi firmware.
+**State, 2026-12-30:** the phone runs this system with Kernel #190. It was installed from an image on 2026-12-17 and has
+been updated in place since (`build/targets/vortex-v3/deploy-userspace.py`); an image of the current state has not been
+installed on a phone. Use a kernel's own modules with it: every kernel has the same version string, so older ones load,
+and the December 15 ones crash the Wi-Fi firmware.
+
+## Inputs
+
+None of these are in this repository. They go into `artifacts/vortex-v3/` (`VORTEX_ARTIFACTS`):
+
+| Path | What | From |
+|---|---|---|
+| `images/vortex-v3-6.18.67.img` | the boot image: kernel, device tree, recovery | the kernel is [linux_vortex_v3](https://github.com/MikeDev101/linux_vortex_v3); the recovery is `build/targets/vortex-v3/initramfs`, packed by `pack-boot.py` with your phone's own `boot_a`. **The script that joins them is not published yet** |
+| `modules/` | the kernel's modules, with Wi-Fi and Bluetooth | the kernel's build. **The Wi-Fi and Bluetooth modules' sources and patches are not published yet** |
+| `wireless/build/mtk_stp_launcher` | starts the Wi-Fi and Bluetooth chip | built with those modules |
+| `inputs/adbd-recovery/` | `adbd`, its libraries, `SHA256SUMS` | Debian's arm64 `adbd` and what it links to |
+
+Also, in the checkout:
+
+| Path | What | From |
+|---|---|---|
+| `tools/telephony/carrierconfig/stock/` | the carriers' settings: `defaults.json`, `assets/`, `xml/` | your phone's stock firmware: the assets and `res/xml` of its MtkCarrierConfig app, and `tools/telephony/carrierconfig/tools/extract-defaults.py` |
+
+The stock Wi-Fi firmware, the phone's calibration and the modem's file services are optional; without them there is no
+Wi-Fi, no Bluetooth and no mobile network. They are named below.
 
 ## Build
 
-Needs Docker, `aarch64-linux-gnu-gcc`, `dtc`, `zstd`, qemu-user binfmt for aarch64, the inputs in [BUILD.md](BUILD.md),
-and `inputs/adbd-recovery/` (the adbd bundle). Nothing is installed on the computer and nothing touches a phone.
+Needs Docker, `zstd`, Python 3 and qemu-user binfmt for aarch64. Nothing is installed on the computer and nothing touches
+a phone.
 
     build/targets/vortex-v3/build-image.sh
     build/targets/vortex-v3/tests/test-rootfs-boot.sh      # boots the result in QEMU
@@ -42,10 +62,8 @@ and `inputs/adbd-recovery/` (the adbd bundle). Nothing is installed on the compu
 - Charging is automatic, under the kernel's safety loop and kill switch ([AUTOMATIC-CHARGING.md](AUTOMATIC-CHARGING.md); approved
   by the owner for unsupervised use). The temporary charging logger and alarm are not in the image.
 - Keypad light heartbeat: `modprobe vortex-keypad-heartbeat`; off until then.
-- Modem: `vortex_ccci` is installed but never loads by itself and, once loaded, powers nothing on until told to. It has
-  never run on the phone.
 - The modem starts by itself on a normal boot when its stock file services are in the image: `VORTEX_MODEM_SERVICES=DIR`,
-  written by `scripts/vortex-ccci-stock/services.sh pack DIR`. **Never share an image with them.** Not run on the phone yet
+  written by `scripts/vortex-ccci-stock/services.sh pack DIR`. **Never share an image with them**
   ([MODEM-KERNEL-INTEGRATION.md](MODEM-KERNEL-INTEGRATION.md)).
 - Further modules: `VORTEX_EXTRA_MODULES="DIR ..."`. No out-of-tree module loads without being named.
 
@@ -72,15 +90,9 @@ and the root filesystem are independent: the recovery already on the phone is en
 The boot image is flashed as before, with `scripts/vortex-flash-boot.sh IMAGE`; it keeps its battery check.
 If Debian does not start, the boot image falls back to the recovery; write the backup back the same way with `dd`.
 
-## Not working in this image, or not known
+## Not known
 
-- Installed on the phone on December 17 (#155 image): boots in 17 s with no failed service, the interface runs, ADB works, the file system grew to the
-  partition, Wi-Fi scans (not joined to a network yet), Bluetooth is up and finds devices, charging starts by itself. Not checked: keys, sound, the outer display.
-- The clock is right only once the phone's clock chip was set, or Wi-Fi is there (`systemd-timesyncd`). After the install it held January 2070 and the phone
-  showed April 13. `timedatectl set-time` sets both; it then survived a restart. The time zone starts as UTC.
-- The interface's brightness control still writes the TCL phone's sysfs paths, so it has no effect here.
-- No calls, SMS, mobile data, camera or audio service: on the TCL phones these need the stock Android runtime,
-  which is not used here. The interface's Wi-Fi and Bluetooth pages need `flip-wifi` and `flip-bt` (TCL only);
-  `nmtui` and `bluetoothctl` are there.
-- Pictures and videos in messages and the gallery need `flip-ffmpeg`, which is not built for arm64 yet.
-- Suspend is masked until it is verified ([SUSPEND.md](SUSPEND.md)).
+- An image built from this repository (2026-12-30, without browser profile, stock firmware and modem services) has not
+  been installed on a phone or started in the emulator.
+- The clock is right only once the phone's clock chip was set, or Wi-Fi is there (`systemd-timesyncd`).
+- System suspend is masked until it is verified ([SUSPEND.md](SUSPEND.md)).
