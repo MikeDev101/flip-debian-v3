@@ -2,6 +2,26 @@
 
 Newest first. An entry says what changed and whether it was verified on the phone or on the computer only.
 
+## 2026-12-31: releases by tag, their name in Settings, and a boot image without the phone's own
+
+- The boot image needs no partition of a phone any more. `pack-boot.py` writes the header and an unsigned signature block, and
+  `boot-loader.dts` is the small device tree the boot loader wants ([IMAGE.md](docs/platform/vortex-v3/IMAGE.md)).
+  With `VORTEX_STOCK_BOOT` it packs as before, byte for byte.
+- GitHub builds and tests the images only when a version is tagged (`v1.2.0`), or when started by hand.
+- Settings > About phone > Software information has *Release*: the tag, or "Unreleased" with the commit.
+- **On the computer only.** The phone's own boot loader program, run in an emulator, takes the image: header, overlay and
+  AVB. No phone has started one (GAPS 110). The Settings row: `tests/test_about_phone.py`, `tests/test_release_name.py`, captures 913 and 914.
+
+## 2026-12-31: a ringing alarm stays in front of the camera when the lid opens
+
+- Found by the owner on the phone: rear camera on, an alarm rang, lid opened: the camera came over the alarm. With the Camera app underneath, going back to
+  it also took the alarm's page away, which stops the alarm. Now an alarm, the timer or an emergency alert stays in front; a Camera app under it is
+  shown when it closes, a camera begun on the rear screen is not opened. The owner's incoming call during the rear camera behaved.
+- `tests/test_outer_keys.py` has the alarm with both starts (fails on the code before); the timer and the alert share the check and have no test of their own.
+- **On the phone**, with made-up lid and key events and a real ringing alarm: camera begun on the rear screen (alarm in front; Stop leads to what was open
+  before) and carried over from the Camera app (alarm in front; Stop leads back to the live camera). **Not tried there:** the timer, an emergency alert,
+  and a phone lock.
+
 ## 2026-12-31: a camera put away on the rear screen leaves the Camera app too
 
 - Found by the owner: Camera app open, lid closed, camera put away there, lid opened: the Camera app was back. Now it is left, for what was open before it; also

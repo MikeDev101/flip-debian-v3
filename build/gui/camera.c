@@ -367,8 +367,9 @@ bool camera_lid(bool closed)
     for(struct camera *c=cameras;c;c=c->next)if(c->page && page_top()==c->page){shown(c->page);return false;}
     return outer;
 }
-static void unlocked(bool open,unsigned tag) {(void)tag;if(open)camera_open();}
-void camera_carry_on(void) {if(sim_lock_restricted())sim_lock_after_unlock(unlocked,0);else camera_open();}
+/* Never over a ringing alarm or an alert, nor in its place: a Camera app under it is shown again when that closes. */
+static void carry_on(bool open,unsigned tag) {(void)tag;if(open && !page_top()->urgent)camera_open();}
+void camera_carry_on(void) {if(sim_lock_restricted())sim_lock_after_unlock(carry_on,0);else carry_on(true,0);}
 void camera_open(void)
 {
     if(apps_call_in_progress()){shell_toast("Call in progress");return;}

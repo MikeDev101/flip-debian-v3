@@ -38,7 +38,8 @@ the Radio: the station and what it says. The same player state as Now playing (`
 - The camera key shows the view, mirrored, as one expects of oneself; the photo is not mirrored. A closed lid turns the lens over, so both are turned by half. The ringer key takes it, "Saved" shows for 1.5 s, and the view is back for another.
 - It goes away with the camera key, after 30 s without a photo, and for a call or an alarm. "Camera unavailable" shows for 3 s.
 - The camera in use goes with the lid (owner, 2026-12-31): opened, the view goes on in the Camera app; closed with the Camera app in front, it goes on here. The camera is
-  let go and started again in between. Put away here, or after its 30 s, the Camera app it came from is left too. With a phone lock set, the Camera app comes after the unlock.
+  let go and started again in between. Put away here, or after its 30 s, the Camera app it came from is left too. Opened while an alarm, the timer or an
+  emergency alert is up, that stays in front; a Camera app under it is shown when it closes. With a phone lock set, the Camera app comes after the unlock.
 - It works with the phone locked, and shows no stored photo.
 - The same owner, session and store as the Camera app (`build/gui/camera.c`); only one of the two is ever open.
 

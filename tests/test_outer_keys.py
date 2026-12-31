@@ -52,7 +52,7 @@ class ClosedLid(unittest.TestCase):
         s = self.go(keys(CLOSED, f"{UP}=1:200", OPEN, f"{UP}=0:300"))         # pressed closed, let go open: nothing
         self.assertEqual(s["settings"]["volume"], STORED["volume"])
 
-    def outer(self, script, locked=False, title=None):
+    def outer(self, script, locked=False, title=None, alarms=None):
         """The outer display's last picture, or (TITLE given) the titles of the pages shown, in order."""
         with tempfile.TemporaryDirectory(prefix="outer-keys-") as tmp:
             work = Path(tmp)
@@ -60,6 +60,7 @@ class ClosedLid(unittest.TestCase):
             if locked:                                                          # the phone lock, whose every code is right
                 (work / "lock").mkdir(); (work / "lock/credential").write_text("{}")
                 (work / "mock/flip-lock.status").write_text("pin\n"); (work / "mock/flip-lock.check").write_text("OK\n")
+            if alarms: shutil.copytree(alarms, work / "settings", dirs_exist_ok=True)
             env = dict(os.environ, **self.extra, FLIPUI_STATE_DUMP=str(work / "dump"), FLIPUI_MOCK=str(work / "mock"), FLIP_SETTINGS_DIR=str(work / "settings"), FLIPUI_FAKEFB=str(work / "fb0"),
                        FLIPUI_FAKEFB1=str(work / "fb1"), FLIPUI_KEYSCRIPT=script, FLIPUI_EXIT_AFTER=str(3 + sum(int(p.split(":")[1]) if ":" in p else 200 for p in script.split(",")) // 1000 + 2), FLIP_LOCK_DIR=str(work / "lock"))
             subprocess.run(["qemu-arm", str(BINARY)], env=env, timeout=60, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
@@ -88,6 +89,20 @@ class ClosedLid(unittest.TestCase):
         unlock, app = keys("0:300", digits, "0:500"), keys("0:300", digits, "212:800")     # the app open, then the lock over it
         self.assertEqual(shown(keys(app, CLOSED, "0:1500", OPEN, unlock), locked=True), "Camera")
         self.assertNotEqual(shown(keys(app, CLOSED, "0:1500", CAMERA, OPEN, unlock), locked=True), "Camera")
+
+    def test_a_ringing_alarm_stays_in_front_of_the_camera(self):
+        """Owner, 2026-12-31: opened while an alarm rang, the lid put the camera over it."""
+        with tempfile.TemporaryDirectory(prefix="outer-alarm-") as store:
+            env = dict(os.environ, TZ="America/New_York")
+            now = int(subprocess.run([shutil.which("python3"), "-I", str(ROOT / "tools/ux/clock-alarm/clock_fixture.py"), store, "2026-11-18 06:20"],
+                                     env=env, check=True, capture_output=True, text=True).stdout)
+            self.extra.update(TZ="America/New_York", FLIPUI_ALARM_CLOCK=f"0:{now},9000:{now + 600}")      # the 6:30 one, 9 s in
+            rung = "0:8000"
+            pages = self.outer(keys(CLOSED, CAMERA, rung, OPEN, "0:500"), title=True, alarms=store)       # begun on the outer display
+            self.assertEqual(pages[-1], "Alarm"); self.assertNotIn("Camera", pages)
+            carried = keys("212:800", CLOSED, rung, OPEN, "0:500")                                      # carried over from the Camera app
+            self.assertEqual(self.outer(carried, title=True, alarms=store)[-1], "Alarm")
+            self.assertEqual(self.outer(keys(carried, "158:600"), title=True, alarms=store)[-2:], ["Alarm", "Camera"])
 
     def test_the_camera_opens_and_closes(self):
         view = VIEW
