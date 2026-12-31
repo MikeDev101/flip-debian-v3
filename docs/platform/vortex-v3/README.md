@@ -46,7 +46,7 @@ No Android host OS or SD card is required.
 | External DRM/KMS display | Working |
 | Internal LCD RDMA | Working, approximately 29.3 FPS |
 | Internal RGB565/XRGB8888 | Working |
-| Internal LCD backlight | Working, levels 0-8; set in Settings > Display |
+| Internal LCD backlight | Working, levels 0-8; set in Settings > Display & Home |
 | Ambient light sensor | None fitted, going by the stock kernel and device tree |
 | External LCD backlight | Working, on/off |
 | Matrix keypad | 27 keys validated |

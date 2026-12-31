@@ -98,7 +98,7 @@ kill -9 $service; sleep 1; check "program killed: adbd" "$(adbd_pid | wc -l)" 0
 gadget >> /run/gadget.log 2>&1 & back "started after that" 5000
 kill %1 2>/dev/null; killall gadget; sleep 1
 
-echo "== Settings > USB (flip-usb)"
+echo "== Settings > Bluetooth & USB and Network > Hotspot & tethering (flip-usb)"
 # The phone's kernel has no message queues; and the files' owner is not root
 echo 0 > /proc/sys/fs/mqueue/queues_max 2>/dev/null
 echo 0123456789abcdef0123456789abcdef > /etc/machine-id

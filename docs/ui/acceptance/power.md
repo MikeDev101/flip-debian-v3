@@ -33,7 +33,7 @@ below 20 % for the low-battery lines. Signed: date, build, initials.
 | 17 | Plug in the charger at Home | the charge symbol in the status bar within five seconds; the screen wakes | |
 | 18 | Unplug it | the symbol goes | |
 | 19 | Lid closed, plug in | the outer display shows the charge symbol and level | |
-| 20 | Settings > Battery while charging for half an hour | "Charging"; the level rises | |
+| 20 | Settings > System > Battery while charging for half an hour | "Charging"; the level rises | |
 | 21 | Charge to full | 100 %; "Full" | |
 | 22 | Plug the charger into a switched-off phone | a charging screen with the level; the phone does not start up fully | |
 | 23 | Plug into a computer | it charges | |

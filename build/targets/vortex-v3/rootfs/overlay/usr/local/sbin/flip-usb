@@ -1,5 +1,5 @@
 #!/bin/sh
-# Settings > USB on the Vortex V3: what the USB cable carries beside ADB and the serial console.
+# Settings > Bluetooth & USB and Network > Hotspot & tethering on the Vortex V3: what the USB cable carries beside ADB and the serial console.
 #   flip-usb status                                        key<TAB>value: each switch (on, off, failed), connected (1, 0)
 #   flip-usb set file-transfer|networking|tethering on|off
 # networking: the computer and the phone reach each other (the phone is 172.16.42.1, SSH), the computer keeps its own

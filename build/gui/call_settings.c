@@ -1,5 +1,5 @@
 /* Call settings (stock TctSettings tct_call_settings.xml and TeleService's call options, built from the
- * shared rows). Settings > Call settings holds, in stock's order, what applies here:
+ * shared rows): pages of Settings > Calls (settings.c), what applies here:
  *   Answer options      Flip open, Any key (both on), Auto with handsfree (off): switches the call screen reads
  *   Speed dial          the existing page
  *   Blocked calls       call_filter.c
@@ -28,7 +28,7 @@ struct call_settings {
 	int state[FORWARD_REASONS];                /* -1 reading, -2 failed, 0 off, 1 on */
 	char number[FORWARD_REASONS][41];
 	int asking;                                /* the reason being read, or -1 */
-	bool waiting;                              /* the Additional settings page (call waiting), not forwarding */
+	bool waiting;                              /* the Call waiting page, not Call forwarding */
 	struct forward_edit *editing;              /* the number page open over it, if any */
 	int changing;                              /* the reason a change was sent for, or -1 */
 	unsigned refs;
@@ -204,7 +204,7 @@ static void forward_clicked(lv_event_t *event)
 	if (shown) forward_edit(shown, (int)(uintptr_t)lv_event_get_user_data(event));
 }
 
-/* ---- Additional settings: call waiting ---------------------------------------------------------------------- */
+/* ---- Call waiting ---------------------------------------------------------------------- */
 static void waiting_show(struct call_settings *c)
 {
 	int s = c->state[0];
@@ -267,9 +267,8 @@ static struct call_settings *open_page(const char *title, bool waiting)
 	shown = c;
 	return c;
 }
-static void forwarding_open(lv_event_t *event)
+void call_forwarding_open(void)
 {
-	(void)event;
 	struct call_settings *c = open_page("Call forwarding", false); if (!c) return;
 	lv_obj_t *list = c->list = page_list(c->page), *text, *unused;
 	for (int i = 0; i < FORWARD_REASONS; i++) {
@@ -283,10 +282,9 @@ static void forwarding_open(lv_event_t *event)
 	forward_show(c);
 	forward_next(c);
 }
-static void additional_open(lv_event_t *event)
+void call_waiting_open(void)
 {
-	(void)event;
-	struct call_settings *c = open_page("Additional settings", true); if (!c) return;
+	struct call_settings *c = open_page("Call waiting", true); if (!c) return;
 	lv_obj_t *list = c->list = page_list(c->page), *text;
 	lv_obj_t *row = page_setting_row(c->page, list, LV_SYMBOL_CALL, "Call waiting", true, &text, &c->summary[0], &c->toggle);
 	page_summary_whole(c->summary[0]);
@@ -322,9 +320,8 @@ static void answer_clicked(lv_event_t *event)
 	answer_show();
 }
 static void answer_closed(page_t *p) { (void)p; for (unsigned i = 0; i < ANSWER_OPTIONS; i++) answer_switch[i] = NULL; }
-static void answer_open(lv_event_t *event)
+void answer_options_open(void)
 {
-	(void)event;
 	page_t *p = page_push("Answer options"); if (!p) return;   /* text-lint: ok stock TctSettings page title, not a menu */
 	p->on_destroy = answer_closed;
 	lv_obj_t *list = page_list(p), *text, *summary;
@@ -336,18 +333,4 @@ static void answer_open(lv_event_t *event)
 	}
 	page_set_softkeys(p, "", "Change", "Back");
 	answer_show();
-}
-static void speed_dial_open(lv_event_t *event) { (void)event; contacts_speed_settings(); }
-static void blocked_open(lv_event_t *event) { (void)event; call_filter_open(); }
-void call_settings_open(void)
-{
-	page_t *p = page_push("Call settings"); if (!p) return;
-	lv_obj_t *list = page_list(p);
-	list_item(p, list, LV_SYMBOL_CALL, "Answer options", answer_open, NULL);   /* text-lint: ok stock page title */
-	list_item(p, list, LV_SYMBOL_CALL, "Speed dial", speed_dial_open, NULL);
-	list_item(p, list, LV_SYMBOL_CLOSE, "Blocked calls", blocked_open, NULL);
-	if (carrier_config_bool("call_forwarding_visibility_bool")) list_item(p, list, LV_SYMBOL_CALL, "Call forwarding", forwarding_open, NULL);
-	if (carrier_config_bool("additional_settings_call_waiting_visibility_bool"))
-		list_item(p, list, LV_SYMBOL_SETTINGS, "Additional settings", additional_open, NULL);
-	page_set_softkeys(p, "", "Select", "Back");
 }

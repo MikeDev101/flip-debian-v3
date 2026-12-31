@@ -80,20 +80,19 @@ int main(void)
 
     key(K_BACK);
     assert(!strcmp(page_top()->title, "Settings"));
-    key(K_DOWN);
-    key(K_DOWN);
+    for (int i = 0; i < 4; i++) key(K_DOWN);
     key(K_OK);
     assert(!strcmp(page_top()->title, "Notifications"));
     settings_tick();
     assert(collections() == 3);
-    /* Connected devices: visibility and the saved devices wait for Bluetooth; the switch follows what the phone says. */
+    /* Bluetooth & USB: visibility and the saved devices wait for Bluetooth; the switch follows what the phone says. */
     key(K_BACK);
-    key(K_UP);
+    for (int i = 0; i < 3; i++) key(K_UP);
     bluetooth("0", "0");
     key(K_OK);
     drain_for(200);
-    assert(!strcmp(page_top()->title, "Connected devices"));
-    lv_obj_t *visible = lv_group_get_obj_by_index(page_top()->group, 1), *saved = lv_group_get_obj_by_index(page_top()->group, 2);
+    assert(!strcmp(page_top()->title, "Bluetooth & USB"));
+    lv_obj_t *visible = lv_group_get_obj_by_index(page_top()->group, 3), *saved = lv_group_get_obj_by_index(page_top()->group, 2);
     assert(lv_obj_has_state(visible, LV_STATE_DISABLED) && lv_obj_has_state(saved, LV_STATE_DISABLED));
     lv_obj_send_event(visible, LV_EVENT_CLICKED, NULL);
     assert(!logged("flip-bt-peers visible on"));

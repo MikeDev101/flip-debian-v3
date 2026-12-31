@@ -1,4 +1,4 @@
-"""The Wi-Fi list (Settings > Network > Available networks) marks a secured network with a padlock. Measured on the phone's own screen: the
+"""The Wi-Fi list (Settings > Network > Wi-Fi networks) marks a secured network with a padlock. Measured on the phone's own screen: the
 connected network heads the list; its signal mark holds the padlock's pixels exactly when the phone's supplicant
 says the connection is secured. Its Details then name the kind of security in stock's words, as the supplicant
 reports it, and show the address the phone's own interface has. The screens are not published (the network's name).
@@ -23,8 +23,8 @@ def run(phone):
     secured = any(line.startswith("key_mgmt=") and line != "key_mgmt=NONE" for line in status.splitlines())
     phone.home()
     phone.keys(f"{j.OK}:1500,{MENU_SETTINGS}:600,{j.OK}:2000,{j.OK}:2000")       # Settings, Network (its first row)
-    phone.expect("Network", "Airplane mode", "Wi-Fi", "Available networks")
-    phone.focus_option("Available networks")                       # never OK on "Wi-Fi": that row is the switch
+    phone.expect("Network", "Airplane mode", "Wi-Fi", "Wi-Fi networks")
+    phone.focus_option("Wi-Fi networks")                       # never OK on "Wi-Fi": that row is the switch
     phone.keys(f"{j.OK}:3500")
     phone.expect("Wi-Fi", "Connected", "Details", "Back")
     phone.expect_focus("Connected")                                # the first row: the connected network

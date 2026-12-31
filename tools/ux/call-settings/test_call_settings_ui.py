@@ -1,4 +1,4 @@
-"""Settings > Call settings, the real GUI under qemu with the radio adapter's AT+FLIPSS answers as a fixture
+"""Settings > Calls, the real GUI under qemu with the radio adapter's AT+FLIPSS answers as a fixture
 (flip-modemd -c-): what the screen asks and sends, in stock's order, is read from the mocked jobs' standard input.
 Forwarding reads the four reasons one after the other; Turn on sends the number and reads it back; a refusal stops
 the reading (stock); Call waiting reads and flips; a carrier that hides forwarding has no row for it."""
@@ -13,7 +13,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[3]
 OK, DOWN, LEFT, BACK = 28, 108, 139, 158
 SETTINGS = "28:900,7:300,28:1200"                         # Menu, Settings (key 6), Open
-CALL_SETTINGS = SETTINGS + "," + ",".join(["108:120"] * 11) + ",28:1200"   # the twelfth row
+CALL_SETTINGS = SETTINGS + "," + ",".join(["108:120"] * 2) + ",28:1200"   # Calls, the third row
 ANSWERS = ("+FLIPSS: cf,0,0,1,0,\n+FLIPSS: cf,1,0,1,0,\n+FLIPSS: cf,2,1,1,20,+15550100123\n+FLIPSS: cf,3,0,1,0,\n"
            "+FLIPSS: cw,1\nOK\n")
 
@@ -46,36 +46,36 @@ class CallSettings(unittest.TestCase):
             return [line for line in given.splitlines() if line.startswith("AT+FLIPSS")]
 
     def test_forwarding_reads_the_four_reasons_in_order(self):
-        asked = self.run_ui(f"{CALL_SETTINGS},{DOWN}:120,{DOWN}:200,{OK}:2500")
+        asked = self.run_ui(f"{CALL_SETTINGS},{DOWN}:120,{DOWN}:120,{DOWN}:200,{OK}:2500")
         self.assertEqual(asked, ["AT+FLIPSS=cf?0", "AT+FLIPSS=cf?1", "AT+FLIPSS=cf?2", "AT+FLIPSS=cf?3"])
 
     def test_turn_on_sends_the_number_and_reads_it_back(self):
         digits = ",".join(f"{k}:150" for k in (6, 6, 6, 11, 2, 11, 11))          # 5550100
-        asked = self.run_ui(f"{CALL_SETTINGS},{DOWN}:120,{DOWN}:200,{OK}:2500,{OK}:1200,{digits},{OK}:2500", seconds=12)
+        asked = self.run_ui(f"{CALL_SETTINGS},{DOWN}:120,{DOWN}:120,{DOWN}:200,{OK}:2500,{OK}:1200,{digits},{OK}:2500", seconds=12)
         self.assertIn("AT+FLIPSS=cf,3,0,5550100", asked)
         self.assertEqual(asked[asked.index("AT+FLIPSS=cf,3,0,5550100") + 1], "AT+FLIPSS=cf?0")
 
     def test_unanswered_turns_off_from_its_page(self):
-        asked = self.run_ui(f"{CALL_SETTINGS},{DOWN}:120,{DOWN}:200,{OK}:2500,{DOWN}:150,{DOWN}:150,{OK}:1200,{LEFT}:2500",
+        asked = self.run_ui(f"{CALL_SETTINGS},{DOWN}:120,{DOWN}:120,{DOWN}:200,{OK}:2500,{DOWN}:150,{DOWN}:150,{OK}:1200,{LEFT}:2500",
                             seconds=12)
         self.assertIn("AT+FLIPSS=cf,0,2", asked)
 
     def test_a_refusal_stops_the_reading(self):
-        asked = self.run_ui(f"{CALL_SETTINGS},{DOWN}:120,{DOWN}:200,{OK}:2500,{OK}:1200", answers="ERROR ss 3\n")
+        asked = self.run_ui(f"{CALL_SETTINGS},{DOWN}:120,{DOWN}:120,{DOWN}:200,{OK}:2500,{OK}:1200", answers="ERROR ss 3\n")
         self.assertEqual(asked, ["AT+FLIPSS=cf?0"])                    # and the rows cannot be opened
 
     def test_call_waiting_reads_and_flips(self):
-        asked = self.run_ui(f"{CALL_SETTINGS},{DOWN}:120,{DOWN}:120,{DOWN}:200,{OK}:2500,{OK}:2500", seconds=12)
+        asked = self.run_ui(f"{CALL_SETTINGS},{DOWN}:120,{DOWN}:120,{DOWN}:120,{DOWN}:200,{OK}:2500,{OK}:2500", seconds=12)
         self.assertEqual(asked, ["AT+FLIPSS=cw?", "AT+FLIPSS=cw,0", "AT+FLIPSS=cw?"])
 
     def test_a_carrier_that_hides_forwarding_has_no_row(self):
-        asked = self.run_ui(f"{CALL_SETTINGS},{DOWN}:120,{DOWN}:200,{OK}:2500",
-                            carrier='{"call_forwarding_visibility_bool": false}')   # the third row: Additional settings
+        asked = self.run_ui(f"{CALL_SETTINGS},{DOWN}:120,{DOWN}:120,{DOWN}:200,{OK}:2500",
+                            carrier='{"call_forwarding_visibility_bool": false}')   # the fourth row is Call waiting then
         self.assertEqual(asked, ["AT+FLIPSS=cw?"])                      
 
     # Truthful states (phone 2026-11-23: a refused Call waiting drew an Off switch, a dead Change and a clipped error).
-    FORWARDING = f"{CALL_SETTINGS},{DOWN}:120,{DOWN}:200,{OK}:2500"
-    WAITING = f"{CALL_SETTINGS},{DOWN}:120,{DOWN}:120,{DOWN}:200,{OK}:2500"
+    FORWARDING = f"{CALL_SETTINGS},{DOWN}:120,{DOWN}:120,{DOWN}:200,{OK}:2500"
+    WAITING = f"{CALL_SETTINGS},{DOWN}:120,{DOWN}:120,{DOWN}:120,{DOWN}:200,{OK}:2500"
 
     @staticmethod
     def middle(items):
@@ -95,7 +95,7 @@ class CallSettings(unittest.TestCase):
     def test_refused_call_waiting_shows_the_whole_error_and_no_change(self):
         items = self.run_ui(self.WAITING, answers="ERROR ss 38\n", screen=True)
         self.assert_refused(items)
-        self.assertNotIn("Call waiting", [i.get("text") for i in items])   # no row with an unknown switch
+        self.assertNotIn("During a call, notify me of incoming calls", [i.get("text") for i in items])   # no row with an unknown switch
 
     def test_call_waiting_without_its_value_is_not_off(self):
         self.assert_refused(self.run_ui(self.WAITING, answers="OK\n", screen=True))
@@ -142,7 +142,7 @@ class CallSettings(unittest.TestCase):
     def test_the_longest_number_is_whole_and_the_focused_row_stays_in_view(self):
         longest = "+" + "555012355501235550123555012355501235550"         # 40 characters, the most a row can hold
         # down to the lowest row at once, while the network has still to answer
-        keys = f"{CALL_SETTINGS},{DOWN}:120,{DOWN}:200,{OK}:300,{DOWN}:100,{DOWN}:100,{DOWN}:2500"
+        keys = f"{CALL_SETTINGS},{DOWN}:120,{DOWN}:120,{DOWN}:200,{OK}:300,{DOWN}:100,{DOWN}:100,{DOWN}:2500"
         items = self.run_ui(keys, answers=self.forwarded_to(longest), screen=True, delay=600)
         focused = [i for i in items if i.get("focused")]
         self.assert_whole(focused, "When unreachable", "Forwarding to " + longest)

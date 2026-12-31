@@ -49,7 +49,7 @@ JOURNEYS = {
     "hotspot-no-internet": ("no-internet", "", "Hotspot", ["Hotspot", "No internet"], ("", "Change", "Back"), False, None),
     "hotspot-airplane": ("off", "", "Hotspot", ["Hotspot", "Airplane mode"], ("", "", "Back"), False, None),
     "hotspot-airplane-pressed": ("off", ",28:900", "Hotspot", ["Airplane mode"], ("", "", "Back"), False, None),
-    "settings-network": ("off", None, "Network", ["Available networks", "Mobile network", "Hotspot"], ("", "Open", "Back"), None, None),
+    "settings-network": ("off", None, "Network", ["Wi-Fi networks", "Mobile network", "Hotspot"], ("", "Open", "Back"), None, None),
     "settings-network-on": ("on", None, "Network", ["Hotspot", "On"], ("", "Open", "Back"), None, None),
 }
 # Extra sandbox arguments per journey: the stop job still running when the run ends; airplane mode saved on.

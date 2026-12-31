@@ -472,36 +472,36 @@ static void focus_index(unsigned index)
     lv_timer_handler();
 }
 
+/* A page of Settings, by the row that opens it */
+static void open_row(const char *title)
+{
+    page_show_titled(page_top(), title);
+    press(K_OK);
+    settle();
+}
+
 static void open_notifications_settings(void)
 {
     settings_open();
-    focus_index(2); /* Notifications */
-    press(K_OK);
-    settle();
+    open_row("Notifications");   /* On the lock screen, Sensitive notifications, Message previews, Emergency alerts */
 }
 
 static void open_sound_settings(void)
 {
     settings_open();
-    focus_index(3); /* Sound & vibration: Volume, Ringtone, Message tone, Call vibration, Message vibration */
-    press(K_OK);
-    settle();
+    open_row("Sound & vibration");   /* Volume, Ringtone, Call vibration, Message tone, Message vibration */
 }
 
 static void open_alert_settings(void)
 {
     open_notifications_settings();
-    focus_index(0); /* Emergency alerts: the first row of Notifications */
-    press(K_OK);
-    settle();
+    open_row("Emergency alerts");
 }
 
 static void open_input_settings(void)
 {
     settings_open();
-    focus_index(7); /* Language & input */
-    press(K_OK);
-    settle();
+    open_row("System");              /* Date & time, then Predictive text */
 }
 
 /* 1. Direct plat_write_file wrapper, hooks, symlinks, leftovers, and lock bounds. */
@@ -587,7 +587,7 @@ static void test_plat_write_wrapper(void)
 
 /* 2. Exercise boolean toggles in settings.c under write, sync, rename, and read-back faults. */
 struct toggle_case {
-    int section; /* 0 = NOTIFY, 1 = ALERTS, 2 = INPUT */
+    int section; /* 0 Notifications, 1 Emergency alerts, 2 System, 3 Sound & vibration */
     unsigned row_index;
     const char *name;
     int default_val;
@@ -609,9 +609,9 @@ static void open_toggle_section(int section)
 static void test_all_settings_toggles(void)
 {
     static const struct toggle_case cases[] = {
-        { 3, 3, "call_vibration", 1 },
+        { 3, 2, "call_vibration", 1 },
         { 3, 4, "message_vibration", 1 },
-        { 0, 1, "message_preview", 1 },
+        { 0, 2, "message_preview", 1 },
         { 1, 0, "alert_master", 1 },
         { 1, 1, "alert_extreme", 1 },
         { 1, 2, "alert_severe", 1 },
@@ -620,7 +620,7 @@ static void test_all_settings_toggles(void)
         { 1, 5, "alert_state_test", 0 },
         { 1, 6, "alert_test", 0 },
         { 1, 7, "alert_vibration", 1 },
-        { 2, 0, "predictive_text", 1 },
+        { 2, 1, "predictive_text", 1 },
     };
 
     /* Ensure alert_extreme stays 1 while testing alert_severe independently. */
@@ -735,8 +735,8 @@ static void test_all_settings_toggles(void)
     /* message_preview side-effect: failed write keeps notice visible; clean write hides it. */
     put_text("/etc/flip/message_preview", "1\n");
     open_notifications_settings();
-    lv_obj_t *preview_row = lv_group_get_obj_by_index(page_top()->group, 1);   /* Emergency alerts, then Message previews */
-    shell_notice_show("+15550100199", "Synthetic preview", NULL);
+    lv_obj_t *preview_row = lv_group_get_obj_by_index(page_top()->group, 2);   /* Message previews */
+    shell_notice_show("+15550100199", "Synthetic preview", NULL, 0);
     CHECK(shell_notice_visible());
     fw_arm(FW_FAIL_WRITE, ENOSPC);
     lv_obj_send_event(preview_row, LV_EVENT_CLICKED, NULL);
@@ -749,10 +749,16 @@ static void test_all_settings_toggles(void)
     /* predictive_text side-effect vs textarea focus behavior (shell.c:704 vs shell.c:758). */
     put_text("/etc/flip/predictive_text", "1\n");
     open_input_settings();
-    focus_index(0);
-    press(K_OK);
+    open_row("Predictive text");
     CHECK(file_equals("/etc/flip/predictive_text", "0\n") && strcmp(shell_input_mode(), "Abc") == 0);
     go_home_clean();
+}
+
+/* Shortcuts, by its row of Display & Home */
+static void open_shortcut_settings(void)
+{
+    apps_open_display();
+    open_row("Shortcuts");
 }
 
 /* 3. Display (brightness, screen_timeout, theme), Date & time, Sound/Volume, and Shortcuts. */
@@ -957,7 +963,7 @@ static void test_display_time_volume_shortcuts(void)
     /* ---- Shortcuts ---- */
     unlink("/etc/flip/shortcuts");
     go_home_clean();
-    apps_open_shortcut_settings();
+    open_shortcut_settings();
     CHECK(strcmp(page_top()->title, "Shortcuts") == 0 && obj_has_text(page_top()->root, "No shortcuts"));
     press(K_OK); /* -> Add shortcuts */
     CHECK(strcmp(page_top()->title, "Add shortcuts") == 0);
@@ -980,7 +986,7 @@ static void test_display_time_volume_shortcuts(void)
     /* Corrupt/unknown lines in /etc/flip/shortcuts are ignored while valid entries load. */
     put_text("/etc/flip/shortcuts", "BogusApp\nGallery\n\n");
     go_home_clean();
-    apps_open_shortcut_settings();
+    open_shortcut_settings();
     CHECK(obj_has_text(page_top()->root, "Gallery") && !obj_has_text(page_top()->root, "BogusApp"));
 }
 

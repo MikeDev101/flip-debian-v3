@@ -1,5 +1,5 @@
 /* SIM PIN and PUK: the unlock screen shown while the SIM asks for a code (stock keyguard: KeyguardSimPinView,
- * KeyguardSimPukView) and the code pages of Settings > Security > SIM card lock (stock IccLockSettings).
+ * KeyguardSimPukView) and the code pages of Settings > Security > SIM lock (stock IccLockSettings).
  * Design: docs/ui/sim-pin.md. Adapter: build/tools/rild-simpin.h, docs/telephony/R-sim-pin-abi.md.
  *
  *   sim_lock_tick()         follows the SIM state the radio backend publishes; shows and removes the unlock screen
@@ -664,7 +664,7 @@ bool lock_hides_notifications(void) { return phone_locked() && !settings_read_in
 bool lock_hides_content(void) { return phone_locked() && !settings_read_int("lock_sensitive", 1); }
 void sim_lock_home(void) { if (guard_wanted() && !sim.guard.page) guard_update(); }
 
-/* ---------------------------------------------------------------- Settings > Security > SIM card lock */
+/* ---------------------------------------------------------------- Settings > Security > SIM lock */
 static void lock_done(int status, const char *output, void *user)
 {
 	if (!sim.lock_request || token_serial(user, JOB_LOCK) != sim.lock_request) return;

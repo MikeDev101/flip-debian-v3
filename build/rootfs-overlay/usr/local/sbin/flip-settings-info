@@ -64,7 +64,7 @@ for process in Path('/proc').glob('[0-9]*/comm'):
 adapter = command('bluetoothctl', 'show') if bluetooth_running else ''
 emit('bluetooth_enabled', int('Powered: yes' in adapter))
 emit('bluetooth_visible', int('Powered: yes' in adapter and 'Discoverable: yes' in adapter))
-for line in command('flip-usb', 'status').splitlines() if shutil.which('flip-usb') else ():      # Settings > USB, where the phone has it
+for line in command('flip-usb', 'status').splitlines() if shutil.which('flip-usb') else ():      # Settings > Bluetooth & USB and Network > Hotspot & tethering, where the phone has it
     name, _, value = line.partition('\t')
     if name in ('file-transfer', 'networking', 'tethering'):
         emit('usb_' + name.replace('-', '_'), value)

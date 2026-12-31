@@ -143,7 +143,8 @@ def compile_arm_objects(repo, build_dir, include_platform=False):
     # The interface's own CFLAGS and sources from its Makefile (harness.interface_build): one source of truth, so a
     # new app or library (clock.c, alarm_rules.c) is never missing here. main.c and platform.c only when asked.
     cflags, all_sources = HARNESS.interface_build(gui_dir)
-    sources = [(src.stem + ".o", src) for src in all_sources
+    # numbered: two sources are named links.c (the interface's and the text library's)
+    sources = [("%d-%s.o" % (number, src.stem), src) for number, src in enumerate(all_sources)
                if include_platform or src.name not in ("main.c", "platform.c")]
 
     obj_dir = build_dir / "obj"
@@ -568,22 +569,22 @@ int main(int argc, char **argv) {
             # Clean persistence across distinct writers: settings_write_int, coupled alert_extreme,
             # Display controls + theme, Time format, Volume key, Shortcuts, and Wallpaper preset.
             "clean_display_and_wallpaper": dict(
-                keys="28,7,28,108,108,108,108,28,106,108,28,108,28,108,28,108,28,108,28,108,28",
+                keys="28,7,28,108,108,108,108,108,28,106,108,28,108,28,108,28,108,28,108,28,108,28",
                 bind_etc_flip=True,
                 preset_etc={},
                 preset_wallpaper=None,
                 extra_env=None,
             ),
             "clean_alerts_shortcuts_volume": dict(
-                # Sound & vibration: Call vibration is row 3; then Notifications: Emergency alerts is row 0
-                keys="115:300,48,28,28,116:300,28,7,28,108,108,108,28,108,108,108,28,158,103,28,28,108,28",
+                # Sound & vibration: Call vibration is row 2; then Notifications: Emergency alerts is row 3
+                keys="115:300,48,28,28,116:300,28,7,28,108,108,108,28,108,108,28,158,108,28,108,108,108,28,108,28",
                 bind_etc_flip=True,
                 preset_etc={},
                 preset_wallpaper=None,
                 extra_env=None,
             ),
             "clean_time_format": dict(                 # Date & time: Down past the automatic rows to "Use 24-hour format"
-                keys="28,7,28,108,108,108,108,108,108,108,108,108,108,28,28,108,108,28",
+                keys="28,7,28,108,108,108,108,108,108,108,28,28,108,108,28",
                 bind_etc_flip=True,
                 preset_etc={},
                 preset_wallpaper=None,
@@ -591,7 +592,7 @@ int main(int argc, char **argv) {
             ),
             # FLIPUI_WRITE_FAIL=1 on Display (brightness, timeout, theme) + Wallpaper + Volume key.
             "write_fail_display_and_volume": dict(
-                keys="115:350,28,7,28,108,108,108,108,28,106:350,108,28,108,28:350,108,28,108,28:350,108,28,108,28:350,108:350",
+                keys="115:350,28,7,28,108,108,108,108,108,28,106:350,108,28,108,28:350,108,28,108,28:350,108,28,108,28:350,108:350",
                 bind_etc_flip=True,
                 preset_etc={
                     "brightness": b"120\n",
@@ -604,7 +605,7 @@ int main(int argc, char **argv) {
             ),
             # FLIPUI_WRITE_FAIL=1 on Notifications toggle + Shortcuts.
             "write_fail_toggle_and_shortcuts": dict(
-                keys="48,28,28:350,116:300,28,7,28,108,108,108,28,108,108,108,28:350,108:350",   # Sound & vibration, Call vibration
+                keys="48,28,28:350,116:300,28,7,28,108,108,108,28,108,108,28:350,108:350",   # Sound & vibration, Call vibration
                 bind_etc_flip=True,
                 preset_etc={"call_vibration": b"1\n"},
                 preset_wallpaper=None,
@@ -613,7 +614,7 @@ int main(int argc, char **argv) {
             # FLIPUI_FILE_SYNC_FAIL=1 does NOT trigger on plat_write_file (/etc/flip/theme),
             # DOES trigger "Storage sync failed" on Files delete (files.c:101).
             "file_sync_fail_boundary": dict(
-                keys="28,7,28,108,108,108,108,28,108,108,28,108,28:350,116:300,28,6,28,28,108:350,139:350,108,108,108,108,28,139:350,108:350",
+                keys="28,7,28,108,108,108,108,108,28,108,108,28,108,28:350,116:300,28,6,28,28,108:350,139:350,108,108,108,108,28,139:350,108:350",
                 bind_etc_flip=True,
                 preset_etc={"theme": b"light\n"},
                 preset_wallpaper=None,
@@ -622,7 +623,7 @@ int main(int argc, char **argv) {
             # Bare sandbox without /etc/flip: Appearance fails ("Could not save") before mkdir("/etc/flip"),
             # then Brightness (settings_write_int) creates /etc/flip, after which Appearance succeeds.
             "bare_sandbox_missing_etc_flip": dict(
-                keys="28,7,28,108,108,108,108,28,108,108,28,108,28:350,103,103,106:350,108,108,28,108,28:350",
+                keys="28,7,28,108,108,108,108,108,28,108,108,28,108,28:350,103,103,106:350,108,108,28,108,28:350",
                 bind_etc_flip=False,
                 preset_etc=None,
                 preset_wallpaper=None,
@@ -675,13 +676,13 @@ int main(int argc, char **argv) {
         self.assertEqual(wp_file.read_bytes(), b"1\n")
         self.assertFalse([j for j in jobs if j.startswith("flip-audio-native volume")])
         # Verify Display controls reverted before opening Wallpaper (check display snapshots in states).
-        display_records = [r for r in states if r.get("page", {}).get("title") == "Display"]
+        display_records = [r for r in states if r.get("page", {}).get("title") == "Display & Home"]
         self.assertTrue(display_records)
         last_disp = display_records[-1]
         sliders = [it for it in last_disp["items"] if it.get("kind") == "slider"]
         choices = [it for it in last_disp["items"] if it.get("kind") == "choice"]
         self.assertEqual(sliders[0]["value"], 4)          # the stock step of the stored 120
-        self.assertEqual([c["selected"] for c in choices], [2, 0, 1])   # timeout, appearance, Terminal text (Medium)
+        self.assertEqual([c["selected"] for c in choices], [2, 0])   # timeout, appearance
 
         # 5. FLIPUI_WRITE_FAIL=1 on Notifications toggle and Shortcuts.
         rc, states, _, etc_flip, _, _ = outcomes["write_fail_toggle_and_shortcuts"]
@@ -706,7 +707,7 @@ int main(int argc, char **argv) {
         self.assertEqual(rc, 0)
         self.assertIn("Could not save", state_toasts(states))
         final_choices = last_items_by_kind(states, "choice")
-        self.assertEqual(len(final_choices), 3)                  # timeout, appearance, Terminal text
+        self.assertEqual(len(final_choices), 2)                  # timeout, appearance
         self.assertEqual(final_choices[1]["selected"], 1)
 
         for _, _, _, _, _, run_work in outcomes.values():

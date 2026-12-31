@@ -51,7 +51,7 @@ class StateDump(unittest.TestCase):
         self.assertEqual(settings["page"]["title"], "Settings")
         self.assertEqual([texts(settings, role=role) for role in ("soft-left", "soft-middle", "soft-right")], [[""], ["Open"], ["Back"]])
         self.assertEqual(texts(settings, role="title"), ["Settings"])
-        self.assertIn("Network", texts(settings, focused=True)); self.assertIn("Connected devices", texts(down, focused=True))   # Down moved the focus one row
+        self.assertIn("Network", texts(settings, focused=True)); self.assertIn("Bluetooth & USB", texts(down, focused=True))   # Down moved the focus one row
         self.assertEqual(settings["page"]["focus_seen"], "all"); self.assertTrue(settings["page"]["has_focus"])
         rows_below = [item for item in settings["items"] if item.get("cut") == "all"]
         self.assertTrue(rows_below)                                                 # a long list: rows out of view are reported as not seen

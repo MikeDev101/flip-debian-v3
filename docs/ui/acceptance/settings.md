@@ -6,18 +6,19 @@ settings are in `alerts.md`, Wi-Fi and Bluetooth lists in `connectivity.md`. Sig
 ## Main list and search
 | # | do | must | signed |
 |---|---|---|---|
-| 1 | Menu > Settings | Network (Wi-Fi and service under it), Connected devices, Notifications, Sound & vibration, Display, Battery, Shortcuts, Language & input, Security, Storage, System, About phone | |
+| 1 | Menu > Settings | Network (Wi-Fi and service under it), Bluetooth & USB, Calls, Sound & vibration, Notifications, Display & Home, Security, System, About phone ([the map](../settings-map.md)) | |
 | 2 | Hold Down | steady; stops on About phone | |
-| 3 | Type 7-6-8 | only rows matching S-O-U remain; Erase brings all back; "No matches" when nothing | |
+| 3 | Type 7-6-8 | only rows with a word that starts S-O-U remain, those of other pages too with their page under them; Erase brings all back; "No matches" when nothing | |
+| 3a | Type 8-4-2, OK on Call vibration | Sound & vibration opens with that switch focused and unchanged; Back is the search again | |
 
-## Network and connected devices
+## Network, Bluetooth and USB
 | # | do | must | signed |
 |---|---|---|---|
 | 4 | Network > Wi-Fi switch, twice | "Updating", then off, then on; the status bar Wi-Fi symbol follows | |
 | 5 | Network > Mobile network | carrier, service (LTE, 3G, …), APNs; with no SIM "No SIM" | |
 | 6 | Turn flight mode on, then off | all radios off with a symbol in the status bar; service returns after | |
-| 7 | Connected devices > Bluetooth switch | "Updating", then the new state | |
-| 8 | Connected devices > USB, plugged into a computer | a choice such as charging only or file transfer | |
+| 7 | Bluetooth & USB > Bluetooth switch | "Updating", then the new state | |
+| 8 | Bluetooth & USB > USB file transfer on, plugged into a computer | the computer sees the phone's files | |
 
 ## Notifications and sound
 | # | do | must | signed |
@@ -32,7 +33,7 @@ settings are in `alerts.md`, Wi-Fi and Bluetooth lists in `connectivity.md`. Sig
 | 16 | Press Test | a tone at the level set; "Audio unavailable" if it cannot play | |
 | 17 | Open Sound & vibration during a call | the level reads "n / 7"; no Test | |
 
-## Display
+## Display & Home
 | # | do | must | signed |
 |---|---|---|---|
 | 18 | Brightness Left and Right | the screen changes at once; % shown; holding goes from lowest to highest in a few seconds | |
@@ -42,23 +43,22 @@ settings are in `alerts.md`, Wi-Fi and Bluetooth lists in `connectivity.md`. Sig
 | 22 | Appearance Dark, then Light | every screen changes at once, including Home, Menu and dialogs | On the phone both directions repainted the covered Settings list without restarting the interface; seven ARM host journeys cover wider page transitions, focus, round-trip state and a failed save. [Dark](../251-live-appearance-dark.png) · [Light](../252-live-appearance-light.png) |
 | 23 | Look for Wallpaper | a choice of pictures and your photos; Home shows it | |
 
-## Battery, shortcuts, input
+## Shortcuts, battery, input
 | # | do | must | signed |
 |---|---|---|---|
-| 24 | Battery | level and status match the status bar; plugging in changes Status within seconds | |
+| 24 | System > Battery | level and status match the status bar; plugging in changes Status within seconds | |
 | 25 | Battery saver | a switch that saves power and says so | |
-| 26 | Shortcuts with none | "No shortcuts"; Add on OK | |
+| 26 | Display & Home > Shortcuts with none | "No shortcuts"; Add on OK | |
 | 27 | Add Camera | listed; the Home right key shows it and opens Camera | |
 | 28 | Remove or reorder a shortcut | possible | |
-| 29 | Language & input > Predictive text off | new text fields start in Abc; on again: T9 | |
-| 30 | Choose another language | offered; menus change | |
+| 29 | System > Predictive text off | new text fields start in Abc; on again: T9 | |
 
 ## Security, storage, system, about
 | # | do | must | signed |
 |---|---|---|---|
 | 31 | Security with a locked SIM | "SIM locked" here and in the main list | |
 | 32 | Set a phone lock code | offered; asked at the next wake | |
-| 33 | Storage, take a photo, Storage again | Available, Used, Total plausible; Available went down | |
+| 33 | System > Storage, take a photo, Storage again | Available, Used, Total plausible; Available went down | |
 | 34 | System > Date & time > 24-hour | status bar, Home, outer display and message times change at once | |
 | 35 | Set the time or time zone by hand (no network) | offered | |
 | 36 | System > Power | the Power menu | |

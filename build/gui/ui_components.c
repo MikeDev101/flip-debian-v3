@@ -330,6 +330,31 @@ bool page_search_key(page_t *p, int code)
 	return false;
 }
 
+static lv_obj_t *label_saying(lv_obj_t *obj, const char *text)
+{
+	if (lv_obj_check_type(obj, &lv_label_class) && !strcmp(lv_label_get_text(obj), text)) return obj;
+	lv_obj_t *found = NULL;
+	for (uint32_t i = 0; i < lv_obj_get_child_count(obj) && !found; i++) found = label_saying(lv_obj_get_child(obj, i), text);
+	return found;
+}
+void page_show_titled(page_t *p, const char *title)
+{
+	lv_obj_t *label = label_saying(p->root, title), *shown = label, *control = NULL;
+	if (!label) return;
+	for (lv_obj_t *o = label; o != p->root && !control; o = lv_obj_get_parent(o)) {
+		if (lv_obj_get_group(o) == p->group) control = o;                      /* the row it is in */
+		else if (lv_obj_get_parent(o) == p->root) {                             /* a slider or a choice under its title */
+			lv_obj_t *next = lv_obj_get_sibling(o, 1);
+			if (next && lv_obj_get_group(next) == p->group) control = next;
+		}
+	}
+	if (control) shown = control;
+	if (control && !lv_obj_has_state(control, LV_STATE_DISABLED)) lv_group_focus_obj(control);
+	lv_obj_update_layout(p->root);
+	lv_obj_scroll_to_view_recursive(shown, LV_ANIM_OFF);
+	if (p == page_top()) page_refresh_softkeys();
+}
+
 struct page_place page_place_note(page_t *p)
 {
 	lv_obj_t *focus = p->list ? lv_group_get_focused(p->group) : NULL;

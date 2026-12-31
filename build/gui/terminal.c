@@ -160,8 +160,6 @@ static void zoom_apply(int size)
 }
 static void zoom_in(void *user) { (void)user; zoom_apply(zoom + 1); }
 static void zoom_out(void *user) { (void)user; zoom_apply(zoom - 1); }
-int terminal_text_size(void) { return settings_read_int("terminal_text_size", SETTINGS_ZOOM_DEFAULT); }
-void terminal_set_text_size(int size) { if (zoom < 0) settings_write_int("terminal_text_size", size); else zoom_apply(size); }
 
 /* ------------------------------------------------------------------ keys */
 /* A character (c) or a key (k, when c is 0) to the shell, with Ctrl or Alt when Keys armed them */
@@ -338,7 +336,7 @@ static void on_destroy(page_t *p)
 void terminal_close_all(void) { while (nterms) term_close(terms[nterms - 1]); }
 void terminal_open(void)
 {
-	if (zoom < 0) zoom = terminal_text_size();
+	if (zoom < 0) zoom = settings_read_int("terminal_text_size", SETTINGS_ZOOM_DEFAULT);
 	if (zoom < VT_SMALL || zoom > VT_LARGE) zoom = SETTINGS_ZOOM_DEFAULT;
 	page = page_push("Terminal");
 	page->on_key = on_key;

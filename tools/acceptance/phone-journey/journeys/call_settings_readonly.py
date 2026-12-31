@@ -1,4 +1,4 @@
-"""Read-only handset acceptance of Call settings; never changes a network setting.
+"""Read-only handset acceptance of Settings > Calls; never changes a network setting.
 
 Publishes the category/answer-option pages, and only publishes a service page
 when it contains an error rather than a subscriber's forwarding number.
@@ -15,12 +15,15 @@ def run(phone):
     with phone.silent():
         phone.home()
         phone.keys(settings.CALL_SETTINGS)
-        phone.expect("Call settings", "Answer options", "Call forwarding", "Additional settings")
-        phone.publish("categories", "Call settings")
+        phone.expect("Calls", "Answer options", "Call forwarding")
+        phone.publish("categories", "Settings > Calls")
+        phone.focus_option("Answer options")                       # by name: HD Calling comes first where the phone has it
         phone.keys(f"{j.OK}:700")
         phone.expect("Answer options", "Flip open", "Any key", "Auto with handsfree")
         phone.publish("answer-options", "Call answer options")
-        phone.keys(f"{j.BACK}:500,{j.DOWN}:150,{j.DOWN}:150,{j.OK}:500")
+        phone.keys(f"{j.BACK}:900")
+        phone.focus_option("Call forwarding")
+        phone.keys(f"{j.OK}:500")
         # Opening the page performs reads only. A separate read checks its answer.
         state = settings.forwarding(phone, 0)
         if state is None:
@@ -32,14 +35,15 @@ def run(phone):
             phone.steps.append("call forwarding rows loaded; numbers kept private; no network changes sent")
 
         phone.home()
-        phone.keys(settings.CALL_SETTINGS + "," + ",".join([f"{j.DOWN}:150"] * 3) + f",{j.OK}:500")
+        phone.keys(settings.CALL_SETTINGS)
+        phone.focus_option("Call waiting")
+        phone.keys(f"{j.OK}:500")
         state = settings.waiting(phone)
         if state is None:
-            phone.expect("Additional settings", "Network or SIM card error", timeout=90,
-                         absent=("Call waiting", "Off", "Change"))
+            phone.expect("Call waiting", "Network or SIM card error", timeout=90, absent=("Off", "Change"))
             phone.publish("waiting-refused", "Call waiting: service unavailable")
             phone.steps.append("call waiting refusal is visible; no network changes sent")
         else:
-            phone.expect("Additional settings", "Call waiting", timeout=90)
+            phone.expect("Call waiting", "During a call", timeout=90)
             phone.steps.append("call waiting read completed; no network changes sent")
         phone.home()

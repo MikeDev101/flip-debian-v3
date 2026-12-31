@@ -19,8 +19,8 @@ output wakes the interface through its event loop and their ends through its chi
 - **Keys page** (Options › Keys), what a shell needs and the keypad lacks: Tab, Esc, Ctrl and Alt (applied to the
   next key), Ctrl-C, Ctrl-D, Ctrl-Z, Ctrl-L, Home, End, Page up, Page down, Insert, Delete, F1-F12.
 - **Text size**: Small 6x12 (40 x 24), Medium 8x16 (30 x 18, the default), Large 10x20 (24 x 14), all Terminus from
-  the root filesystem's console-setup (no new font files). Zoom in and out in Options; the default is Settings ›
-  Display › Terminal text, one setting for both. The shell is told the new size (TIOCSWINSZ, SIGWINCH). Reflow is off:
+  the root filesystem's console-setup (no new font files). Zoom in and out in Options; the size stays for
+  the next terminal (Settings has no row for it since 2026-12-30). The shell is told the new size (TIOCSWINSZ, SIGWINCH). Reflow is off:
   lines on the screen keep their wrapping and programs redraw on SIGWINCH (libvterm 0.3.3's reflow drew stray
   cells after a size change), and a taller screen gets blank lines below.
 - **Prompt**: the working directory's last part and `#` (`media# `), set in the terminal's login profile only.
@@ -38,7 +38,7 @@ failing shell is restarted at most once a second; every ended child is reaped.
   one, leaving and coming back finds them, the recovery console.
 - On the phone: journey `terminal` (open, run a command, New terminal, run another, switch back and read the first,
   leave and find both, Text size, Close with its Cancel, `exit`, the interface returns when the last closes);
-  `terminal_text_setting`; `terminal_fallback` (with `/etc/flip/no-gui`: the first terminal is the text menu, a new
+  `terminal_fallback` (with `/etc/flip/no-gui`: the first terminal is the text menu, a new
   terminal is a shell, the interface returns when no-gui is removed).
-- Captures 960-979: each size, Options, Keys, Close terminal, two terminals, Settings › Display › Terminal text, the
+- Captures 960-979: each size, Options, Keys, Close terminal, two terminals, the
   recovery console, Symbols; light and dark where they differ (the terminal itself is always dark).

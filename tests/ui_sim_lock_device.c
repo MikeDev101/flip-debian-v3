@@ -141,14 +141,14 @@ static const char *row_title(void)
 	lv_obj_t *row = lv_group_get_focused(page_top()->group), *text = row ? lv_obj_get_child(row, 1) : NULL;
 	return text && lv_obj_get_child_count(text) ? lv_label_get_text(lv_obj_get_child(text, 0)) : "";
 }
-/* Settings > Security > SIM card lock through the real Settings rows. */
+/* Settings > Security > SIM lock through the real Settings rows. */
 static void open_lock_settings(void)
 {
 	settings_open(); run_ui(50); TITLE("Settings");
 	for (int i = 0; i < 20 && strcmp(row_title(), "Security"); i++) key(K_DOWN);
 	key(K_OK); TITLE("Security");
-	for (int i = 0; i < 5 && strcmp(row_title(), "SIM card lock"); i++) key(K_DOWN);   /* after Screen lock */
-	key(K_OK); TITLE("SIM card lock"); run_ui(50);
+	for (int i = 0; i < 5 && strcmp(row_title(), "SIM lock"); i++) key(K_DOWN);   /* after Screen lock */
+	key(K_OK); TITLE("SIM lock"); run_ui(50);
 }
 static bool lock_switch_on(void) { lv_obj_t *s = find_switch(page_top()->root); assert(s); return lv_obj_has_state(s, LV_STATE_CHECKED); }
 /* No code ever reaches a toast. */
@@ -357,35 +357,35 @@ int main(void)
 	key(K_MESSAGES); assert(page_top() != home_page); key(K_POWER); run_ui(30); assert(page_top() == home_page);
 
 	if (getenv("SIM_LOCK_TRACE")) fprintf(stderr, "step 14\n");
-	/* 14. Settings > Security > SIM card lock: the switch is what the SIM says; turning it asks the PIN. */
+	/* 14. Settings > Security > SIM lock: the switch is what the SIM says; turning it asks the PIN. */
 	publish(0); tick(); sim_new(1, 0); open_lock_settings(); tick();
 	assert(sim_lock_settings_state() == 0 && !lock_switch_on() && !focused_disabled());
 	key(K_DOWN); assert(!strcmp(row_title(), "Lock SIM card"));          /* Change SIM PIN only while locked: not focusable */
 	key(K_OK); TITLE("SIM PIN"); KEYS("", "", "Back"); assert(sim.settings.page && !sim.guard.page);
 	key(K_MESSAGES); TITLE("Messages"); key(K_BACK); TITLE("SIM PIN");      /* nothing restricted in Settings */
-	key(K_BACK); TITLE("SIM card lock"); assert(!sim.settings.page);
+	key(K_BACK); TITLE("SIM lock"); assert(!sim.settings.page);
 	key(K_OK); type("1111"); key(K_OK); TOAST("Incorrect PIN"); TITLE("SIM PIN"); assert(!strcmp(note(&sim.settings), "2 / 3 tries left"));
 	type("1234"); key(K_OK); assert(!strcmp(sent[last("AT+FLIPPINLOCK=")].payload, "AT+FLIPPINLOCK=1,1234\n"));
-	TOAST("SIM card locked"); run_ui(50); TITLE("SIM card lock"); assert(sim_lock_settings_state() == 1 && lock_switch_on());
+	TOAST("SIM card locked"); run_ui(50); TITLE("SIM lock"); assert(sim_lock_settings_state() == 1 && lock_switch_on());
 	assert(!strcmp(sent[last("AT+FLIPPINLOCK")].payload, "AT+FLIPPINLOCK?\n"));          /* read back after the change */
 	/* Change PIN: current, new, confirm; a mismatch goes back to the new PIN */
 	key(K_DOWN); assert(!focused_disabled()); key(K_OK); TITLE("Current PIN"); type("1234"); key(K_OK); TITLE("New PIN");
 	type("4321"); key(K_OK); TITLE("Confirm PIN"); type("4320"); key(K_OK); TOAST("PINs don't match"); TITLE("New PIN");
 	type("4321"); key(K_OK); type("4321"); key(K_OK); run_ui(30);
 	assert(!strcmp(sent[last("AT+FLIPPINCHANGE=")].payload, "AT+FLIPPINCHANGE=1234,4321\n")); TOAST("SIM PIN changed");
-	TITLE("SIM card lock"); assert(!strcmp(card.pin, "4321") && wiped(&sim.settings));
+	TITLE("SIM lock"); assert(!strcmp(card.pin, "4321") && wiped(&sim.settings));
 	/* an old PIN that is wrong: back to it, counted */
 	key(K_OK); type("9999"); key(K_OK); type("1111"); key(K_OK); type("1111"); key(K_OK); run_ui(30);
 	TOAST("Incorrect PIN"); TITLE("Current PIN"); assert(!strcmp(note(&sim.settings), "2 / 3 tries left") && wiped(&sim.settings)); key(K_BACK);
 	/* refusals close the page with stock's words; the switch is read back */
 	forced = "+FLIPPIN: -1\nERROR sim code 43\n"; forced_status = 1; key(K_UP); key(K_OK); type("4321"); key(K_OK); run_ui(30);
-	TOAST("Can't disable PIN"); TITLE("SIM card lock"); assert(lock_switch_on());
+	TOAST("Can't disable PIN"); TITLE("SIM lock"); assert(lock_switch_on());
 	/* the lock state cannot be read: the switch cannot be used and says so */
 	automatic = false; sim_lock_settings_query(); { int q = last("AT+FLIPPINLOCK?"); reply((unsigned)q, 1, "ERROR RIL 43\n"); } run_ui(30); automatic = true;
-	assert(sim_lock_settings_state() < 0 && focused_disabled()); key(K_OK); TITLE("SIM card lock");
+	assert(sim_lock_settings_state() < 0 && focused_disabled()); key(K_OK); TITLE("SIM lock");
 	sim_lock_settings_query(); run_ui(30); assert(sim_lock_settings_state() == 1);
 	/* SIM removed with the PIN page open */
-	key(K_OK); type("43"); publish(0); tick(); TOAST("No SIM"); TITLE("SIM card lock"); assert(!sim.settings.page && wiped(&sim.settings) && focused_disabled());
+	key(K_OK); type("43"); publish(0); tick(); TOAST("No SIM"); TITLE("SIM lock"); assert(!sim.settings.page && wiped(&sim.settings) && focused_disabled());
 	/* the third wrong PIN in Settings: the page closes, the unlock screen for the PUK comes on top */
 	sim_new(1, 1); key(K_UP); key(K_UP); assert(!strcmp(row_title(), "Lock SIM card")); key(K_OK); TITLE("SIM PIN"); card.pin_left = 1;
 	type("1111"); key(K_OK); run_ui(30); TOAST("Incorrect PIN"); assert(!sim.settings.page);
@@ -439,11 +439,11 @@ int main(void)
 	automatic = true; publish(0); tick(); sim_new(1, 0); open_lock_settings(); tick(); assert(!lock_switch_on());
 	key(K_DOWN); key(K_UP); assert(!strcmp(row_title(), "Lock SIM card")); key(K_OK); TITLE("SIM PIN"); automatic = false;
 	type("1234"); key(K_OK); pending = (unsigned)last("AT+FLIPPINLOCK="); assert(sim.settings.sending);
-	backend_restart(); card_status(); tick(); TOAST("Can't enable PIN"); TITLE("SIM card lock"); assert(!sim.settings.page);
+	backend_restart(); card_status(); tick(); TOAST("Can't enable PIN"); TITLE("SIM lock"); assert(!sim.settings.page);
 	assert((unsigned)last("AT+FLIPPINLOCK?") > pending); reply(last("AT+FLIPPINLOCK?"), 0, "+FLIPPINLOCK: 1\nOK\n"); run_ui(30);
 	assert(sim_lock_settings_state() == 1 && lock_switch_on());
 	{ unsigned toasts_before = toast_count; reply(pending, 0, "OK\n"); run_ui(30); tick();
-	  assert(toast_count == toasts_before && !sim.settings.page && sim_lock_settings_state() == 1); TITLE("SIM card lock"); }
+	  assert(toast_count == toasts_before && !sim.settings.page && sim_lock_settings_state() == 1); TITLE("SIM lock"); }
 	/* a ready SIM: the old backend's tries and lock state are unknown at once and read again from the new one */
 	key(K_OK); TITLE("SIM PIN"); type("1111"); key(K_OK); reply(last("AT+FLIPPINLOCK="), 1, "+FLIPPIN: 2\nERROR sim code 3\n");
 	run_ui(30); TOAST("Incorrect PIN"); assert(!strcmp(note(&sim.settings), "2 / 3 tries left") && sim_lock_settings_state() == 1);
@@ -452,7 +452,7 @@ int main(void)
 	  assert(sim.pin_left < 0 && sim_lock_settings_state() < 0 && count("AT+EPINC") == tries + 1 && count("AT+FLIPPINLOCK?") == locks + 1); }
 	reply(last("AT+FLIPPINLOCK?"), 0, "+FLIPPINLOCK: 1\nOK\n"); reply(last("AT+EPINC"), 0, "+EPINC: 1, 3, 10, 10\nOK\n"); run_ui(30);
 	assert(sim_lock_settings_state() == 1 && !strcmp(note(&sim.settings), "1 / 3 tries left")); TITLE("SIM PIN");
-	key(K_BACK); TITLE("SIM card lock"); assert(lock_switch_on());
+	key(K_BACK); TITLE("SIM lock"); assert(lock_switch_on());
 	key(K_POWER); run_ui(30); automatic = true;
 
 	if (getenv("SIM_LOCK_TRACE")) fprintf(stderr, "step 16\n");

@@ -58,7 +58,7 @@ switch the sender's Bluetooth off halfway; one with the lid closed; then `system
 
 ## Tethering (installed 2026-12-30; on the phone it turns on and off, no device has joined yet)
 
-Settings > Connected devices > Bluetooth tethering runs `flip-bt-tether set on|off`: a NetworkManager connection of type
+Settings > Network > Hotspot & tethering > Bluetooth tethering runs `flip-bt-tether set on|off`: a NetworkManager connection of type
 `bluetooth`, `nap`, in `/run`. NetworkManager makes the bridge `btnap0` and gives it to BlueZ (`NetworkServer1`); the sharing
 and the firewall are those of [SHARING.md](SHARING.md). Off after a restart, and when Bluetooth or airplane mode turns it off,
 as Android's. Minimal mode refuses it. `tests/test-vortex-bt-tether.sh` runs Debian's NetworkManager, dnsmasq and nft

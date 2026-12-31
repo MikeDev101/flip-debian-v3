@@ -36,7 +36,22 @@ int main(void)
  assert(!page_top()->search[0] && lv_obj_get_child_count(page_top()->list)==41);press(K_POWER);
  settings_open();settle();press(K_1+2);press(K_1+3);assert(text(page_top()->list,"Display"));
  lv_obj_t *focused=lv_group_get_focused(page_top()->group);assert(focused && !lv_obj_has_flag(focused,LV_OBJ_FLAG_HIDDEN));
- assert(text(focused,"Display"));press(K_OK);assert(!strcmp(page_top()->title,"Display"));press(K_POWER);
+ assert(text(focused,"Display"));press(K_OK);assert(!strcmp(page_top()->title,"Display & Home"));press(K_POWER);
+ /* Settings: rows of other pages are found too, each with its page. A page opens; a switch is shown, not switched. */
+ settings_open();settle();
+ press(K_1+7);press(K_1+3);press(K_1+1);                        /* "vib": Sound & vibration, then the rows of its page */
+ p=page_top();assert(text(p->list,"Call vibration") && text(p->list,"Emergency alerts") && !text(p->list,"Network"));
+ press(K_DOWN);focused=lv_group_get_focused(p->group);assert(text(focused,"Call vibration") && text(focused,"Sound & vibration"));
+ int vibration=settings_read_int("call_vibration",1);
+ press(K_OK);assert(!strcmp(page_top()->title,"Sound & vibration") && text(lv_group_get_focused(page_top()->group),"Call vibration"));
+ assert(settings_read_int("call_vibration",1)==vibration);
+ press(K_BACK);assert(page_top()==p && !strcmp(p->search,"842") && text(lv_group_get_focused(p->group),"Call vibration"));
+ for(int i=0;i<3;i++)press(K_BACK);                              /* erased: the nine rows of the main list again */
+ assert(page_top()==p && !p->search[0] && lv_obj_get_child_count(p->list)==9 && text(p->list,"Network"));
+ press(K_1+8);press(K_1+8);press(K_1+8);assert(!p->search_has_matches && text(p->list,"No matches"));press(K_OK);assert(page_top()==p);press(K_POWER);
+ settings_open();settle();press(K_1+6);press(K_1+1);press(K_1+6);press(K_1+2);         /* "scre": Screen timeout, a choice under its title */
+ p=page_top();while(!text(lv_group_get_focused(p->group),"Screen timeout"))press(K_DOWN);
+ press(K_OK);assert(lv_group_get_focused(page_top()->group)==lv_group_get_obj_by_index(page_top()->group,1));press(K_POWER);
  contacts_open();settle();press(K_1+1);assert(text(page_top()->list,"Alex Rivera"));
  press(K_BACK);assert(!page_top()->search[0]);press(K_POWER);
  /* Menus retain the selected file even if the parent refreshes its storage while closing. */

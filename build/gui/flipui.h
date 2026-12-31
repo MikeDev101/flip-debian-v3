@@ -294,10 +294,12 @@ void contacts_open(void);
 void contacts_new_number(const char *number);   /* the contact editor, a new contact holding NUMBER */
 void apps_message_number(const char *number);    /* a new message to NUMBER, in its conversation's draft */
 void contacts_speed_settings(void);
-void call_filter_open(void);               /* Call settings > Blocked calls (call_filter.c) */
+void call_filter_open(void);               /* Settings > Calls > Blocked calls (call_filter.c) */
 bool call_filter_blocked(const char *number);
 bool call_filter_block(const char *number, bool on);     /* says itself how it went */
-void call_settings_open(void);              /* Settings > Call settings (call_settings.c) */
+void answer_options_open(void);             /* these three: Settings > Calls (call_settings.c) */
+void call_forwarding_open(void);
+void call_waiting_open(void);
 bool carrier_config_bool(const char *key);  /* the carrier's stock CarrierConfig boolean; true when absent */
 bool files_any_extension(const char *name, const char *const *list);   /* one of LIST, which ends with NULL */
 bool files_is_audio(const char *name);      /* an audio file, by its name (files.c) */
@@ -573,6 +575,7 @@ void startup_sound(void);
 void page_confirm_choice(const char *question,const char *what,const char *verb,void (*confirmed)(void *),void (*cancelled)(void *),void *user,bool destructive);
 void page_confirm(const char *question, const char *what, const char *verb, void (*confirmed)(void *user), void *user);
 lv_obj_t *page_dialog_text(page_t *p,const char *text);
+void page_show_titled(page_t *p, const char *title);   /* the row or control TITLE names comes into view and takes the focus */
 void page_controls(page_t *page, bool spaced);   /* layout of a page of sliders and choices */
 lv_obj_t *page_slider_row(page_t *page, const char *title, int min, int max, int value, lv_event_cb_t changed, lv_obj_t **value_label);
 lv_obj_t *page_choice_row(page_t *page, const char *title, const char *options, unsigned selected, lv_event_cb_t changed);
@@ -758,8 +761,6 @@ const char *shell_multitap_set(int key);    /* the letters of a key for multi-ta
 /* terminal.c: the Terminal app (docs/ui/terminal.md) */
 void terminal_open(void);
 void terminal_close_all(void);
-int terminal_text_size(void);               /* 0 Small, 1 Medium, 2 Large (the Options' Zoom and Settings) */
-void terminal_set_text_size(int size);
 /* The result of an action the person committed (saved, sent, deleted, connected, or that it failed), said as or
  * after its page closed: stays across navigation for its time. Results from elsewhere are deferred on urgent pages. */
 void shell_toast_outcome(const char *msg);
@@ -835,7 +836,6 @@ void apps_volume_summary(char *out, size_t size);
 bool apps_sound_preview_active(page_t *page);
 void apps_sound_preview_play(page_t *page,const char *path,void (*changed)(page_t *));
 void apps_sound_preview_cancel(page_t *page);
-void apps_open_shortcut_settings(void);
 void shell_set_predictive(bool enabled);
 
 /* ---- apps.c ---- */

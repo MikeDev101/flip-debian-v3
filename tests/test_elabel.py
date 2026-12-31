@@ -15,7 +15,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / "build/gui/flip-ui"
 CODE = "0:1500,522:250,523:250,11:250,8:250,523:1500"               # *#07# typed on Home's keypad
-ABOUT = "28,7,28:900," + ",".join(["108:120"] * 12) + ",28:900"     # Menu, Settings, its last row: About phone
+ABOUT = "28,7,28:900," + ",".join(["108:120"] * 8) + ",28:900"     # Menu, Settings, its last row: About phone
 DOWN, OK = "108:300", "28:1200"
 END = ",".join([DOWN] * 8)                                          # scrolled to the end: the pictograms
 ROWS = [("Model number", "4058G"), ("Date of Manufacture", "20260105"), ("CU reference", "4058G-2A9CUS1"),

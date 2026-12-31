@@ -25,7 +25,7 @@ replacement. These keys only edit the number; Call submits it.
 |---|---|
 | `MMI_CALL` | a voice call |
 | `MMI_USSD` | the Service page (below) |
-| `MMI_CALL_CLIR`, `MMI_SERVICE` (PIN/PUK, forwarding, waiting, barring, caller ID) | "Not supported": never dialled as a number, never sent as USSD. Forwarding, waiting and caller ID are in Settings › Call settings ([S-call-settings.md](../telephony/S-call-settings.md)) |
+| `MMI_CALL_CLIR`, `MMI_SERVICE` (PIN/PUK, forwarding, waiting, barring, caller ID) | "Not supported": never dialled as a number, never sent as USSD. Forwarding, waiting and caller ID are in Settings › Calls ([S-call-settings.md](../telephony/S-call-settings.md)) |
 | refused | "Invalid code" |
 | no carrier policy readable, and not a plain call | "Unavailable": an ambiguous service string is never guessed |
 

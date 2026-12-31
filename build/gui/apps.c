@@ -4731,17 +4731,17 @@ static void appearance_changed(lv_event_t *e)
 	shell_set_dark_mode(lv_dropdown_get_selected(lv_event_get_target(e)) == 1);
 	lv_dropdown_set_selected(lv_event_get_target(e),shell_dark_mode()?1:0);
 }
-static void display_wallpaper_focus(lv_event_t *event)
+/* A row that opens a page, between the sliders and the choices */
+static void display_row_focus(lv_event_t *event)
 {
  page_t *page=lv_event_get_user_data(event);
  page->sk_mid=lv_event_get_code(event)==LV_EVENT_FOCUSED?"Open":"";
  if(page_top()==page)page_refresh_softkeys();
 }
-/* The Terminal's text size, also Zoom in / Zoom out in its Options (terminal.c) */
-static void terminal_text_changed(lv_event_t *event) { terminal_set_text_size((int)lv_dropdown_get_selected(lv_event_get_target(event))); }
+static void display_shortcuts(lv_event_t *event) {(void)event;open_shortcuts(page_top());}
 static void app_display(void)
 {
-	page_t *p = page_push("Display");
+	page_t *p = page_push("Display & Home");
 	if(!p)return;
 	page_controls(p, true);
 	p->sk_left = ""; p->sk_mid = ""; p->sk_right = "Back";
@@ -4753,10 +4753,12 @@ static void app_display(void)
 	bright_label(value, bright_step(brightness));
 	page_choice_row(p, "Screen timeout", "15 seconds\n30 seconds\n1 minute\n2 minutes\n5 minutes\nNever", chosen, timeout_changed);
 	page_choice_row(p, "Appearance", "Light\nDark", shell_dark_mode() ? 1 : 0, appearance_changed);
- lv_obj_t *wallpaper=list_item(p,p->root,LV_SYMBOL_IMAGE,"Wallpaper",wallpaper_open,NULL);
- lv_obj_add_event_cb(wallpaper,display_wallpaper_focus,LV_EVENT_FOCUSED,p);
- lv_obj_add_event_cb(wallpaper,display_wallpaper_focus,LV_EVENT_DEFOCUSED,p);
-	if (!minimal_mode()) page_choice_row(p, "Terminal text", "Small\nMedium\nLarge", (unsigned)terminal_text_size(), terminal_text_changed);   /* last: the rows above keep their places */
+	lv_obj_t *rows[]={list_item(p,p->root,LV_SYMBOL_IMAGE,"Wallpaper",wallpaper_open,NULL),
+	                  list_item(p,p->root,LV_SYMBOL_HOME,"Shortcuts",display_shortcuts,NULL)};
+	for(unsigned i=0;i<2;i++) {
+		lv_obj_add_event_cb(rows[i],display_row_focus,LV_EVENT_FOCUSED,p);
+		lv_obj_add_event_cb(rows[i],display_row_focus,LV_EVENT_DEFOCUSED,p);
+	}
  page_refresh_softkeys();
 }
 
@@ -4794,7 +4796,6 @@ void apps_open_wifi(void) { app_wifi(); }
 void apps_open_bt(void) { app_bt(); }
 void apps_open_saved_bt(void) { bt_open(true,NULL); }
 void apps_open_display(void) { app_display(); }
-void apps_open_shortcut_settings(void) { open_shortcuts(page_top()); }
 
 /* =============================================================== files */
 static void app_files(void) { files_open(); }

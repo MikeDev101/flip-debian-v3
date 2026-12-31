@@ -193,7 +193,7 @@ class CallScreen(unittest.TestCase):
         title, texts, _ = interface(events=("+FLIPCALLID: 1," + ID1, f'+FLIPCALL: 4,1,1,"{CASEY}"'), settings={"call_filter": "2"})
         self.assertEqual(title, "Incoming call")
 
-    page = "28:900,7:300,28:1200," + "108:120," * 11 + "28:1200,108:200,108:200,28:900"        # Settings, Call settings, Blocked calls
+    page = "28:900,7:300,28:1200," + "108:120," * 2 + "28:1200,108:200,108:200,28:900"        # Settings, Calls, Blocked calls
 
     def test_who_may_ring_is_chosen(self):
         title, texts, _ = interface(self.page, seconds="7", settings={"x": ""})

@@ -8,8 +8,7 @@ import unittest
 from test_menu_ui import APPS, BACK, BINARY, DOWN, MENU, OK, OPTIONS, RIGHT, keys, run
 
 ON = {"minimal_mode": "1\n"}
-SETTINGS = {name: i for i, name in enumerate(("Network", "Connected devices", "Notifications", "Sound", "Display", "Battery", "Shortcuts",
-                                               "Input", "Security", "Storage", "System"))}
+SETTINGS = {name: i for i, name in enumerate(("Network", "Bluetooth & USB", "Calls", "Sound", "Notifications", "Display", "Security", "System"))}
 PHONE = ("flip-ffmpeg-live", "flip-browser", "flip-hotspot", "flip-usb", "flip-bt-tether", "flip-bt-receive")
 
 
@@ -21,7 +20,7 @@ def section(name, minimal):
 @unittest.skipUnless(BINARY.is_file() and shutil.which("qemu-arm"), "needs build/gui/flip-ui and qemu-arm")
 class MinimalMode(unittest.TestCase):
     def test_turning_on_asks_and_ends_what_runs(self):
-        switch = keys(section("System", False), DOWN, DOWN, OK)
+        switch = keys(section("System", False), DOWN, DOWN, DOWN, DOWN, OK)
         s = run(switch, mocks=PHONE)
         self.assertEqual(s["title"], "Turn on Minimal mode?")
         self.assertTrue(any(x.startswith("Are you sure") and x.endswith("Unrestricted file sharing") for x in s["texts"]), s["texts"])     # whole, not cut
@@ -39,9 +38,9 @@ class MinimalMode(unittest.TestCase):
         self.assertEqual((s["title"], s["shown"]), ("Menu", [a for a in APPS if a not in ("Terminal", "Radio", "Browser")][:9]))
 
     def test_turning_off(self):
-        s = run(keys(section("System", True), DOWN, DOWN, OK), settings=ON, mocks=PHONE)
+        s = run(keys(section("System", True), DOWN, DOWN, DOWN, DOWN, OK), settings=ON, mocks=PHONE)
         self.assertEqual((s["title"], s["settings"]["minimal_mode"]), ("System", "0\n"))
-        s = run(keys(section("System", True), DOWN, DOWN, OK, BACK, BACK), settings=ON, mocks=PHONE)
+        s = run(keys(section("System", True), DOWN, DOWN, DOWN, DOWN, OK, BACK, BACK), settings=ON, mocks=PHONE)
         self.assertEqual(s["shown"], APPS[:9])
 
     def test_the_menu_keeps_the_places(self):
@@ -63,9 +62,13 @@ class MinimalMode(unittest.TestCase):
             with self.subTest(minimal=minimal):
                 chosen = dict(settings=ON if minimal else {}, mocks=PHONE)
                 network = run(section("Network", minimal), **chosen)
-                self.assertIn("Mobile network", network["texts"]); self.assertEqual("Hotspot" in network["texts"], shown)
-                display = run(section("Display", minimal), **chosen)
-                self.assertIn("Appearance", display["texts"]); self.assertEqual("Terminal text" in display["texts"], shown)
+                self.assertIn("Mobile network", network["texts"]); self.assertEqual("Hotspot & tethering" in network["texts"], shown)
+                self.assertNotIn("Hotspot", network["texts"])
+                devices = run(section("Bluetooth & USB", minimal), **chosen)
+                self.assertIn("USB file transfer", devices["texts"])                 # files stay
+                # nor does the search offer what is not there: "tether"
+                found = run(keys(MENU, "6" if minimal else "7", "28:900", *"9 4 9 5 4 8".split(), "0:500"), **chosen)
+                self.assertEqual("USB tethering" in found["texts"], shown); self.assertEqual("No matches" in found["texts"], not shown)
 
     def test_it_ends_what_ran_when_the_interface_starts(self):
         self.assertIn("flip-usb set tethering off", run("0:900", settings=ON, mocks=PHONE)["jobs"])

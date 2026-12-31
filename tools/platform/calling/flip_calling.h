@@ -1,4 +1,4 @@
-/* HD Calling (Settings > Mobile network): what its options mean, in one place for the interface (settings.c), the
+/* HD Calling (Settings > Calls): what its options mean, in one place for the interface (settings.c), the
  * modem's plugin (mm-plugin-vortex.c) and, through vortex-calling-mode, the scripts.
  *
  * /etc/flip, each file one number:

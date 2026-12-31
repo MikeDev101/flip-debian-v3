@@ -111,7 +111,7 @@ class Interface(unittest.TestCase):
         self.assertIn("Harbour", s["texts"])
 
     def test_add_a_message_tone_and_hear_it(self):
-        s = self.go(gui.SOUND + ",108,108,28:900" + ",108" * 4 + ",28:900,28:900,28:1500")
+        s = self.go(gui.SOUND + ",108,108,108,28:900" + ",108" * 4 + ",28:900,28:900,28:1500")
         self.assertEqual((s["title"], s["settings"].get("message_tone")), ("Sound & vibration", "12"), s["texts"])
 
     def test_a_refused_file_changes_nothing(self):
@@ -123,7 +123,7 @@ class Interface(unittest.TestCase):
         self.assertNotIn("call_sound", s["settings"])
 
     def test_remove(self):
-        s = self.go(gui.SOUND + ",108,108,108,28:900,28:900,139:1500")
+        s = self.go(gui.SOUND + ",108,108,108,108,108,28:900,28:900,139:1500")
         self.assertIn("flip-tone remove 11", s["jobs"])
         self.assertEqual(s["title"], "My sounds")
 

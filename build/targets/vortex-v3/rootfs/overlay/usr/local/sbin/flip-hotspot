@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
 """The phone's mobile data over Wi-Fi, on the Vortex V3: the verbs and the output of the TCL phones' flip-hotspot
-(tools/platform/hotspot/flip_hotspot.py, whose settings and status this uses), which Settings > Hotspot reads.
+(tools/platform/hotspot/flip_hotspot.py, whose settings and status this uses), which Settings > Network > Hotspot & tethering reads.
 
   flip-hotspot status              key<TAB>value lines, then one "device<TAB>mac<TAB>ip<TAB>name" per device
   flip-hotspot start | stop        exit 0 done; 1 with one reason word on stdout

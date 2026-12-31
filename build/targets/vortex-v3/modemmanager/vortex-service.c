@@ -938,7 +938,7 @@ ussd_command (VortexRequest *request)
 }
 
 /*****************************************************************************/
-/* Call settings (Settings > Call settings: forwarding, call waiting), as flip-rild's AT+FLIPSS (vortex-parse.h) */
+/* Call settings (Settings > Calls: forwarding, call waiting), as flip-rild's AT+FLIPSS (vortex-parse.h) */
 
 static void
 ss_answered (VortexRequest *request, const gchar *answer, const gchar *final)

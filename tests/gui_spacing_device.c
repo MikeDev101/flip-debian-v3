@@ -110,7 +110,7 @@ int main(void)
     lv_area_t empty_box,line;lv_obj_get_coords(empty,&empty_box);lv_obj_get_coords(lv_obj_get_child(empty,0),&line);
     assert(abs(line.y1+line.y2-empty_box.y1-empty_box.y2)<=2 && lv_obj_get_scroll_y(empty)==0);
     press(K_BACK);flat_rows(page_top(),false);assert(lv_obj_get_style_min_height(empty,0)==0);press(K_POWER);
-    settings_open();for(unsigned i=0;i<5;i++)press(K_DOWN);press(K_OK);
+    settings_open_battery();settle();
     lv_obj_t *facts=page_top()->list,*row=lv_obj_get_child(facts,0);assert(lv_obj_get_height(row)==44);
     assert(lv_obj_get_child_count(row)==2);
     lv_obj_t *value=lv_obj_get_child(row,1);

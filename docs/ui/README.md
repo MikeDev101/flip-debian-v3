@@ -33,10 +33,11 @@ to.
 | Call history, grouped calls | ![Grouped](956-call-history-grouped.png) ![Grouped, dark](957-call-history-grouped-dark.png) |
 | A group's Details and Delete | ![Group details](958-call-history-group-details.png) ![Delete the group](959-call-history-group-delete.png) |
 | Terminal (an app of the GUI): Medium (30 columns), Small (40), Large (24) | ![Terminal](960-terminal.png) ![Small](961-terminal-small.png) ![Large](962-terminal-large.png) |
-| Terminal: Options, Keys, Close terminal, a second terminal and its Options; Settings › Display › Terminal text | ![Options](963-terminal-options.png) ![Keys](964-terminal-keys.png) ![Close](965-terminal-close.png) ![Second](966-terminal-second.png) ![Two](967-terminal-two-options.png) ![Display](969-display-terminal-text.png) |
+| Terminal: Options, Keys, Close terminal, a second terminal and its Options | ![Options](963-terminal-options.png) ![Keys](964-terminal-keys.png) ![Close](965-terminal-close.png) ![Second](966-terminal-second.png) ![Two](967-terminal-two-options.png) |
 | Recovery console (flip-session, when the GUI cannot run) | ![Recovery console](968-recovery-console.png) |
 | Symbols (stock's table, `*` in any field and the Terminal; `*` again: page two) | ![Terminal](970-terminal-symbols.png) ![Dark](971-terminal-symbols-dark.png) ![Message](972-field-symbols.png) ![Page two](973-field-symbols-page.png) |
-| Terminal, dark: the terminal, Options, Keys, Close terminal, Display › Terminal text; Symbols from a field | ![Terminal](974-terminal-dark.png) ![Options](975-terminal-options-dark.png) ![Keys](976-terminal-keys-dark.png) ![Close](977-terminal-close-dark.png) ![Display](978-display-terminal-text-dark.png) ![Symbols](979-field-symbols-dark.png) |
+| Terminal, dark: the terminal, Options, Keys, Close terminal; Symbols from a field | ![Terminal](974-terminal-dark.png) ![Options](975-terminal-options-dark.png) ![Keys](976-terminal-keys-dark.png) ![Close](977-terminal-close-dark.png) ![Symbols](979-field-symbols-dark.png) |
+| Settings ([the map](settings-map.md)): main list, the search over every page, a found row on its page, Hotspot & tethering, System | ![Settings](05-settings.png) ![Search](1329-settings-search-pages.png) ![Opened](1331-settings-search-opened.png) ![Sharing](1090-settings-sharing.png) ![System](1327-settings-system.png) |
 | Conversation | ![Conversation](14-conversation.png) |
 | Links in a message: underlined, one chosen, its Options ([links.md](links.md)) | ![Links](1298-conversation-links.png) ![Chosen](1300-conversation-link-chosen.png) ![Options](1302-link-options.png) ![Dark](1299-conversation-links-dark.png) ![Chosen, dark](1301-conversation-link-chosen-dark.png) ![Options, dark](1303-link-options-dark.png) |
 | A part of a message: Options, the text, a part begun | ![Options](1304-message-options-select.png) ![Text](1306-select-text.png) ![Begun](1308-select-text-begun.png) ![Options, dark](1305-message-options-select-dark.png) ![Text, dark](1307-select-text-dark.png) ![Begun, dark](1309-select-text-begun-dark.png) |
@@ -132,7 +133,7 @@ Built and host-tested only (ARM QEMU fixture against a simulated SIM); not on th
 | Wrong PUK | [View](866-sim-lock-puk-wrong.png) | [View](867-sim-lock-puk-wrong-dark.png) |
 | Emergency dialer, not an emergency number | [View](868-sim-lock-emergency.png) | [View](869-sim-lock-emergency-dark.png) |
 | No PUK tries left: no screen, status bar says why | [View](870-sim-lock-unusable.png) | [View](871-sim-lock-unusable-dark.png) |
-| Settings › Security › SIM card lock | [View](872-sim-lock-settings-on.png) | [View](873-sim-lock-settings-on-dark.png) |
+| Settings › Security › SIM lock | [View](872-sim-lock-settings-on.png) | [View](873-sim-lock-settings-on-dark.png) |
 | Settings PIN, wrong | [View](874-sim-lock-settings-pin-wrong.png) | [View](875-sim-lock-settings-pin-wrong-dark.png) |
 | No SIM | [View](876-sim-lock-settings-nosim.png) | [View](877-sim-lock-settings-nosim-dark.png) |
 | Lock state unreadable | [View](878-sim-lock-settings-unavailable.png) | [View](879-sim-lock-settings-unavailable-dark.png) |

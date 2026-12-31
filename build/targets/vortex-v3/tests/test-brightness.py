@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Settings > Display > Brightness on the phone, by its own keys:  test-brightness.py SNAPSHOT [PICTURES]
+"""Settings > Display & Home > Brightness on the phone, by its own keys:  test-brightness.py SNAPSHOT [PICTURES]
 
 SNAPSHOT: tests/drm-snapshot.c built for arm64. The interface is restarted first, so that it starts from Home. Each of
 the eight steps must reach the backlight and the saved setting, the lowest must stay lit, and the level must survive the screen going dark,
@@ -47,7 +47,7 @@ def expect(what, got, want):
 def open_display():
     shell("systemctl reset-failed flip-ui; systemctl restart flip-ui")   # its start limit is five in two minutes
     time.sleep(4)
-    press(OK, SIX, OK, DOWN, DOWN, DOWN, DOWN, OK)
+    press(OK, SIX, OK, *[DOWN] * 5, OK)
     time.sleep(0.5)
 
 

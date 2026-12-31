@@ -20,7 +20,7 @@ ALLOW = {"39-alert-scroll", "33-image-zoom",           # deliberately scrolled c
          "255-row-action-gallery-folder", "256-row-action-gallery-folder-dark",
          "761-gallery-favourites", "762-gallery-favourites-dark",
          "843-gallery-select", "844-gallery-select-dark",  # gallery caption above the bar
-         "55-display-dropdown",                         # Display continues below the focused row (Terminal text, 2026-11-21)
+         "55-display-dropdown",                         # Display continues below the focused row (Wallpaper, Shortcuts, 2026-12-30)
          "412-clock-settings", "413-clock-settings-dark",  # Clock Settings continues below (the timer's rows: 458, 2026-11-23)
          "968-recovery-console",                        # flipterm's own 18 px bar: its last line meets it by design
          "1027-legal-info-own", "1028-legal-info-own-dark",          # a licence: long text, read by scrolling

@@ -30,7 +30,7 @@ initials.
 ## Bluetooth
 | # | do | must | signed |
 |---|---|---|---|
-| 20 | Settings > Connected devices > Bluetooth switch | on and off; "Updating" while changing | |
+| 20 | Settings > Bluetooth & USB > Bluetooth switch | on and off; "Updating" while changing | |
 | 21 | Pair new device | "Turning on...", "Scanning..." with Cancel, then a list within about ten seconds | |
 | 22 | Cancel during the scan | "Scan stopped"; OK scans again | |
 | 23 | Scan with nothing around | "No devices"; OK scans again | |

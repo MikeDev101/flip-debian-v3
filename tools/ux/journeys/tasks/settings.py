@@ -9,7 +9,6 @@ NOTES:
 - not possible on the host: verifying hardware backlight intensity or real screen blanking across wall-clock minutes
   (fb0 is a fake framebuffer; slider value and /etc/flip persistence are checked via the state dump).
 """
-import os
 import sys
 
 sys.dont_write_bytecode = True
@@ -17,8 +16,8 @@ import common
 
 APP = "settings"
 OPEN_SETTINGS = common.taps("ok", "6", "ok", wait=350)
-OPEN_DISPLAY = OPEN_SETTINGS + common.taps("down", "down", "down", "down", "ok", wait=300)
-# Network (first row of Settings), then its fifth row: Airplane mode, Wi-Fi, Available networks, Mobile network, Hotspot
+OPEN_DISPLAY = OPEN_SETTINGS + common.taps("down", "down", "down", "down", "down", "ok", wait=300)
+# Network (first row of Settings), then its fifth row: Airplane mode, Wi-Fi, Wi-Fi networks, Mobile network, Hotspot
 OPEN_HOTSPOT = OPEN_SETTINGS + common.taps("ok", "down", "down", "down", "down", "ok", wait=350)
 
 NOTES = [
@@ -29,25 +28,25 @@ NOTES = [
 
 
 def _verify_timeout_and_appearance(states, jobs):
-    initial = states[8]
-    common.check(common.title(initial) == "Display", "expected Display page, got %r" % common.title(initial))
+    initial = states[9]
+    common.check(common.title(initial) == "Display & Home", "expected Display page, got %r" % common.title(initial))
     common.check(common.choices(initial) == [
         {"selected": 2, "options": 6, "open": False, "text": "1 minute"},
         {"selected": 0, "options": 2, "open": False, "text": "Light"},
     ], "unexpected initial Display choices %r" % (common.choices(initial),))
-    timeout_open = states[10]
+    timeout_open = states[11]
     common.check(common.choices(timeout_open)[0].get("open") is True, "Screen timeout drop-down did not open")
-    timeout_picked = states[12]
+    timeout_picked = states[13]
     common.check(common.choices(timeout_picked)[0] == {"selected": 3, "options": 6, "open": False, "text": "2 minutes"},
                  "Screen timeout did not change to 2 minutes: %r" % (common.choices(timeout_picked),))
-    appearance_picked = states[16]
+    appearance_picked = states[17]
     common.check(common.choices(appearance_picked) == [
         {"selected": 3, "options": 6, "open": False, "text": "2 minutes"},
         {"selected": 1, "options": 2, "open": False, "text": "Dark"},
     ], "Appearance did not change to Dark: %r" % (common.choices(appearance_picked),))
     common.check(common.toast(appearance_picked) == "", "unexpected save error toast %r" % common.toast(appearance_picked))
-    reopened = states[18]
-    common.check(common.title(reopened) == "Display" and common.choices(reopened) == [
+    reopened = states[19]
+    common.check(common.title(reopened) == "Display & Home" and common.choices(reopened) == [
         {"selected": 3, "options": 6, "open": False, "text": "2 minutes"},
         {"selected": 1, "options": 2, "open": False, "text": "Dark"},
     ], "Display choices did not persist across Back and reopen: %r" % (common.choices(reopened),))
@@ -55,31 +54,21 @@ def _verify_timeout_and_appearance(states, jobs):
 
 
 def _verify_toggle_switch(states, jobs):
-    # Call vibration, Message vibration, Message previews (settings.c NOTIFY section)
-    opened = states[6]
-    common.check(common.title(opened) == "Notifications", "expected Notifications page, got %r" % common.title(opened))
+    # Sound & vibration: its two switches, Call vibration (third row) and Message vibration
+    opened = states[9]
+    common.check(common.title(opened) == "Sound & vibration", "expected Sound & vibration, got %r" % common.title(opened))
     common.check(common.texts(opened, focused=True) == ["Call vibration"], "Call vibration not focused")
-    common.check(common.softkeys(opened) == ("", "Change", "Back"),
-                 "unexpected Notifications softkeys %r" % (common.softkeys(opened),))
-    common.check(common.switches(opened) == [True, True, True],
-                 "unexpected initial switches %r" % (common.switches(opened),))
-    flipped_off = states[7]
-    common.check(common.switches(flipped_off) == [False, True, True],
-                 "Call vibration switch did not flip off: %r" % (common.switches(flipped_off),))
-    flipped_on = states[8]
-    common.check(common.switches(flipped_on) == [True, True, True],
-                 "Call vibration switch did not flip back on: %r" % (common.switches(flipped_on),))
-    flipped_off_again = states[9]
-    reopened = states[11]
-    common.check(common.switches(flipped_off_again)[0] is False and common.switches(reopened) == [False, True, True],
-                 "toggled switch state did not persist across Back and reopen: %r" % (common.switches(reopened),))
+    common.check(common.softkeys(opened) == ("", "Change", "Back"), "unexpected softkeys %r" % (common.softkeys(opened),))
+    for index, expected in ((9, True), (10, False), (11, True), (12, False), (14, False)):         # 14: Back and in again
+        common.check(common.switches(states[index])[:1] == [expected],
+                     "step %d: Call vibration is not %s: %r" % (index, expected, common.switches(states[index])))
     return "toggled Call vibration True -> False -> True -> False and verified persistence"
 
 
 def _verify_raise_brightness(states, jobs):
     first = len(OPEN_DISPLAY)
     initial = states[first]
-    common.check(common.title(initial) == "Display", "expected Display page, got %r" % common.title(initial))
+    common.check(common.title(initial) == "Display & Home", "expected Display page, got %r" % common.title(initial))
     before = common.sliders(initial)
     # Stock: ten steps (10%..100%) over fixed backlight levels; the stored 120 is shown as its nearest step, 112 = 50%.
     common.check(before == [{"value": 4, "range": [0, 9]}], "unexpected initial slider %r" % (before,))
@@ -101,7 +90,7 @@ def _verify_brightness_limits(states, jobs):
     still = states[first + 2]
     common.check(common.sliders(still)[0]["value"] == 0, "Left at 10%% must stay at 10%%")
     reopened = states[-1]
-    common.check(common.title(reopened) == "Display" and common.sliders(reopened)[0]["value"] == 0 and "10%" in common.texts(reopened),
+    common.check(common.title(reopened) == "Display & Home" and common.sliders(reopened)[0]["value"] == 0 and "10%" in common.texts(reopened),
                  "10%% did not persist across Back and reopen: %r" % (common.sliders(reopened),))
     return "held Left reaches 10% and stops; the step persists across Back and reopen"
 
@@ -125,16 +114,10 @@ def _verify_open_about(states, jobs):
                  "held Down in Settings did not stop on About phone: %r" % (common.texts(at_bottom, focused=True),))
     about = states[5]
     common.check(common.title(about) == "About phone", "expected About phone title, got %r" % common.title(about))
-    common.check(common.softkeys(about) == ("", "", "Back"), "unexpected About softkeys %r" % (common.softkeys(about),))
-    rows = common.info_rows(about)
-    by_label = dict(rows)
-    common.check([label for label, _ in rows] == ["Model", "Software", "Kernel"],
-                 "expected Model, Software, Kernel rows, got %r" % (rows,))
-    common.check(by_label["Model"] == "TCL Flip 2", "unexpected Model %r" % by_label.get("Model"))
-    common.check(by_label["Software"].startswith("Debian"), "unexpected Software %r" % by_label.get("Software"))
-    common.check(by_label["Kernel"] == os.uname().release,
-                 "expected Kernel %r, got %r" % (os.uname().release, by_label.get("Kernel")))
-    return "About phone shows Model='TCL Flip 2', Software=%r, Kernel=%r" % (by_label["Software"].strip(), by_label["Kernel"])
+    common.check(common.softkeys(about) == ("", "Open", "Back"), "unexpected About softkeys %r" % (common.softkeys(about),))
+    rows = [text for _, text in common.info_rows(about)]
+    common.check(rows == ["Status", "Hardware information", "Software information", "Legal info"], "unexpected About rows %r" % (rows,))
+    return "held Down stops on About phone; its page has Status, Hardware, Software and Legal"
 
 
 def _verify_hotspot_switch(states, jobs):
@@ -171,7 +154,7 @@ JOURNEYS = [
     ),
     common.Journey(
         APP, "toggle_switch",
-        OPEN_SETTINGS + common.taps("down", "down", "ok", "ok", "ok", "ok", "back", "ok", wait=300),
+        OPEN_SETTINGS + common.taps("down", "down", "down", "ok", "down", "down", "ok", "ok", "ok", "back", "ok", wait=300),
         _verify_toggle_switch,
     ),
     common.Journey(

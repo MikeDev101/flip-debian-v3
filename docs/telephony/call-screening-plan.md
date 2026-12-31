@@ -15,7 +15,7 @@ Asked for by the owner on 2026-12-30. Part 1 works on the phone (2026-12-30, the
 
 ## 1. Which calls may ring
 
-Settings > Call settings > **Blocked calls** (`build/gui/call_filter.c`): **Allow calls from** Anyone (default) / Anyone except / Contacts only; "Anyone except" shows two switches, Block unknown (in no contact)
+Settings > Calls > **Blocked calls** (`build/gui/call_filter.c`): **Allow calls from** Anyone (default) / Anyone except / Contacts only; "Anyone except" shows two switches, Block unknown (in no contact)
 and Block restricted (withheld). **Blocked numbers**: a list, added to there or with "Block number" on a call in Call history.
 
 - One function decides, `fc_screen` (`tools/ux/contacts`), for the ring hook (`flip-call-event`, through `flip-contacts screen`) and the call screen. The hook ends such a call at once by its identity

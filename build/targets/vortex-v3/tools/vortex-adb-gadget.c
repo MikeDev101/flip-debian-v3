@@ -10,7 +10,7 @@
  * controller's state attribute and signals. When adbd cannot be used at all the gadget carries the serial console alone
  * while it retries. SIGTERM: adbd ends, the serial console stays.
  *
- * It also carries what Settings > USB switches on (flip-usb): files of the phone (MTP, by umtprd) and the phone's
+ * It also carries what Settings > Bluetooth & USB and Network > Hotspot & tethering switches on (flip-usb): files of the phone (MTP, by umtprd) and the phone's
  * network (usb0, for USB networking and for tethering; what goes over it is flip-usb's). It is one program because the kernel unbinds the
  * whole gadget when any program that serves a function of it ends: umtprd is started and replaced together with adbd.
  * A switch is a file in WANTED, read at every start; SIGHUP starts again. What cannot be had is left out, and ADB and the

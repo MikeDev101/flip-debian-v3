@@ -1,4 +1,4 @@
-/* Settings > Call settings > Blocked calls: whose calls may ring, and the numbers that are blocked. This page only keeps
+/* Settings > Calls > Blocked calls: whose calls may ring, and the numbers that are blocked. This page only keeps
  * the person's choices; fc_screen (tools/ux/contacts) reads them for each call, for the ring hook and the call screen. */
 #include "contacts.h"
 #include "flipui.h"

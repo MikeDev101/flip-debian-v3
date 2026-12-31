@@ -144,28 +144,15 @@ A list of categories, each row = line icon + title + one-line **summary of the c
 (`Wi-Fi` · `Home-2G`, `Bluetooth` · `Off`), like Android. OK opens; Back returns; the summary updates live.
 Toggles show a switch at the right and flip in place with OK.
 
-| Category (summary) | Inside |
-|---|---|
-| Network & internet (`Wi-Fi · LTE`) | Wi-Fi, Mobile network (carrier, mobile data, roaming, VoLTE, preferred network, APNs), Hotspot, Airplane mode |
-| Connected devices (`Bluetooth off`) | Bluetooth (on/off, pair new, paired list), USB |
-| Notifications (`Quiet hours off`) | Per kind (calls, messages, alarms): sound, vibration, light; quiet hours + exceptions; outer-screen previews |
-| Sound & vibration (`Ring 70%`) | Ring/media/alarm volumes, ringtone, message tone, vibrate, key tones |
-| Display (`Dark · 60%`) | Brightness, theme + accent, screen timeout, text size, outer display face |
-| Battery (`84%`) | Level, saver, usage |
-| Speed dial (`3 set`) | Slots 2–9 + voicemail (1) |
-| Home & keys | D-pad shortcuts, softkeys, menu order/hide |
-| Language & input (`English · T9`) | T9 language, learned words, text shortcuts |
-| Security (`PIN off`) | Screen lock PIN, SIM PIN, message previews |
-| Storage (`3.1 GB free`) | Usage, clear caches |
-| System | Date & time, backup, restart, power off, reset, developer (terminal, SSH) |
-| About phone | Model, Debian/kernel/baseband versions, status (signal, IP, IMEI on demand) |
+The pages and what each holds: [settings-map.md](settings-map.md). Built 2026-12-30 in place of the first list of
+thirteen categories.
 
 ## Speed dial
 
 - Home or dialer: **long-press 2–9** calls that slot; **long-press 1** calls voicemail (number from the SIM's
   mailbox file EF_MBDN, else the carrier's voicemail number, e.g. Verizon `*86`).
 - Long-press an empty slot → contact picker to assign it.
-- Settings › Speed dial: 3×3 grid of slots (contact initials/name), OK to change, right softkey to clear.
+- Settings › Calls › Speed dial: 3×3 grid of slots (contact initials/name), OK to change, right softkey to clear.
 - Stored in the contacts library (`speed_dial_get/set/clear`), so names stay in sync with contacts.
 
 ## Motion and feedback

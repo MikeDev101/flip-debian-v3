@@ -1,5 +1,5 @@
 """Bluetooth's device search on the phone, with BlueZ as Android's bluetooth user (docs/platform/privileges.md "Our own
-daemons"): Settings > Connected devices > Pair new device searches (10 s, stock's scan) and lists what the phone's
+daemons"): Settings > Bluetooth & USB > Pair new device searches (10 s, stock's scan) and lists what the phone's
 own peer tool lists: "No devices" when it lists none, a row per device otherwise. bluetoothd stays the same process,
 with its identity from usr/share/flip/our-identities, the whole time. Never presses the "Bluetooth" row (the switch)
 or Turn off; needs Bluetooth on. The list is published only when it shows no device (names are private)."""
@@ -33,9 +33,9 @@ def run(phone):
     phone.home()
     phone.keys(f"{j.OK}:1500,{MENU_SETTINGS}:600,{j.OK}:2000")
     phone.expect("Settings", "Open", "Back")
-    phone.focus_option("Connected devices", limit=6)
+    phone.focus_option("Bluetooth", limit=6)
     phone.keys(f"{j.OK}:2000")
-    phone.expect("Connected devices", "Bluetooth", "Pair new device", "USB")
+    phone.expect("USB", "Bluetooth", "Saved devices", "Pair new device", "USB")
     phone.focus_option("Pair new device")                          # never OK on "Bluetooth": that row is the switch
     phone.keys(f"{j.OK}:1500")
     phone.expect("Scanning", timeout=20.0)                         # flip-bt up, then stock's 10 s scan
@@ -46,7 +46,7 @@ def run(phone):
         if not j.shows(seen, "No devices"):
             raise j.JourneyError("the peer tool lists no device and the page does not say No devices")
         phone.steps.append("the search found nothing in reach: \"No devices\", as the peer tool lists")
-        phone.publish("bluetooth-no-devices", "Settings > Connected devices > Pair new device: nothing in reach")
+        phone.publish("bluetooth-no-devices", "Settings > Bluetooth & USB > Pair new device: nothing in reach")
     else:
         if j.shows(seen, "No devices"):
             raise j.JourneyError(f"the peer tool lists {len(peers)} devices and the page says No devices")

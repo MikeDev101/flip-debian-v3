@@ -129,7 +129,7 @@ modem start and before radio on (behind `/etc/flip/volte`). Next, in order:
    read-only (vendor_a and system_a in super, as the bench does), with `ims-run` and the shim built from this
    repository; nothing copied from a computer. Needs a build of the shim against the stock bionic libraries at build
    time (stock firmware input) or at first start on the phone.
-2. Done, on the phone (2026-12-22): the VoLTE switch in Settings > Mobile network writes `/etc/flip/volte` (on by
+2. Done, on the phone (2026-12-22): the VoLTE switch in Settings > Calls > HD Calling writes `/etc/flip/volte` (on by
    default, owner 2026-12-23: US networks have nothing older to fall back on); `vortex-volte.path` applies it while the phone runs (on: the IMS programs, then the
    radio off and on, the plugin telling the modem IMS is on before it starts; off: stock's two forms of IMS off, the
    programs kept until the phone stops, which the modem needs to power its radio down; STATUS December 22).

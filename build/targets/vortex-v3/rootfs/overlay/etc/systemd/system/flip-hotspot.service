@@ -1,5 +1,5 @@
 [Unit]
-Description=Mobile data over Wi-Fi (Settings > Hotspot)
+Description=Mobile data over Wi-Fi (Settings > Network > Hotspot & tethering)
 Requires=NetworkManager.service nftables.service
 After=NetworkManager.service nftables.service vortex-radios.service
 # A switch played with must not lock it out

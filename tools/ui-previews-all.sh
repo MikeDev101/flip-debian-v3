@@ -159,7 +159,7 @@ mv "$work/mock/threads.single" "$work/mock/flip-message.threads-ui"
 "$P" 05-settings "28,7,28" 3
 FLIPUI_THEME=dark "$P" 930-settings-dark "28,7,28" 3
 if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [[ ",$FLIP_UI_PREVIEW_SCREENS," == *"live-appearance-"* ]]; then
- theme_keys="28:500,7:300,28:800,108:150,108:150,108:150,108:300,28:800,108:200,108:300,28:550"
+ theme_keys="28:500,7:300,28:800,108:150,108:150,108:150,108:150,108:150,28:800,108:200,108:300,28:550"
  theme_preview=(bwrap --ro-bind / / --tmpfs /etc --dir /etc/flip --tmpfs /run --dev /dev --proc /proc
      --bind "$work" "$work" --bind "$out" "$out" --unshare-net --die-with-parent)
  TMPDIR="$work" "${theme_preview[@]}" "$P" 251-live-appearance-dark "$theme_keys,108:300,28:900,158:700" 8
@@ -240,12 +240,12 @@ mv "$work/call-log.kept" "$work/mock/flip-call-log.list-ui"
 "$P" 10-new-sms "139" 3
 "$P" 11-settings-network "28,7,28,28" 3
 FLIPUI_THEME=dark "$P" 337-settings-network-dark "28,7,28,28" 3
-"$P" 12-settings-notifications "28,7,28,108,108,28" 3
+"$P" 12-settings-notifications "28,7,28,108,108,108,108,28" 3
 ringtone_keys="28,7,28,108,108,108,28,108,28"                 # Settings, Sound & vibration, Ringtone
 mkdir -p "$work/sound-prefs"
 FLIP_SETTINGS_DIR="$work/sound-prefs" "$P" 245-ringtone-picker "$ringtone_keys" 4
 FLIPUI_THEME=dark FLIP_SETTINGS_DIR="$work/sound-prefs" "$P" 246-ringtone-picker-dark "$ringtone_keys" 4
-message_tone_keys="28,7,28,108,108,108,28,108,108,28"         # Settings, Sound & vibration, Message tone (default Success)
+message_tone_keys="28,7,28,108,108,108,28,108,108,108,28"         # Settings, Sound & vibration, Message tone (default Success)
 FLIP_SETTINGS_DIR="$work/sound-prefs" "$P" 736-message-tone-picker "$message_tone_keys" 4
 FLIPUI_THEME=dark FLIP_SETTINGS_DIR="$work/sound-prefs" "$P" 737-message-tone-picker-dark "$message_tone_keys" 4
 if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [[ ",$FLIP_UI_PREVIEW_SCREENS," == *"ringtone-"* ]]; then
@@ -263,10 +263,10 @@ mkdir -p "$work/my-sounds" "$work/no-sounds"
 for n in 10:Doorbell 11:Harbour; do echo "${n#*:}" > "$work/my-sounds/${n%:*}.name"; : > "$work/my-sounds/${n%:*}.wav"; done
 for dark in 0 1; do
  suffix=; [ $dark = 0 ] || { suffix=-dark; export FLIPUI_THEME=dark; }
- FLIP_TONES_DIR="$work/my-sounds" "$P" $((1242 + dark))-my-sounds$suffix "$sound_page,108,108,108,28" 4
- FLIP_TONES_DIR="$work/no-sounds" "$P" $((1244 + dark))-my-sounds-empty$suffix "$sound_page,108,108,108,28" 4
- FLIP_TONES_DIR="$work/my-sounds" "$P" $((1246 + dark))-my-sounds-remove$suffix "$sound_page,108,108,108,28,28" 4
- "$P" $((1248 + dark))-settings-system-sounds$suffix "$sound_page,108,108,108,108,28" 4
+ FLIP_TONES_DIR="$work/my-sounds" "$P" $((1242 + dark))-my-sounds$suffix "$sound_page,108,108,108,108,108,28" 4
+ FLIP_TONES_DIR="$work/no-sounds" "$P" $((1244 + dark))-my-sounds-empty$suffix "$sound_page,108,108,108,108,108,28" 4
+ FLIP_TONES_DIR="$work/my-sounds" "$P" $((1246 + dark))-my-sounds-remove$suffix "$sound_page,108,108,108,108,108,28,28" 4
+ "$P" $((1248 + dark))-settings-system-sounds$suffix "$sound_page,108,108,108,108,108,108,28" 4
  FLIP_TONES_DIR="$work/my-sounds" FLIP_SETTINGS_DIR="$work/sound-prefs" "$P" $((1250 + dark))-ringtone-add-sound$suffix "$ringtone_keys,108,108,108,108,108" 5
 done
 unset FLIPUI_THEME
@@ -339,7 +339,7 @@ FLIP_CONTACTS="$work/editor-email" "$P" 333-contact-edit-email-only "$contact_ed
 FLIP_CONTACTS="$work/editor-email" FLIPUI_THEME=dark "$P" 334-contact-edit-email-only-dark "$contact_edit_no_number,108,108" 4
 "$P" 22-contact-delete "138,28,139,108,108,108,108,108,28" 3   # Send message, Share, Edit, Set ringtone, Route to voicemail, Delete
 "$P" 23-contact-search "138,3,6,4,10" 3
-"$P" 212-speed-dial "28,7,28,3,3,6,6,28:900,108:200,28" 5   # Settings: "call" typed, Call settings, Speed dial
+"$P" 212-speed-dial "28,7,28,3,3,6,6,28:900,108:200,28" 5   # Settings: "call" typed, Calls, Speed dial
 FLIPUI_THEME=dark "$P" 213-speed-dial-dark "28,7,28,3,3,6,6,28:900,108:200,28" 5
 "$P" 214-speed-dial-assign "3=1:650,3=0" 3
 FLIPUI_THEME=dark "$P" 215-speed-dial-assign-dark "3=1:650,3=0" 3
@@ -376,8 +376,8 @@ python3 "$R/tools/ui-preview-signal.py" "$work/radio" 80 4
 "$P" 31-signal-full "" 3
 python3 "$R/tools/ui-preview-signal.py" "$work/radio" 130 0
 "$P" 32-signal-weak "" 3
-"$P" 34-alert-settings "28,7,28,108,108,28,28" 4               # Settings, Notifications, Emergency alerts
-FLIPUI_THEME=dark "$P" 936-alert-settings-dark "28,7,28,108,108,28,28" 4               # Settings, Notifications, Emergency alerts
+"$P" 34-alert-settings "28,7,28,108,108,108,108,28,108,108,108,28" 4               # Settings, Notifications, Emergency alerts
+FLIPUI_THEME=dark "$P" 936-alert-settings-dark "28,7,28,108,108,108,108,28,108,108,108,28" 4               # Settings, Notifications, Emergency alerts
 cp "$work/mock/flip-alert.snapshot-demo" "$work/mock/flip-alert.snapshot-ui"
 "$P" 35-emergency-alert "" 4
 FLIPUI_THEME=dark "$P" 937-emergency-alert-dark "" 4
@@ -436,64 +436,62 @@ cp "$work/mock/flip-media.thumbnails" "$work/preview-thumbnails"
 : > "$work/mock/flip-media.thumbnails"
 FLIP_UI_PREVIEW_EVERY_SHARD=1 "$P" 46-gallery-unavailable-thumb "28,9,28" 4
 cp "$work/preview-thumbnails" "$work/mock/flip-media.thumbnails"
-"$P" 47-settings-display "28,7,28,108,108,108,108,28" 4
-FLIPUI_THEME=dark "$P" 938-settings-display-dark "28,7,28,108,108,108,108,28" 4
+"$P" 47-settings-display "28,7,28,108,108,108,108,108,28" 4
+FLIPUI_THEME=dark "$P" 938-settings-display-dark "28,7,28,108,108,108,108,108,28" 4
 # the Vortex V3's backlight: a step for each of its eight levels
 mkdir -p "$work/backlight"; echo 8 > "$work/backlight/max_brightness"
-FLIP_UI_PREVIEW_SCRATCH="$work/backlight" FLIPUI_BACKLIGHT="$work/backlight" "$P" 1122-settings-display-vortex "28,7,28,108,108,108,108,28" 4
-FLIP_UI_PREVIEW_SCRATCH="$work/backlight" FLIPUI_BACKLIGHT="$work/backlight" FLIPUI_THEME=dark "$P" 1123-settings-display-vortex-dark "28,7,28,108,108,108,108,28" 4
+FLIP_UI_PREVIEW_SCRATCH="$work/backlight" FLIPUI_BACKLIGHT="$work/backlight" "$P" 1122-settings-display-vortex "28,7,28,108,108,108,108,108,28" 4
+FLIP_UI_PREVIEW_SCRATCH="$work/backlight" FLIPUI_BACKLIGHT="$work/backlight" FLIPUI_THEME=dark "$P" 1123-settings-display-vortex-dark "28,7,28,108,108,108,108,108,28" 4
 "$P" 48-settings-sound "28,7,28,108,108,108,28" 4
 FLIPUI_THEME=dark "$P" 896-settings-sound-dark "28,7,28,108,108,108,28" 4
-FLIPUI_THEME=dark "$P" 897-settings-notifications-dark "28,7,28,108,108,28" 3
+FLIPUI_THEME=dark "$P" 897-settings-notifications-dark "28,7,28,108,108,108,108,28" 3
 # Date & time: synthetic switches and zone link (never the host's own zone or settings).
 dt="$work/date-time"; mkdir -p "$dt/auto" "$dt/manual" "$dt/etc"; ln -sfn /usr/share/zoneinfo/America/New_York "$dt/etc/localtime"
 printf '0\n' > "$dt/manual/auto_time"; printf '0\n' > "$dt/manual/auto_time_zone"
 cp -r "$FLIPUI_MOCK" "$dt/mock-fail"; printf '#exit 1\ntime=1 zone=- clock=kept tz=kept rtc=failed\n' > "$dt/mock-fail/flip-nitz.--set-time"
 export FLIPUI_TIMEZONE_DIR="$dt/etc" FLIP_SETTINGS_DIR="$dt/auto"
-"$P" 49-settings-time "28,7,28,108,108,108,108,108,108,108,108,108,108,28,28" 5
-FLIPUI_THEME=dark "$P" 520-date-time-dark "28,7,28,108,108,108,108,108,108,108,108,108,108,28,28" 5
+"$P" 49-settings-time "28,7,28,108,108,108,108,108,108,108,28,28" 5
+FLIPUI_THEME=dark "$P" 520-date-time-dark "28,7,28,108,108,108,108,108,108,108,28,28" 5
 export FLIP_SETTINGS_DIR="$dt/manual"
-"$P" 521-date-time-manual "28,7,28,108,108,108,108,108,108,108,108,108,108,28,28,108,108,108,108,108" 6
-FLIPUI_THEME=dark "$P" 522-date-time-manual-dark "28,7,28,108,108,108,108,108,108,108,108,108,108,28,28,108,108,108,108,108" 6
-"$P" 523-date-time-set-date "28,7,28,108,108,108,108,108,108,108,108,108,108,28,28,108,28" 5
-FLIPUI_THEME=dark "$P" 524-date-time-set-date-dark "28,7,28,108,108,108,108,108,108,108,108,108,108,28,28,108,28" 5
-"$P" 525-date-time-set-time "28,7,28,108,108,108,108,108,108,108,108,108,108,28,28,108,108,28" 5
-FLIPUI_THEME=dark "$P" 526-date-time-set-time-dark "28,7,28,108,108,108,108,108,108,108,108,108,108,28,28,108,108,28" 5
-"$P" 527-date-time-zone "28,7,28,108,108,108,108,108,108,108,108,108,108,28,28,108,108,108,108,28" 6
-FLIPUI_THEME=dark "$P" 528-date-time-zone-dark "28,7,28,108,108,108,108,108,108,108,108,108,108,28,28,108,108,108,108,28" 6
-FLIPUI_MOCK="$dt/mock-fail" "$P" 529-date-time-not-set "28,7,28,108,108,108,108,108,108,108,108,108,108,28,28,108,108,28,28" 5
-FLIPUI_THEME=dark FLIPUI_MOCK="$dt/mock-fail" "$P" 530-date-time-not-set-dark "28,7,28,108,108,108,108,108,108,108,108,108,108,28,28,108,108,28,28" 5
+"$P" 521-date-time-manual "28,7,28,108,108,108,108,108,108,108,28,28,108,108,108,108,108" 6
+FLIPUI_THEME=dark "$P" 522-date-time-manual-dark "28,7,28,108,108,108,108,108,108,108,28,28,108,108,108,108,108" 6
+"$P" 523-date-time-set-date "28,7,28,108,108,108,108,108,108,108,28,28,108,28" 5
+FLIPUI_THEME=dark "$P" 524-date-time-set-date-dark "28,7,28,108,108,108,108,108,108,108,28,28,108,28" 5
+"$P" 525-date-time-set-time "28,7,28,108,108,108,108,108,108,108,28,28,108,108,28" 5
+FLIPUI_THEME=dark "$P" 526-date-time-set-time-dark "28,7,28,108,108,108,108,108,108,108,28,28,108,108,28" 5
+"$P" 527-date-time-zone "28,7,28,108,108,108,108,108,108,108,28,28,108,108,108,108,28" 6
+FLIPUI_THEME=dark "$P" 528-date-time-zone-dark "28,7,28,108,108,108,108,108,108,108,28,28,108,108,108,108,28" 6
+FLIPUI_MOCK="$dt/mock-fail" "$P" 529-date-time-not-set "28,7,28,108,108,108,108,108,108,108,28,28,108,108,28,28" 5
+FLIPUI_THEME=dark FLIPUI_MOCK="$dt/mock-fail" "$P" 530-date-time-not-set-dark "28,7,28,108,108,108,108,108,108,108,28,28,108,108,28,28" 5
 unset FLIPUI_TIMEZONE_DIR FLIP_SETTINGS_DIR
 "$P" 50-settings-devices "28,7,28,108,28" 4
 FLIPUI_THEME=dark "$P" 939-settings-devices-dark "28,7,28,108,28" 4
 devices_visible() {        # Bluetooth on, the phone visible for its two minutes
  mock_value flip-settings-info "$(sed 's/^bluetooth_enabled.*/bluetooth_enabled\t1\nbluetooth_visible\t1/' "$FLIPUI_MOCK/flip-settings-info")
 "
- "$P" 1066-settings-devices-visible "28,7,28,108,28,108" 4
- FLIPUI_THEME=dark "$P" 1067-settings-devices-visible-dark "28,7,28,108,28,108" 4
+ "$P" 1066-settings-devices-visible "28,7,28,108,28,108,108,108" 4
+ FLIPUI_THEME=dark "$P" 1067-settings-devices-visible-dark "28,7,28,108,28,108,108,108" 4
 }
 isolated_mock devices_visible
-devices_tethering() {
- mock_value flip-settings-info "$(sed 's/^bluetooth_enabled.*/bluetooth_enabled\t1\nbluetooth_tethering\t1/' "$FLIPUI_MOCK/flip-settings-info")
-"; mock_value flip-bt-tether ""
- "$P" 1325-settings-devices-tethering "28,7,28,108,28,108,108,108,108" 4
- FLIPUI_THEME=dark "$P" 1326-settings-devices-tethering-dark "28,7,28,108,28,108,108,108,108" 4
-}
-isolated_mock devices_tethering
-usb_page() {               # Settings > Connected devices > USB on a phone whose cable carries files and a network
- usb="28,7,28,108,28,108,108,108,108,28"
- facts() { mock_value flip-settings-info "$(grep -v '^usb_' "$FLIPUI_MOCK/flip-settings-info")
+sharing_page() {           # Settings > Network > Hotspot & tethering, on a phone whose cable and Bluetooth share too
+ sharing="28,7,28,28,108,108,108,108,28"
+ facts() { mock_value flip-settings-info "$(grep -v -e '^usb_' -e '^bluetooth_' "$FLIPUI_MOCK/flip-settings-info")
 usb_file_transfer	$1
 usb_networking	$2
 usb_tethering	$3
+bluetooth_enabled	1
+bluetooth_tethering	$4
 "; }
- facts off off off; "$P" 1090-settings-usb "$usb" 4; FLIPUI_THEME=dark "$P" 1091-settings-usb-dark "$usb" 4
- facts on on on; "$P" 1092-settings-usb-on "$usb" 4; FLIPUI_THEME=dark "$P" 1093-settings-usb-on-dark "$usb" 4
- facts failed off off; "$P" 1094-settings-usb-failed "$usb" 4; FLIPUI_THEME=dark "$P" 1095-settings-usb-failed-dark "$usb" 4
+ mock_value flip-usb ""; mock_value flip-bt-tether ""
+ facts off off off 0; "$P" 1090-settings-sharing "$sharing" 4; FLIPUI_THEME=dark "$P" 1091-settings-sharing-dark "$sharing" 4
+ facts on on on 1; "$P" 1092-settings-sharing-on "$sharing" 4; FLIPUI_THEME=dark "$P" 1093-settings-sharing-on-dark "$sharing" 4
+ # the cable's files stopped: said on Bluetooth & USB, its last row
+ facts failed off off 0; usb="28,7,28,108,28,108,108,108,108"
+ "$P" 1094-settings-usb-failed "$usb" 4; FLIPUI_THEME=dark "$P" 1095-settings-usb-failed-dark "$usb" 4
 }
-isolated_mock usb_page
-"$P" 51-settings-power "28,7,28,108,108,108,108,108,108,108,108,108,108,28,108,28" 5
-FLIPUI_THEME=dark "$P" 940-settings-power-dark "28,7,28,108,108,108,108,108,108,108,108,108,108,28,108,28" 5
+isolated_mock sharing_page
+"$P" 51-settings-power "28,7,28,108,108,108,108,108,108,108,28,108,108,108,108,108,28" 5
+FLIPUI_THEME=dark "$P" 940-settings-power-dark "28,7,28,108,108,108,108,108,108,108,28,108,108,108,108,108,28" 5
 power_menu="116=1:2200,116=0:300"
 "$P" 192-confirm-reboot "$power_menu,108,28" 5                 # Power: Screen off, Restart, Power off
 "$P" 193-confirm-power-off "$power_menu,108,108,28" 5
@@ -506,7 +504,7 @@ FLIPUI_THEME=dark "$P" 53-devices-dark "28,7,28,108,28" 4
 "$P" 221-conversation-photo-placeholder "30:400,28" 3
 FLIPUI_THEME=dark "$P" 222-conversation-photo-placeholder-dark "30:400,28" 3
 cp "$work/preview-thumbnails" "$work/mock/flip-media.thumbnails"
-"$P" 55-display-dropdown "28,7,28,108,108,108,108,28,108" 4
+"$P" 55-display-dropdown "28,7,28,108,108,108,108,108,28,108" 4
 
 (sleep 2; printf '%s +FLIPCALL: 0,1,1,"+15550100100"\n' "$(date +%s)" >> "$work/events") & producer=$!
 "$P" 56-call-active "" 4
@@ -652,19 +650,20 @@ rm -rf "$work/setup-settings"
 # Radio), Settings > System, Network without the hotspot, USB with file transfer only
 preview_minimal() {
  mkdir -p "$work/minimal-settings" "$work/no-settings"; printf '1\n' > "$work/minimal-settings/minimal_mode"
+ : > "$FLIPUI_MOCK/flip-usb"
  : > "$FLIPUI_MOCK/flip-ffmpeg-live"
  mock_value flip-settings-info "$(cat "$work/mock/flip-settings-info")"$'\nusb_file_transfer\toff\nusb_networking\toff\nusb_tethering\toff\n'
  local theme dark suffix
  for theme in light dark; do
   dark=0 suffix=; [ "$theme" = light ] || { dark=1 suffix=-dark; }
   export FLIPUI_THEME="$theme"
-  FLIP_SETTINGS_DIR="$work/no-settings" "$P" "$((1132 + dark))-minimal-question$suffix" "28,7,28,108,108,108,108,108,108,108,108,108,108,28,108,108,28" 6
+  FLIP_SETTINGS_DIR="$work/no-settings" "$P" "$((1132 + dark))-minimal-question$suffix" "28,7,28,108,108,108,108,108,108,108,28,108,108,108,108,28" 6
   export FLIP_SETTINGS_DIR="$work/minimal-settings"
-  "$P" "$((1134 + dark))-minimal-system$suffix" "28,6,28,108,108,108,108,108,108,108,108,108,108,28,108,108" 6
+  "$P" "$((1134 + dark))-minimal-system$suffix" "28,6,28,108,108,108,108,108,108,108,28,108,108,108,108" 6
   "$P" "$((1136 + dark))-minimal-menu$suffix" "28:600" 3
   "$P" "$((1138 + dark))-minimal-menu-2$suffix" "28:600,105:600" 3
   "$P" "$((1140 + dark))-minimal-network$suffix" "28,6,28,28" 4
-  "$P" "$((1142 + dark))-minimal-usb$suffix" "28,6,28,108,28,108,108,108,108,28" 5
+  "$P" "$((1142 + dark))-minimal-usb$suffix" "28,6,28,108,28,108,108,108,108" 5
   unset FLIP_SETTINGS_DIR
  done
  rm -rf "$work/minimal-settings" "$work/no-settings"
@@ -788,10 +787,10 @@ for theme in light dark; do
     FLIP_FILE_ROOT="$work/recorder-files" FLIPUI_THEME="$theme" "$P" "$((492 + dark))-recorder-recordings$suffix" "28:900,105:400,5:300,28:1200,139:1200" 5
 done
 rm -f "$work/voicemail-waiting" "$work/mock/flip-voicemail-number"; rm -rf "$work/recorder-files"
-# Call settings (build/gui/call_settings.c): the list, Answer options, Call forwarding read from the network
+# Settings > Calls and its pages (build/gui/call_settings.c): the list, Answer options, Call forwarding read from the network
 # (synthetic answers: all and unanswered calls forwarded to a test number, whole on its second line), one reason's number page, Call waiting; and the
 # network refusing (stock's error in place of the rows).
-cs="28:900,7:300,28:1200,108:120,108:120,108:120,108:120,108:120,108:120,108:120,108:120,108:120,108:120,108:120,28:1200"
+cs="28:900,7:300,28:1200,108:120,108:120,28:1200"
 cp "$work/mock/flip-modemd" "$work/mock/modemd.saved" 2>/dev/null || true
 printf '+FLIPSS: cf,0,1,1,0,+15550100123\n+FLIPSS: cf,1,0,1,0,\n+FLIPSS: cf,2,1,1,20,+15550100123\n+FLIPSS: cf,3,0,1,0,\n+FLIPSS: cw,1\nOK\n' > "$work/mock/flip-modemd"
 for theme in light dark; do
@@ -911,7 +910,7 @@ FLIP_LOCK_DIR="$work/lock" "$P" 786-lock-screen-password "3,4,5" 3
 FLIP_LOCK_DIR="$work/lock" FLIPUI_THEME=dark "$P" 787-lock-screen-password-dark "3,4,5" 3
 # Settings > Notifications, the lock-screen rows; then the outer display while locked with each turned off
 echo pin > "$work/mock/flip-lock.status"
-lockn="28,7,28,108,108,28,108,108,108"                         # Settings, Notifications, the last row
+lockn="28,7,28,108,108,108,108,28,108"                         # Settings, Notifications, its second row
 "$P" 788-settings-lock-notifications "$lockn" 5
 FLIPUI_THEME=dark "$P" 789-settings-lock-notifications-dark "$lockn" 5
 mkdir -p "$work/lock-sensitive" "$work/lock-hidden"; echo 0 > "$work/lock-sensitive/lock_sensitive"
@@ -920,7 +919,7 @@ FLIP_LOCK_DIR="$work/lock" FLIP_SETTINGS_DIR="$work/lock-sensitive" "$P" 790-out
 FLIP_LOCK_DIR="$work/lock" FLIP_SETTINGS_DIR="$work/lock-hidden" "$P" 791-outer-locked-no-notifications "252=1" 3
 # Settings > Security > Screen lock with no lock set (an empty FLIP_LOCK_DIR): the choice, then the new PIN
 mkdir -p "$work/nolock"; echo none > "$work/mock/flip-lock.status"
-sec="28,7,28:900,108,108,108,108,108,108,108,108,28:900"
+sec="28,7,28:900,108,108,108,108,108,108,28:900"
 FLIP_LOCK_DIR="$work/nolock" "$P" 782-screen-lock-choose "$sec,28:900" 6
 FLIP_LOCK_DIR="$work/nolock" FLIPUI_THEME=dark "$P" 783-screen-lock-choose-dark "$sec,28:900" 6
 FLIP_LOCK_DIR="$work/nolock" "$P" 784-screen-lock-new-pin "$sec,28:900,108,28:900,3,4" 8
@@ -944,9 +943,9 @@ FLIPUI_THEME=dark "$P" 187-voice-review-dark "30:400,139:400,28:400,139,108,108,
 "$P" 233-voice-discard "30:400,139:400,28:400,139,108,108,108,28:400,28:500,158" 5
 FLIPUI_THEME=dark "$P" 234-voice-discard-dark "30:400,139:400,28:400,139,108,108,108,28:400,28:500,48" 5
 "$P" 65-voice-options "30:400,139:400,28:400,139,108,108,108,28:400,28:400,139" 5
-"$P" 66-about-phone "28,7,28,108,108,108,108,108,108,108,108,108,108,108,108,28" 5
+"$P" 66-about-phone "28,7,28,108,108,108,108,108,108,108,108,28" 5
 # About phone's pages (docs/ui/about-phone.md); the addresses are fictional, Bluetooth is off: "Unavailable"
-about="28,7,28,108,108,108,108,108,108,108,108,108,108,108,108,28:600"
+about="28,7,28,108,108,108,108,108,108,108,108,28:600"
 "$P" 911-about-hardware "$about,108,28:900" 6                   # About phone: (number), Status, Hardware, Software
 FLIPUI_THEME=dark "$P" 912-about-hardware-dark "$about,108,28:900" 6
 "$P" 913-about-software "$about,108,108,28:900" 6
@@ -998,7 +997,7 @@ isolated_mock preview_elabel_vortex
 "$P" 67-message-delete "30:400,28:400,139:400,108,108,108,108,108,108,108,28" 5
 FLIPUI_THEME=dark "$P" 946-message-delete-dark "30:400,28:400,139:400,108,108,108,108,108,108,108,28" 5
 FLIP_UI_PREVIEW_EVERY_SHARD=1 "$P" 68-toast-light "$contact_edit,28:600" 3                       # Edit, Save: the toast over the contact
-"$P" 69-appearance-dropdown "28,7,28,108,108,108,108,28,108,108,28" 5
+"$P" 69-appearance-dropdown "28,7,28,108,108,108,108,108,28,108,108,28" 5
 "$P" 70-dialer-empty "231" 3
 FLIPUI_THEME=dark "$P" 947-dialer-empty-dark "231" 3
 "$P" 196-dialer-home-symbols "522,523" 3
@@ -1006,19 +1005,20 @@ FLIPUI_THEME=dark "$P" 947-dialer-empty-dark "231" 3
 FLIPUI_THEME=dark "$P" 198-dialer-home-symbols-dark "522,523" 3
 FLIPUI_THEME=dark "$P" 199-dialer-international-prefix-dark "11=1:650,11=0,2,3,4" 4
 
-"$P" 71-storage "28,7,28,108,108,108,108,108,108,108,108,108,28" 5
-FLIPUI_THEME=dark "$P" 948-storage-dark "28,7,28,108,108,108,108,108,108,108,108,108,28" 5
-"$P" 72-battery "28,7,28,108,108,108,108,108,28" 4
-FLIPUI_THEME=dark "$P" 949-battery-dark "28,7,28,108,108,108,108,108,28" 4
-FLIPUI_BATTERY_UNKNOWN=1 "$P" 188-battery-unavailable "28,7,28,108,108,108,108,108,28" 4
-FLIPUI_BATTERY_UNKNOWN=1 FLIPUI_THEME=dark "$P" 189-battery-unavailable-dark "28,7,28,108,108,108,108,108,28" 4
+"$P" 71-storage "28,7,28,108,108,108,108,108,108,108,28,108,108,108,28" 5
+FLIPUI_THEME=dark "$P" 948-storage-dark "28,7,28,108,108,108,108,108,108,108,28,108,108,108,28" 5
+"$P" 72-battery "28,7,28,108,108,108,108,108,108,108,28,108,108,28" 4
+FLIPUI_THEME=dark "$P" 949-battery-dark "28,7,28,108,108,108,108,108,108,108,28,108,108,28" 4
+FLIPUI_BATTERY_UNKNOWN=1 "$P" 188-battery-unavailable "28,7,28,108,108,108,108,108,108,108,28,108,108,28" 4
+FLIPUI_BATTERY_UNKNOWN=1 FLIPUI_THEME=dark "$P" 189-battery-unavailable-dark "28,7,28,108,108,108,108,108,108,108,28,108,108,28" 4
 FLIPUI_BATTERY="0:50:Discharging,2500:15:Discharging" "$P" 202-low-battery "28,7,28" 5
 FLIPUI_BATTERY="0:50:Discharging,2500:15:Discharging" FLIPUI_THEME=dark "$P" 203-low-battery-dark "28,7,28" 5
 FLIPUI_BATTERY="0:50:Discharging,2500:15:Discharging,4000:5:Discharging" "$P" 204-critical-battery "28,7,28" 6
 FLIPUI_BATTERY="0:50:Discharging,2500:15:Discharging" "$P" 205-low-battery-cover "252=1" 5
-"$P" 73-security "28,7,28,108,108,108,108,108,108,108,108,28" 5
-FLIPUI_THEME=dark "$P" 950-security-dark "28,7,28,108,108,108,108,108,108,108,108,28" 5
-"$P" 74-language "28,7,28,108,108,108,108,108,108,108,28" 5
+"$P" 73-security "28,7,28,108,108,108,108,108,108,28" 5
+FLIPUI_THEME=dark "$P" 950-security-dark "28,7,28,108,108,108,108,108,108,28" 5
+"$P" 1327-settings-system "28,7,28,108,108,108,108,108,108,108,28" 5
+FLIPUI_THEME=dark "$P" 1328-settings-system-dark "28,7,28,108,108,108,108,108,108,108,28" 5
 "$P" 76-shortcuts-empty "48" 3
 "$P" 77-shortcuts-add "48,28" 3
 FLIPUI_THEME=dark "$P" 281-shortcuts-add-dark "48,28" 3
@@ -1166,6 +1166,10 @@ cp "$work/mock/flip-media.gallery-demo" "$work/mock/flip-media.list.gallery"
 "$P" 94-settings-search "28,7,28,4,5" 4
 "$P" 95-search-no-matches "30:400,10,10" 4
 FLIPUI_THEME=dark "$P" 96-settings-search-dark "28,7,28,4,5" 4
+# Rows of other pages, found from the main list with their page's name ("vib"); one opened there, the focus on it ("bri")
+"$P" 1329-settings-search-pages "28,7,28:900,9,5,3:600" 5
+FLIPUI_THEME=dark "$P" 1330-settings-search-pages-dark "28,7,28:900,9,5,3:600" 5
+"$P" 1331-settings-search-opened "28,7,28:900,3,8,5:600,28:900" 6
 FLIPUI_THEME=dark "$P" 97-search-empty-dark "30:400,10,10" 4
 
 FLIPUI_THEME=dark "$P" 98-share-confirm-dark "28,9,28:400,139:400,28" 5
@@ -1229,8 +1233,8 @@ FLIP_UI_PREVIEW_EVERY_SHARD=1 FLIPUI_FILE_SYNC_FAIL=1 "$P" 116-file-sync-failed 
 rm -rf "$work/files";cp -a "$work/files-before-sync" "$work/files"
 FLIP_UI_PREVIEW_EVERY_SHARD=1 FLIPUI_THEME=dark FLIPUI_FILE_SYNC_FAIL=1 "$P" 117-file-sync-failed-dark "28,6,28,28,108:400,139:400,108,108,108,108,28,139" 5
 
-FLIPUI_WRITE_FAIL=1 "$P" 118-settings-save-failed "28,7,28,108,108,108,108,28,108,108,28,108,28" 5
-FLIPUI_THEME=dark FLIPUI_WRITE_FAIL=1 "$P" 119-settings-save-failed-dark "28,7,28,108,108,108,108,28,108,108,28,103,28" 5
+FLIPUI_WRITE_FAIL=1 "$P" 118-settings-save-failed "28,7,28,108,108,108,108,108,28,108,108,28,108,28" 5
+FLIPUI_THEME=dark FLIPUI_WRITE_FAIL=1 "$P" 119-settings-save-failed-dark "28,7,28,108,108,108,108,108,28,108,108,28,103,28" 5
 
 FLIPUI_WIFI_ADDRESS=192.0.2.23 "$P" 120-wifi-details "28,7,28,28,108,108,28:700,28" 5     # a documentation address
 # a network this phone cannot join (WPA3 only): Details names the kind, nothing asks for a password
@@ -1306,7 +1310,7 @@ if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [[ ",$FLIP_UI_PREVIEW_SCREENS," == *
  unset FLIP_UI_PREVIEW_EVERY_SHARD
 fi
 
-"$P" 140-message-preview-setting "28,7,28,108,108,28,108" 5     # Settings, Notifications, Message previews
+"$P" 140-message-preview-setting "28,7,28,108,108,108,108,28,108,108" 5     # Settings, Notifications, Message previews
 if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [[ ",$FLIP_UI_PREVIEW_SCREENS," == *",141-message-notifications-dark,"* || ",$FLIP_UI_PREVIEW_SCREENS," == *",142-message-notifications-empty,"* || ",$FLIP_UI_PREVIEW_SCREENS," == *",143-message-notifications-empty-dark,"* || ",$FLIP_UI_PREVIEW_SCREENS," == *",144-message-notifications-unavailable,"* || ",$FLIP_UI_PREVIEW_SCREENS," == *",145-message-notifications-unavailable-dark,"* ]]; then
  "$R/tools/build-ui-fixture.sh" "$R/tests/ui_notifications_device.c" "$work/notice-state-preview" apps message_notifications
  export FLIP_UI_PREVIEW_EVERY_SHARD=1   # its fixture binary saves fixtures that later captures read: every shard runs these
@@ -1417,7 +1421,7 @@ fi
 # Settings entry and the actual Home renderer with private wallpaper records.
 if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [[ ",$FLIP_UI_PREVIEW_SCREENS," == *"wallpaper"* ]]; then
  export FLIP_STOCK_MEDIA="$R/build/rootfs-overlay/usr/share/flip"
- waypoint="28,7,28,108,108,108,108,28,108,108,108,28"
+ waypoint="28,7,28,108,108,108,108,108,28,108,108,108,28"
  FLIP_WALLPAPER_STATE="$work/wallpaper" "$P" 182-wallpaper-settings "$waypoint" 5
  FLIPUI_THEME=dark FLIP_WALLPAPER_STATE="$work/wallpaper" "$P" 183-wallpaper-settings-dark "$waypoint" 5
  FLIP_UI_PREVIEW_EVERY_SHARD=1 FLIP_WALLPAPER_STATE="$work/wallpaper" "$P" 184-home-ocean-wallpaper "$waypoint,108,28,116" 6
@@ -1647,7 +1651,7 @@ if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [[ ",$FLIP_UI_PREVIEW_SCREENS," == *
   export FLIP_UI_PREVIEW_GROUP=hotspot
   export FLIPUI_MOCK="$hotspot/mock" FLIP_SETTINGS_DIR="$hotspot/settings"     # nothing of the host
   export FLIP_DEVICE_DIR="$hotspot/device"; mkdir -p "$FLIP_DEVICE_DIR"          # flip-hotspot's tether flag
-  page="28,7,28,28,108,108,108,108,28"                    # Airplane mode, Wi-Fi, Available networks, Mobile network, Hotspot
+  page="28,7,28,28,108,108,108,108,28"                    # Airplane mode, Wi-Fi, Wi-Fi networks, Mobile network, Hotspot
   shot() {   # shot NUMBER NAME KEYS [seconds]: light, then dark as NUMBER+1
    "$P" "$1-$2" "$3" "${4:-4}"
    FLIPUI_THEME=dark "$P" "$(($1 + 1))-$2-dark" "$3" "${4:-4}"
@@ -1723,18 +1727,18 @@ if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [[ ",$FLIP_UI_PREVIEW_SCREENS," == *
   for d in on off connecting switching problem; do mkdir -p "$work/mobile-calling/$d"; printf '0\n' > "$work/mobile-calling/$d/volte"; done
   printf '1\n' | tee "$work/mobile-calling/on/volte" "$work/mobile-calling/switching/volte" "$work/mobile-calling/problem/volte-problem" >/dev/null
   printf '999999999\n' | tee "$work/mobile-calling/connecting/volte-activating" "$work/mobile-calling/switching/calling-handover" >/dev/null
-  hd="$page,108,108"
-  FLIP_DEVICE_DIR="$work/mobile-calling/on" shot 1100 mobile-hd-calling-on "$hd"
-  FLIP_DEVICE_DIR="$work/mobile-calling/off" shot 1098 mobile-hd-calling-off "$hd,28:600,28:300,48:600"
-  FLIP_DEVICE_DIR="$work/mobile-calling/connecting" shot 1104 mobile-hd-calling-connecting "$hd"
-  FLIP_DEVICE_DIR="$work/mobile-calling/switching" shot 1108 mobile-hd-calling-switching "$hd"
-  FLIP_DEVICE_DIR="$work/mobile-calling/problem" shot 1106 mobile-hd-calling-problem "$hd"
+  hd="28,7,28,108,108,28"                                  # Settings, Calls: its first row
+  FLIP_DEVICE_DIR="$work/mobile-calling/on" shot 1100 calls-hd-calling-on "$hd"
+  FLIP_DEVICE_DIR="$work/mobile-calling/off" shot 1098 calls-hd-calling-off "$hd,28:600,28:300,48:600"
+  FLIP_DEVICE_DIR="$work/mobile-calling/connecting" shot 1104 calls-hd-calling-connecting "$hd"
+  FLIP_DEVICE_DIR="$work/mobile-calling/switching" shot 1108 calls-hd-calling-switching "$hd"
+  FLIP_DEVICE_DIR="$work/mobile-calling/problem" shot 1106 calls-hd-calling-problem "$hd"
   # Its page: Automatic Connection on (Connection Preference greyed) and off, and the two lists
   export FLIP_DEVICE_DIR="$work/mobile-calling/on"
-  PREF=0 shot 1110 mobile-hd-calling-automatic "$hd,28:600"
-  PREF=0 shot 1112 mobile-hd-calling-roaming-list "$hd,28:600,108:300,28:600"
-  shot 1114 mobile-hd-calling-preference "$hd,28:600,108:300,108:300,108:600"
-  shot 1116 mobile-hd-calling-preference-list "$hd,28:600,108:300,108:300,108:300,28:600"
+  PREF=0 shot 1110 calls-hd-calling-automatic "$hd,28:600"
+  PREF=0 shot 1112 calls-hd-calling-roaming-list "$hd,28:600,108:300,28:600"
+  shot 1114 calls-hd-calling-preference "$hd,28:600,108:300,108:300,108:600"
+  shot 1116 calls-hd-calling-preference-list "$hd,28:600,108:300,108:300,108:300,28:600"
   unset FLIP_DEVICE_DIR
   # the network answered ESM #33 (the line has no data): said under the switch, and by the hotspot's switch
   printf 'no-plan\n' > "$work/mobile-report"
@@ -1773,7 +1777,7 @@ if [ -z "${FLIP_UI_PREVIEW_SCREENS:-}" ] || [[ ",$FLIP_UI_PREVIEW_SCREENS," == *
 fi
 
 # The Terminal (build/gui/terminal.c, docs/ui/terminal.md): a synthetic shell (no host data); the Menu's fourth tile.
-# Medium (the default), Small and Large; Options; Keys; Close terminal asked; two terminals; Settings > Display.
+# Medium (the default), Small and Large; Options; Keys; Close terminal asked; two terminals.
 (
  export FLIP_TERMINAL_COMMAND='printf "media# ls\nMusic  Note  Pictures  Recordings\nmedia# uname -m\narmv7l\nmedia# "; sleep 60'
  T="28:900,5:300,28:2500"
@@ -1786,12 +1790,10 @@ fi
  "$P" 965-terminal-close "$T,139:1200,108,108,28:1200" 7
  "$P" 966-terminal-second "$T,139:1200,108,28:2500" 8
  "$P" 967-terminal-two-options "$T,139:1200,108,28:2500,139:1200" 9
- "$P" 969-display-terminal-text "28,7,28,108,108,108,108,28:900,108,108,108,108" 5
  FLIPUI_THEME=dark "$P" 974-terminal-dark "$T" 5
  FLIPUI_THEME=dark "$P" 975-terminal-options-dark "$T,139:1200" 6
  FLIPUI_THEME=dark "$P" 976-terminal-keys-dark "$T,139:1200,28:1200" 7
  FLIPUI_THEME=dark "$P" 977-terminal-close-dark "$T,139:1200,108,108,28:1200" 7
- FLIPUI_THEME=dark "$P" 978-display-terminal-text-dark "28,7,28,108,108,108,108,28:900,108,108,108,108" 5
  "$P" 970-terminal-symbols "$T,522:1500" 6
  FLIPUI_THEME=dark "$P" 971-terminal-symbols-dark "$T,522:1500" 6
 )

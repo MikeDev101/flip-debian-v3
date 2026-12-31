@@ -36,7 +36,7 @@ firmware unless a line says otherwise; the design notes say how stock was traced
 | Carriers | Stock APN database plus AOSP's: 1,579 networks configure themselves; stock carrier config and SBP ([design](telephony/carrier-pack-lifecycle.md)) | Phone on one carrier; others from data only |
 | Mobile data | The internet context when Wi-Fi has no address, stock linger and retry schedule ([design](telephony/L-mobile-data.md)) | Phone up to the network; the test line refuses data, so no session is proven |
 | Wi-Fi | Scan, join, saved networks, the phone's own calibration and MAC, dhcpcd with privilege separation ([design](platform/wifi-saved-networks.md)) | Phone (2.4 GHz) |
-| USB file transfer (MTP), networking and tethering | Vortex V3: three switches in Settings > USB, beside ADB and the serial console ([USB](platform/vortex-v3/USB.md)) | Phone |
+| USB file transfer (MTP), networking and tethering | Vortex V3: three switches in Settings > Bluetooth & USB and Network > Hotspot & tethering, beside ADB and the serial console ([USB](platform/vortex-v3/USB.md)) | Phone |
 | Hotspot | hostapd and dnsmasq under a small supervisor, stock defaults, undone after a crash or power loss | Host |
 | Bluetooth | Pair, disconnect, forget; stock chip setup with the phone's stored address ([design](platform/bluetooth-audio.md)) | Phone; PIN/passkey prompts and headset audio not proven |
 | Airplane mode | Radio, Wi-Fi and Bluetooth off and back as they were; emergency numbers still dial (the radio is powered for them) | Phone; the emergency path host-tested |

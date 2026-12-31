@@ -62,7 +62,7 @@ def networking():
 def system_page(minimal):
     press(END)
     time.sleep(1)
-    press(OK, FIVE if minimal else SIX, OK, *[DOWN] * 10, OK, DOWN, DOWN)
+    press(OK, FIVE if minimal else SIX, OK, *[DOWN] * 7, OK, *[DOWN] * 4)
     time.sleep(0.5)
 
 

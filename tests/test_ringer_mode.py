@@ -99,13 +99,13 @@ class Steps(unittest.TestCase):
         s = run(SOUND)
         self.assertEqual(s["title"], "Sound & vibration")
         rows = [t for t in s["texts"] if t in ("Volume", "Ringtone", "Message tone", "Call vibration", "Message vibration")]
-        self.assertEqual(rows, ["Volume", "Ringtone", "Message tone", "Call vibration", "Message vibration"])
+        self.assertEqual(rows, ["Volume", "Ringtone", "Call vibration", "Message tone", "Message vibration"])
         self.assertIn("1 / 15", s["texts"])
         s = run(keys(SOUND, DOWN_KEY + ":500", DOWN_KEY + ":500", "0:300"))                          # the keys on this page
         self.assertIn("Vibrate", s["texts"]); self.assertEqual(s["mode"], "1")
         s = run(keys(SOUND, "28:900", "106:400", "106:400", "158:700", "0:300"))                    # the slider, then Back
         self.assertEqual(s["title"], "Sound & vibration"); self.assertIn("3 / 15", s["texts"])
-        s = run("28:900,7,28:900,108,108,28:900")                                                  # Notifications: notices only
+        s = run("28:900,7,28:900,108,108,108,108,28:900")                                          # Notifications: notices only
         self.assertEqual(s["title"], "Notifications")
         for gone in ("Ringtone", "Message tone", "Call vibration", "Message vibration"):
             self.assertNotIn(gone, s["texts"])

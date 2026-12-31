@@ -154,7 +154,7 @@ class LockScreen(unittest.TestCase):
         self.assertEqual(title, "Emergency call")
 
 
-SECURITY = "28,7,28:900," + "108," * 8 + "28:900"      # Settings, Security (ninth row)
+SECURITY = "28,7,28:900," + "108," * 6 + "28:900"      # Settings, Security (seventh row)
 PIN = "3,4,5,6:600"                                      # 2345
 
 

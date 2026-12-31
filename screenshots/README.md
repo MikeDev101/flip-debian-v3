@@ -8,6 +8,31 @@ Camera save/error and call-volume poses use isolated fixtures with synthetic dat
 
 ## 2026-12-30
 
+### Vortex · Settings in nine pages
+
+Read back from the phone's own screen, driven with its keys. Network is left out: it shows the name of a Wi-Fi network.
+
+| Settings, lower half | Bluetooth & USB | Hotspot & tethering |
+| --- | --- | --- |
+| ![settings end](20261230-201650-vortex-settings-settings-end-main.png) | ![bluetooth usb](20261230-201710-vortex-settings-bluetooth-usb-main.png) | ![hotspot tethering](20261230-201850-vortex-settings-hotspot-tethering-main.png) |
+
+| Calls | Calls, lower half | Call waiting, read from the network |
+| --- | --- | --- |
+| ![calls](20261230-201720-vortex-settings-calls-main.png) | ![calls end](20261230-201725-vortex-settings-calls-end-main.png) | ![call waiting](20261230-201910-vortex-settings-call-waiting-main.png) |
+
+| Sound & vibration | Notifications | Display & Home |
+| --- | --- | --- |
+| ![sound](20261230-201730-vortex-settings-sound-main.png) | ![notifications](20261230-201750-vortex-settings-notifications-main.png) | ![display home](20261230-201800-vortex-settings-display-home-main.png) |
+
+| Security | System | System, lower half |
+| --- | --- | --- |
+| ![security](20261230-201810-vortex-settings-security-main.png) | ![system](20261230-201820-vortex-settings-system-main.png) | ![system end](20261230-201825-vortex-settings-system-end-main.png) |
+
+| About phone, lower half |
+| --- |
+| ![about phone](20261230-201840-vortex-settings-about-phone-main.png) |
+
+
 ### Vortex · the Messages key
 
 Read back from the phone's own screen, driven with its keys.

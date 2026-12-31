@@ -62,7 +62,7 @@ def switch(phone):
     phone.focus_option("Notifications", limit=12)
     phone.keys(f"{j.OK}:1500")
     phone.expect("Notifications", "Emergency alerts", "Message previews")
-    phone.keys(f"{j.DOWN}:600,{j.OK}:100")                         # its second row (settings.c NOTIFY; OCR misreads
+    phone.keys(f"{j.DOWN}:600,{j.DOWN}:600,{j.OK}:100")           # its third row (settings.c NOTIFY; OCR misreads
                                                                      # the highlighted one); the value read after says
 
 

@@ -3,8 +3,8 @@
 State 2026-12-21: installed on the phone (kernel #173); the three switches work there from the Settings page, with a Linux desktop.
 
 ## What the cable carries
-One gadget (`/config/usb_gadget/vortexdiag`), always with ADB and the serial console. Settings > Connected devices > USB
-adds three switches, all off after every start. No flash is needed: kernel #173 has the functions as modules.
+One gadget (`/config/usb_gadget/vortexdiag`), always with ADB and the serial console. Settings has three switches
+(Bluetooth & USB > USB file transfer, Network > Hotspot & tethering > USB networking and USB tethering), all off after every start. No flash is needed: kernel #173 has the functions as modules.
 
 - **File transfer**: MTP, the phone's `/var/lib/flip/media`.
 - **USB networking**: computer and phone reach each other over `usb0`; the phone is `172.16.42.1` (SSH, with the key). The computer

@@ -10,9 +10,9 @@ the first-boot setup ([first-boot.md](first-boot.md)) and in Settings > System >
 |---|---|---|
 | Web browser | no Browser in the Menu, Hidden apps or Shortcuts | `flip-hookd` does not start `flip-browser` |
 | Internet radio | no Radio in the Menu, Hidden apps or Shortcuts | `flip-hookd` does not start `flip-ffmpeg-live` |
-| Terminal (a root shell, so a way around all of this) | not in the Menu, Hidden apps or Shortcuts; no "Terminal text" in Display | `flip-hookd` does not start the login |
-| Hotspot | no row in Network | `flip-hookd` refuses `flip-hotspot start` |
-| USB networking and USB tethering | no rows in USB | `flip-hookd` refuses `flip-usb set ... on` for both |
+| Terminal (a root shell, so a way around all of this) | not in the Menu, Hidden apps or Shortcuts | `flip-hookd` does not start the login |
+| Hotspot | no row in Network > Hotspot & tethering, and none found by the search | `flip-hookd` refuses `flip-hotspot start` |
+| USB networking and USB tethering | no rows in Network > Hotspot & tethering | `flip-hookd` refuses `flip-usb set ... on` for both |
 | Files over Bluetooth, except contact cards | Share offers Bluetooth for `.vcf` files only | `flip-bt-receive` refuses every other file unasked, in both directions, and does not keep a `.vcf` that is no card inside |
 
 What stays: calls, texts and picture messages, Bluetooth headsets, contact cards over Bluetooth, music, camera, USB file

@@ -7,7 +7,7 @@ import time
 
 import journey as j
 
-MENU_SETTINGS, SECURITY_ROW = j.digit("6"), 8
+MENU_SETTINGS, SECURITY_ROW = j.digit("6"), 6
 PIN, WRONG = "1234", "0000"                                        # synthetic, public: never a real lock code
 STORE = "/var/lib/flip/lock"
 LEFT = f"if this stopped with the lock set: unlock with {PIN}, then Settings > Security > Screen lock > None"
@@ -27,7 +27,7 @@ def security(phone):
     phone.keys(f"{j.OK}:1500,{MENU_SETTINGS}:600,{j.OK}:2000," + ",".join([f"{j.DOWN}:250"] * SECURITY_ROW))
     phone.expect_focus("Security")
     phone.keys(f"{j.OK}:2000")
-    phone.expect("Security", "Screen lock", "SIM card lock")
+    phone.expect("Security", "Screen lock", "SIM lock")
 
 
 def run(phone):

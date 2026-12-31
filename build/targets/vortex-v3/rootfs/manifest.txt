@@ -104,7 +104,7 @@ file 0644 build/web/flip-prefs.js /usr/lib/firefox-esr/defaults/pref/
 # through the loader at its usual path (vortex-adbd.service, in the overlay).
 build-tree @inputs/adbd-recovery /opt/vortex-adbd
 file 0755 @built/vortex-adb-gadget /usr/local/sbin/
-# Settings > USB (flip-usb, in the overlay): files over MTP
+# Settings > Bluetooth & USB and Network > Hotspot & tethering (flip-usb, in the overlay): files over MTP
 file 0755 @built/umtprd /usr/local/sbin/
 file 0644 @built/umtprd.copyright /usr/share/doc/umtprd/copyright
 link /opt/vortex-adbd/lib/ld-linux-armhf.so.3 /usr/lib/ld-linux-armhf.so.3

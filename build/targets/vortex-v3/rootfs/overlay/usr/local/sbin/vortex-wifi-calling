@@ -5,7 +5,7 @@
 # docs/platform/vortex-v3/VOWIFI-PLAN.md): Wi-Fi on or off with its cause bits (AT+EWIFIEN), the network it is
 # associated with (AT+EWIFIASC), its addresses (AT+EWIFIADDR) and its signal (AT+EWIFISIGLVL). Stock sends them on
 # every change, Wi-Fi calling switched on or not; the modem decides from them whether IMS can go over Wi-Fi.
-# Also what the HD Calling options and roaming ask for (Settings > Mobile network > HD Calling; vortex-ims calling-mode,
+# Also what the HD Calling options and roaming ask for (Settings > Calls > HD Calling; vortex-ims calling-mode,
 # 0: no Wi-Fi calling): the modem's Wi-Fi calling mode (stock AT+EWFCP, sent at every modem start as stock's ImsConfig
 # does) and, with HD Calling on, Wi-Fi's bearer in the IMS settings (stock triggerImsCfg: AT+EIMSCFG's third value), when
 # it differs from what the modem was last told in this boot; switched on, the IMS programs are started

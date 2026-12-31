@@ -13,7 +13,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / "build/gui/flip-ui"
-ABOUT = "28,7,28:900," + ",".join(["108:120"] * 12) + ",28:900"     # Menu, Settings, its last row: About phone
+ABOUT = "28,7,28:900," + ",".join(["108:120"] * 8) + ",28:900"     # Menu, Settings, its last row: About phone
 OK, DOWN = "28:1200", "108:300"
 
 

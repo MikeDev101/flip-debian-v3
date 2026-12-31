@@ -90,7 +90,7 @@ is replaced and directory-synced, and an already-correct link does not prevent
 repair of a missing/stale timezone description. The fixture-root test covers
 missing /etc, a blocked metadata path and repair without touching host clocks.
 
-## Settings > Date & time
+## Settings > System > Date & time
 
 Stock: `DateTimeSettings` (keypad page) with `Settings.Global` `auto_time` and `auto_time_zone`, both default 1;
 the time and zone detectors re-run with the latest network suggestion when a switch is turned on

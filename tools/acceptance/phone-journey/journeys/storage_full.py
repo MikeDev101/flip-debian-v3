@@ -4,7 +4,7 @@ userdata (the main root, where every store lives) with one ballast file of its o
 
   low    95 % used as df counts it, and at stock's LOW level (usable space at most 300 MiB, StorageManager
          sys_storage_threshold_max_bytes on this phone's framework): a far-end text is stored and shown, a text and a
-         picture message go, a photo is saved; Settings > Storage shows what statvfs says;
+         picture message go, a photo is saved; Settings > System > Storage shows what statvfs says;
   threshold  usable space at stock's FULL level (1 MiB or less, StorageManager DEFAULT_FULL_THRESHOLD_BYTES): within
          the bridge's 30 s check (stock DeviceStorageMonitorService's interval) it reports the SMS memory full before
          any save has failed ("+FLIPSMS: storage at the full threshold", RIL request 102 with 0: "+FLIPDEVICE: slot=7
@@ -70,7 +70,7 @@ import journey as j
 POWER_CUT = j.load("sms_power_cut")   # the idle-call rule (CALLS), the keeper stopper (DISARM), store reads
 STRESS = j.load("stress")             # registered()
 DRAFT = j.load("draft")               # WORD: "Test" typed on the keypad (T9)
-SETTINGS = j.load("settings")         # open_settings, SECTIONS
+SETTINGS = j.load("settings")         # open_system_page
 SHARE = j.load("share_photos")        # the far end's number file, the Gallery's place in the Menu
 
 MIB, GIB = 1 << 20, 1 << 30
@@ -967,20 +967,20 @@ def compose(phone, number, drafts, what, typed):
 
 
 def storage_shown(phone, label=None, caption=None):
-    """Settings > Storage shows the free space statvfs gives (to 0.1 GB, as the page rounds it)."""
-    SETTINGS.open_settings(phone, [title for title, _ in SETTINGS.SECTIONS].index("Storage"))
+    """Settings > System > Storage shows the free space statvfs gives (to 0.1 GB, as the page rounds it)."""
+    SETTINGS.open_system_page(phone, "Storage")
     deadline = time.monotonic() + 12
     while True:
         left = free(space(phone))
         shown = {f"{max(0, left + slack) / GIB:.1f} GB free" for slack in (-SHOWN_SLACK, 0, SHOWN_SLACK)}
         text = j.read(phone.screen())
         if not j.seen(text, ["Storage", "Available"]) and any(j.shows(text, words) for words in shown):
-            phone.steps.append(f"Settings > Storage shows {left / GIB:.1f} GB free, as statvfs says")
+            phone.steps.append(f"Settings > System > Storage shows {left / GIB:.1f} GB free, as statvfs says")
             if label:
                 phone.publish(label, caption)
             return
         if time.monotonic() > deadline:
-            raise j.JourneyError(f"Settings > Storage does not show the {left / GIB:.1f} GB free the phone has")
+            raise j.JourneyError(f"Settings > System > Storage does not show the {left / GIB:.1f} GB free the phone has")
         time.sleep(1)
 
 
@@ -1221,7 +1221,7 @@ def low_phase(phone, held, number, drafts, made, findings):
                              f"{target // MIB} MiB")
     phone.steps.append(f"low: {used_percent(now)} % used, {free(now) // MIB} MiB free (stock's LOW level is "
                        f"{STOCK_LOW // MIB} MiB), root's reserve {reserve(now) // MIB} MiB")
-    storage_shown(phone, "storage-95", "Settings > Storage with the journey's ballast taking the phone to 95 % used")
+    storage_shown(phone, "storage-95", "Settings > System > Storage with the journey's ballast taking the phone to 95 % used")
     receive(phone, number, "low")
     hard = []
     results = [send_text(phone, number, drafts, hard, "low: a text"), shoot(phone, made, hard, "low: a photo")]
@@ -1295,7 +1295,7 @@ def full_phase(phone, held, number, drafts, made, findings):
         raise j.JourneyError("full: the storage could not be held full with root's reserve kept")
     phone.steps.append(f"full: 0 blocks free for unprivileged users (the kernel refused the ballast one more); root's "
                        f"reserve {reserve(now) // MIB} MiB kept")
-    storage_shown(phone, "storage-full", "Settings > Storage with the phone's storage full (root's reserve kept)")
+    storage_shown(phone, "storage-full", "Settings > System > Storage with the phone's storage full (root's reserve kept)")
     held_text = refused_text(phone, held, number, findings)
     kept = draft_at_full(phone, number, drafts, findings)
     held.fill(0, exhaust=True)

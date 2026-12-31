@@ -1,6 +1,6 @@
 # Wallpaper
 
-Settings › Display › Wallpaper offers four solid presets, three archival photographs and Choose photo. Each row shows a
+Settings › Display & Home › Wallpaper offers four solid presets, three archival photographs and Choose photo. Each row shows a
 colour or a thumbnail and the active choice is marked at the right; moving the selection leaves Home as it is. Gallery
 and the photo viewer offer the same Set wallpaper action in their Options. The setting affects the main display's
 Home; the outer display keeps its clock and notification look.

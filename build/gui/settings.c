@@ -11,16 +11,20 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { ROOT, NETWORK, DEVICES, NOTIFY, SOUND, DISPLAY, BATTERY, KEYS, INPUT,
-       SECURITY, STORAGE, SYSTEM, ABOUT, MOBILE, USB, ALERTS, DATETIME, SIM_LOCK, HARDWARE_INFO, SOFTWARE_INFO,
-       STATUS_INFO, ELABEL, MESSAGING, SYSTEM_SOUNDS, HD_CALLING,
+/* The pages this file draws, then what a row can do: a page of another file, or a switch. */
+enum { ROOT, NETWORK, DEVICES, CALLS, SOUND, NOTIFY, SECURITY, SYSTEM, ABOUT, MOBILE, SHARING, SYSTEM_SOUNDS, ALERTS,
+       BATTERY, STORAGE, DATETIME, SIM_LOCK, HARDWARE_INFO, SOFTWARE_INFO, STATUS_INFO, ELABEL, MESSAGING, HD_CALLING,
        WIFI=100, BT, BT_VISIBLE, BT_TETHERING, BT_SAVED, NETWORKS,
-       PAIR, CALL_VIB, MESSAGE_VIB, CALL_SOUND, MESSAGE_SOUND, MY_SOUNDS, PREDICTIVE, POWER, SHORTCUTS,
-       ALERT_HISTORY, ALERT_SWITCH, SPEED_DIAL, CALL_SETTINGS, AUTO_TIME, SET_DATE, SET_TIME, AUTO_ZONE, ZONE, TIME_FORMAT, AIRPLANE, HOTSPOT, USB_FILES, USB_NETWORK, USB_TETHERING,
+       PAIR, CALL_VIB, MESSAGE_VIB, CALL_SOUND, MESSAGE_SOUND, MY_SOUNDS, PREDICTIVE, POWER,
+       ALERT_HISTORY, ALERT_SWITCH, DISPLAY, ANSWER, SPEED_DIAL, BLOCKED, FORWARDING, WAITING, AUTO_TIME, SET_DATE, SET_TIME, AUTO_ZONE, ZONE, TIME_FORMAT, AIRPLANE, HOTSPOT, USB_FILES, USB_NETWORK, USB_TETHERING,
        SIM_LOCK_SWITCH, SIM_PIN_CHANGE, MOBILE_DATA, ROAMING, HD_CALLING_ON, HD_CALLING_AUTOMATIC, SCREEN_LOCK_ROW, VOLUME, LEGAL_INFO, MINIMAL };
-struct setting_row { int action; const char *title, *setting, *fact_key; lv_obj_t *button, *text, *summary, *toggle; };
-struct settings_page { struct settings_page *next; page_t *page; unsigned count; bool needs_facts;
-                       struct setting_row rows[20]; };
+/* One line of the map below: the page it is on, what it says and does. */
+struct entry { int section; const char *icon, *title; int action; const char *setting, *fact; bool (*offered)(void); };
+/* A row on the screen; found: a result of the search, which says its page and opens it */
+struct setting_row { int action; const char *setting, *fact_key; const struct entry *entry; bool found;
+                     lv_obj_t *button, *text, *summary, *toggle; };
+struct settings_page { struct settings_page *next; page_t *page; unsigned count, room; bool needs_facts;
+                       struct setting_row rows[]; };
 static struct settings_page *pages;
 static struct { char key[32], value[128]; } facts[40];
 static unsigned fact_count;
@@ -28,6 +32,7 @@ static bool collecting, radio_pending, airplane_pending, facts_loaded;
 static struct job_once alert_job;           /* flip-alert apply, one at a time */
 static long long next_collect;
 static void open_section(int section);
+static void found_open(const struct entry *e);
 static void refresh(void);
 static int setting_default(const char *name)
 {
@@ -285,7 +290,7 @@ static const char *fact(const char *key)
     return "";
 }
 static bool usb_pending;
-/* The switches of Settings > USB, in USB_FILES' order: flip-usb's word and the fact that says its state */
+/* The USB switches (Bluetooth & USB, Hotspot & tethering), in USB_FILES' order: flip-usb's word and the fact that says its state */
 static const char *const usb_switches[][2] = {{"file-transfer", "usb_file_transfer"}, {"networking", "usb_networking"}, {"tethering", "usb_tethering"}};
 static bool is_usb(int action) { return action >= USB_FILES && action <= USB_TETHERING; }
 static const char *usb_fact(int action) { return fact(usb_switches[action - USB_FILES][1]); }
@@ -313,7 +318,7 @@ static const char *service(void)
     if (reg == 1 || reg == 5) return rat == 7 ? "LTE" : rat >= 2 && rat <= 6 ? "3G" : "2G";
     return reg == 2 ? "Searching" : "No service";
 }
-/* HD Calling (owner, 2026-12-25): calls over IMS, on LTE (VoLTE) and Wi-Fi (VoWiFi). One row on Mobile network with its
+/* HD Calling (owner, 2026-12-25): calls over IMS, on LTE (VoLTE) and Wi-Fi (VoWiFi). One row on Calls with its
  * status, one page with the options. The files, what they mean and the status are flip_calling.h's; the radio side takes a
  * change up by itself (vortex-volte.path, vortex-wifi-calling.path). */
 enum { CALLING_CHANGED_MS = 5000 };                 /* the radio side has taken a change up, and says so, by then */
@@ -573,11 +578,43 @@ static void legal_open(void)
     legal_render(p);
 }
 
+/* Opens the page behind a row, of this file or another's */
+static void perform(int action)
+{
+    switch (action) {
+    case VOLUME: apps_open_sound(); break;
+    case CALL_SOUND: ringtone_open(); break;
+    case MESSAGE_SOUND: message_tone_open(); break;
+    case MY_SOUNDS: my_sounds_open(); break;
+    case DISPLAY: apps_open_display(); break;
+    case NETWORKS: apps_open_wifi(); break;
+    case PAIR: apps_open_bt(); break;
+    case BT_SAVED: apps_open_saved_bt(); break;
+    case SET_DATE: date_open(); break;
+    case SET_TIME: time_open(); break;
+    case ZONE: zone_open(); break;
+    case POWER: apps_open_power(); break;
+    case ANSWER: answer_options_open(); break;
+    case SPEED_DIAL: contacts_speed_settings(); break;
+    case BLOCKED: call_filter_open(); break;
+    case FORWARDING: call_forwarding_open(); break;
+    case WAITING: call_waiting_open(); break;
+    case HOTSPOT: hotspot_open(); break;
+    case SCREEN_LOCK_ROW: screen_lock_settings_open(); break;
+    case ALERT_HISTORY: alerts_open(); break;
+    case LEGAL_INFO: legal_open(); break;
+    default: open_section(action); break;
+    }
+}
 static void minimal_confirmed(void *user) { (void)user; bool on = minimal_set(true); refresh(); if (on) apps_ask_restart(); }
 static void clicked(lv_event_t *event)
 {
     struct setting_row *r = lv_event_get_user_data(event);
+    if (r->found) { found_open(r->entry); return; }
     if (!row_available(r)) return;
+    if (r->action == TIME_FORMAT) { shell_set_24_hour_time(!shell_24_hour_time()); refresh(); return; }
+    if (r->action == SIM_LOCK_SWITCH) { sim_lock_settings_toggle(); return; }
+    if (r->action == SIM_PIN_CHANGE) { sim_lock_settings_change(); return; }
     if (r->action == MINIMAL) {
         if (minimal_mode()) { minimal_set(false); refresh(); }
         else minimal_ask(minimal_confirmed);
@@ -631,31 +668,7 @@ static void clicked(lv_event_t *event)
         const char *args[] = {"flip-bt-tether", "set", on ? "on" : "off", NULL};
         radio_pending = true; refresh(); job_run_argv(args, tethering_done, on ? "on" : NULL, true); return;
     }
-    switch (r->action) {
-    case VOLUME: apps_open_sound(); break;
-    case CALL_SOUND: ringtone_open(); break;
-    case MESSAGE_SOUND: message_tone_open(); break;
-    case MY_SOUNDS: my_sounds_open(); break;
-    case DISPLAY: apps_open_display(); break;
-    case NETWORKS: apps_open_wifi(); break;
-    case PAIR: apps_open_bt(); break;
-    case BT_SAVED: apps_open_saved_bt(); break;
-    case SET_DATE: date_open(); break;
-    case SET_TIME: time_open(); break;
-    case ZONE: zone_open(); break;
-    case TIME_FORMAT: shell_set_24_hour_time(!shell_24_hour_time()); refresh(); break;
-    case POWER: apps_open_power(); break;
-    case SHORTCUTS: apps_open_shortcut_settings(); break;
-    case SPEED_DIAL: contacts_speed_settings(); break;
-    case CALL_SETTINGS: call_settings_open(); break;
-    case HOTSPOT: hotspot_open(); break;
-    case SIM_LOCK_SWITCH: sim_lock_settings_toggle(); break;
-    case SIM_PIN_CHANGE: sim_lock_settings_change(); break;
-    case SCREEN_LOCK_ROW: screen_lock_settings_open(); break;
-    case ALERT_HISTORY: alerts_open(); break;
-    case LEGAL_INFO: legal_open(); break;
-    default: open_section(r->action); break;
-    }
+    perform(r->action);
 }
 static void focused(lv_event_t *event)
 {
@@ -682,43 +695,238 @@ static bool elabel_key(page_t *p, int code)      /* stock's one button, OK, clos
     if (code != K_OK) return key(p, code);
     page_pop(); return true;
 }
-static struct settings_page *new_page(const char *title, bool rows_only)
+static struct settings_page *new_page(const char *title, bool rows_only, unsigned room)
 {
-    struct settings_page *c = calloc(1, sizeof *c);
+    struct settings_page *c = calloc(1, sizeof *c + room * sizeof c->rows[0]);
     if (!c) { shell_toast("Memory unavailable"); return NULL; }
     page_t *p = page_push(title);
     if (!p) { free(c); return NULL; }
-    c->page = p; c->next = pages; pages = c;
+    c->page = p; c->room = room; c->next = pages; pages = c;
     p->ctx = c; p->on_destroy = destroy; p->on_show = shown; p->on_key = key;
     p->sk_mid = ""; p->searchable = true;
     if (rows_only) page_list(p); else p->list = p->root;        /* choices between the rows: page_controls */
     return c;
 }
-static void row(struct settings_page *c, const char *icon, const char *title, int action, const char *setting)
+/* ---- The map (docs/ui/settings-map.md): every row of Settings, by page, in its order. One table draws the pages and is
+ * what the main list's search looks through; the rows of a page another file draws are here for the search alone. A
+ * page's title is the title of the row that opens it. */
+static bool has_sbin(const char *name) { return plat_file_exists("FLIPUI_MOCK", "/usr/local/sbin", name); }
+static bool has_usb(void) { return has_sbin("flip-usb"); }
+static bool fixed_usb(void) { return !has_usb(); }                      /* its cable has the one use */
+static bool shares_usb(void) { return !minimal_mode() && has_usb(); }
+static bool shares_bluetooth(void) { return !minimal_mode() && has_sbin("flip-bt-tether"); }
+static bool shares(void) { return shares_usb() || shares_bluetooth(); }
+static bool shares_wifi(void) { return !minimal_mode(); }
+static bool shares_wifi_only(void) { return !minimal_mode() && !shares(); }     /* no page for a single row */
+static bool has_volte(void) { return plat_device_known("volte"); }      /* this OS runs the phone's IMS itself: /run/flip-device/volte */
+static bool forwards(void) { return carrier_config_bool("call_forwarding_visibility_bool"); }
+static bool call_waits(void) { return carrier_config_bool("additional_settings_call_waiting_visibility_bool"); }
+static const struct entry entries[] = {
+    {ROOT, LV_SYMBOL_WIFI, "Network", NETWORK},
+    {ROOT, LV_SYMBOL_BLUETOOTH, "Bluetooth & USB", DEVICES},
+    {ROOT, LV_SYMBOL_CALL, "Calls", CALLS},
+    {ROOT, LV_SYMBOL_VOLUME_MAX, "Sound & vibration", SOUND},
+    {ROOT, LV_SYMBOL_BELL, "Notifications", NOTIFY},
+    {ROOT, LV_SYMBOL_IMAGE, "Display & Home", DISPLAY},
+    {ROOT, LV_SYMBOL_EYE_CLOSE, "Security", SECURITY},
+    {ROOT, LV_SYMBOL_SETTINGS, "System", SYSTEM},
+    {ROOT, LV_SYMBOL_LIST, "About phone", ABOUT},
+
+    {NETWORK, "", "Airplane mode", AIRPLANE},                           /* first, as stock tct_network_and_internet.xml */
+    {NETWORK, LV_SYMBOL_WIFI, "Wi-Fi", WIFI},
+    {NETWORK, LV_SYMBOL_WIFI, "Wi-Fi networks", NETWORKS},
+    {NETWORK, LV_SYMBOL_CALL, "Mobile network", MOBILE},
+    {NETWORK, LV_SYMBOL_WIFI, "Hotspot & tethering", SHARING, .offered = shares},
+    {NETWORK, LV_SYMBOL_WIFI, "Hotspot", HOTSPOT, .offered = shares_wifi_only},
+    /* stock mobile_network_settings.xml: the two switches first (flip-mobiled reads them) */
+    {MOBILE, LV_SYMBOL_DOWNLOAD, "Mobile data", MOBILE_DATA, "mobile_data"},
+    {MOBILE, LV_SYMBOL_GPS, "Roaming", ROAMING, "data_roaming"},
+    {MOBILE, .title = "Carrier", .fact = "carrier"},
+    {MOBILE, .title = "Service", .fact = ":service"},
+    {MOBILE, .title = "Internet APN", .fact = "apn_default"},
+    {MOBILE, .title = "IMS APN", .fact = "apn_ims"},
+    {MOBILE, .title = "MMS APN", .fact = "apn_mms"},
+    {SHARING, LV_SYMBOL_WIFI, "Hotspot", HOTSPOT, .offered = shares_wifi},
+    {SHARING, LV_SYMBOL_USB, "USB tethering", USB_TETHERING, .offered = shares_usb},
+    {SHARING, LV_SYMBOL_BLUETOOTH, "Bluetooth tethering", BT_TETHERING, .offered = shares_bluetooth},
+    {SHARING, LV_SYMBOL_USB, "USB networking", USB_NETWORK, .offered = shares_usb},
+
+    {DEVICES, LV_SYMBOL_BLUETOOTH, "Bluetooth", BT},
+    {DEVICES, LV_SYMBOL_BLUETOOTH, "Pair new device", PAIR},
+    {DEVICES, LV_SYMBOL_LIST, "Saved devices", BT_SAVED},
+    {DEVICES, LV_SYMBOL_EYE_OPEN, "Visible to others", BT_VISIBLE},
+    {DEVICES, LV_SYMBOL_DIRECTORY, "USB file transfer", USB_FILES, .offered = has_usb},
+    {DEVICES, .title = "USB", .fact = "=USB networking", .offered = fixed_usb},
+
+    {CALLS, LV_SYMBOL_CALL, "HD Calling", HD_CALLING, .offered = has_volte},
+    {CALLS, LV_SYMBOL_CALL, "Answer options", ANSWER},
+    {CALLS, LV_SYMBOL_CALL, "Speed dial", SPEED_DIAL},
+    {CALLS, LV_SYMBOL_CLOSE, "Blocked calls", BLOCKED},
+    {CALLS, LV_SYMBOL_CALL, "Call forwarding", FORWARDING, .offered = forwards},
+    {CALLS, LV_SYMBOL_CALL, "Call waiting", WAITING, .offered = call_waits},
+    {HD_CALLING, NULL, "Enable", HD_CALLING_ON, "volte", .offered = has_volte},
+    {HD_CALLING, .title = "Roaming Preference", .offered = has_volte},
+    {HD_CALLING, NULL, "Automatic Connection", HD_CALLING_AUTOMATIC, "calling_automatic", .offered = has_volte},
+    {HD_CALLING, .title = "Connection Preference", .offered = has_volte},
+    {ANSWER, .title = "Flip open"},                                     /* call_settings.c */
+    {ANSWER, .title = "Any key"},
+    {ANSWER, .title = "Auto with handsfree"},
+    {BLOCKED, .title = "Allow calls from"},                             /* call_filter.c */
+    {BLOCKED, .title = "Blocked numbers"},
+    {FORWARDING, .title = "Always forward", .offered = forwards},       /* call_settings.c */
+    {FORWARDING, .title = "When busy", .offered = forwards},
+    {FORWARDING, .title = "When unanswered", .offered = forwards},
+    {FORWARDING, .title = "When unreachable", .offered = forwards},
+
+    /* everything that sounds or vibrates: each kind's tone, then its vibration */
+    {SOUND, LV_SYMBOL_VOLUME_MAX, "Volume", VOLUME},
+    {SOUND, LV_SYMBOL_AUDIO, "Ringtone", CALL_SOUND},
+    {SOUND, LV_SYMBOL_CALL, "Call vibration", CALL_VIB, "call_vibration"},
+    {SOUND, LV_SYMBOL_ENVELOPE, "Message tone", MESSAGE_SOUND},
+    {SOUND, LV_SYMBOL_ENVELOPE, "Message vibration", MESSAGE_VIB, "message_vibration"},
+    {SOUND, LV_SYMBOL_PLUS, "My sounds", MY_SOUNDS},
+    {SOUND, LV_SYMBOL_BELL, "System sounds", SYSTEM_SOUNDS},            /* stock "Other sounds" */
+    {SYSTEM_SOUNDS, LV_SYMBOL_KEYBOARD, "Dial pad tones", CALL_VIB, "dial_tones"},
+    {SYSTEM_SOUNDS, LV_SYMBOL_KEYBOARD, "Key sounds", CALL_VIB, "key_sounds"},
+    {SYSTEM_SOUNDS, LV_SYMBOL_CALL, "Call ended", CALL_VIB, "call_end_sound"},
+    {SYSTEM_SOUNDS, LV_SYMBOL_EYE_CLOSE, "Lock and unlock", CALL_VIB, "lock_sounds"},
+    {SYSTEM_SOUNDS, LV_SYMBOL_PLAY, "Start up", CALL_VIB, "startup_sound"},
+    {SYSTEM_SOUNDS, LV_SYMBOL_POWER, "Power off", CALL_VIB, "power_off_sound"},
+
+    /* stock configure_notification_settings: "On the lock screen" (its "alerting only" choice would act as "show
+     * all" here: every notice alerts; so a switch), then "Sensitive notifications" */
+    {NOTIFY, LV_SYMBOL_EYE_CLOSE, "On the lock screen", MESSAGE_VIB, "lock_notifications"},
+    {NOTIFY, LV_SYMBOL_EYE_CLOSE, "Sensitive notifications", MESSAGE_VIB, "lock_sensitive"},
+    {NOTIFY, LV_SYMBOL_ENVELOPE, "Message previews", MESSAGE_VIB, "message_preview"},
+    {NOTIFY, LV_SYMBOL_BELL, "Emergency alerts", ALERTS},
+    {ALERTS, LV_SYMBOL_BELL, "Allow alerts", ALERT_SWITCH, "alert_master"},
+    {ALERTS, LV_SYMBOL_WARNING, "Extreme alerts", ALERT_SWITCH, "alert_extreme"},
+    {ALERTS, LV_SYMBOL_WARNING, "Severe alerts", ALERT_SWITCH, "alert_severe"},
+    {ALERTS, LV_SYMBOL_BELL, "AMBER alerts", ALERT_SWITCH, "alert_amber"},
+    {ALERTS, LV_SYMBOL_BELL, "Public safety", ALERT_SWITCH, "alert_public"},
+    {ALERTS, LV_SYMBOL_SETTINGS, "State/local tests", ALERT_SWITCH, "alert_state_test"},
+    {ALERTS, LV_SYMBOL_SETTINGS, "Test alerts", ALERT_SWITCH, "alert_test"},
+    {ALERTS, LV_SYMBOL_AUDIO, "Vibration", ALERT_SWITCH, "alert_vibration"},
+    {ALERTS, LV_SYMBOL_LIST, "Alert history", ALERT_HISTORY},
+
+    {DISPLAY, .title = "Brightness"},                                   /* apps.c */
+    {DISPLAY, .title = "Screen timeout"},
+    {DISPLAY, .title = "Appearance"},
+    {DISPLAY, .title = "Wallpaper"},
+    {DISPLAY, .title = "Shortcuts"},
+
+    {SECURITY, LV_SYMBOL_EYE_CLOSE, "Screen lock", SCREEN_LOCK_ROW},    /* stock security_fragment.xml: first */
+    {SECURITY, LV_SYMBOL_SETTINGS, "SIM lock", SIM_LOCK},
+    {SIM_LOCK, LV_SYMBOL_SETTINGS, "Lock SIM card", SIM_LOCK_SWITCH},   /* stock sim_lock_settings.xml */
+    {SIM_LOCK, LV_SYMBOL_EDIT, "Change SIM PIN", SIM_PIN_CHANGE},
+
+    {SYSTEM, LV_SYMBOL_REFRESH, "Date & time", DATETIME},
+    {SYSTEM, LV_SYMBOL_KEYBOARD, "Predictive text", PREDICTIVE, "predictive_text"},
+    {SYSTEM, LV_SYMBOL_BATTERY_FULL, "Battery", BATTERY},
+    {SYSTEM, LV_SYMBOL_DIRECTORY, "Storage", STORAGE},
+    {SYSTEM, LV_SYMBOL_MINUS, "Minimal mode", MINIMAL, "minimal_mode"},
+    {SYSTEM, LV_SYMBOL_POWER, "Power", POWER},
+    {DATETIME, LV_SYMBOL_REFRESH, "Automatic date & time", AUTO_TIME, "auto_time"},      /* stock order (date_time_prefs.xml) */
+    {DATETIME, LV_SYMBOL_EDIT, "Set date", SET_DATE},
+    {DATETIME, LV_SYMBOL_EDIT, "Set time", SET_TIME},
+    {DATETIME, LV_SYMBOL_REFRESH, "Automatic time zone", AUTO_ZONE, "auto_time_zone"},
+    {DATETIME, LV_SYMBOL_GPS, "Select time zone", ZONE},
+    {DATETIME, LV_SYMBOL_SETTINGS, "Use 24-hour format", TIME_FORMAT},
+    {BATTERY, .title = "Battery level", .fact = ":battery"},
+    {BATTERY, .title = "Status", .fact = ":charging"},
+    {STORAGE, .title = "Available", .fact = "storage_free"},
+    {STORAGE, .title = "Used", .fact = "storage_used"},
+    {STORAGE, .title = "Total", .fact = "storage_total"},
+    {POWER, .title = "Screen off"},                                     /* apps.c */
+    {POWER, .title = "Restart"},
+    {POWER, .title = "Power off"},
+
+    /* stock tct_about_phone.xml: a list, each entry its own page (docs/ui/about-phone.md) */
+    {ABOUT, .title = "My phone number", .fact = ":number"},
+    {ABOUT, LV_SYMBOL_CALL, "Status", STATUS_INFO},
+    {ABOUT, LV_SYMBOL_SETTINGS, "Hardware information", HARDWARE_INFO},
+    {ABOUT, LV_SYMBOL_LIST, "Software information", SOFTWARE_INFO},
+    {ABOUT, LV_SYMBOL_FILE, "Legal info", LEGAL_INFO},
+    {ABOUT, LV_SYMBOL_FILE, "E-Label", ELABEL},
+    /* stock tct_device_info_status.xml (its IMEI SV is not asked: the modem refuses the query) */
+    {STATUS_INFO, .title = "IMEI", .fact = ":imei"},
+    {STATUS_INFO, .title = "ICCID", .fact = ":iccid"},
+    {STATUS_INFO, .title = "IMS registration state", .fact = ":ims"},
+    {HARDWARE_INFO, .title = "Model number", .fact = "?model"},         /* stock tct_hardware_info.xml, in its order */
+    {HARDWARE_INFO, .title = "Up time", .fact = "?uptime"},
+    {HARDWARE_INFO, .title = "Wi-Fi MAC address", .fact = "?wifi_mac"},
+    {HARDWARE_INFO, .title = "Bluetooth address", .fact = "?bt_address"},
+    /* stock tct_software_info.xml: the modem, the kernel, the system, the stock build under it */
+    {SOFTWARE_INFO, .title = "Baseband version", .fact = ":baseband"},
+    {SOFTWARE_INFO, .title = "Kernel version", .fact = "?kernel"},
+    {SOFTWARE_INFO, .title = "Software version", .fact = "?os_version"},
+    {SOFTWARE_INFO, .title = "Stock firmware", .fact = "?firmware"},
+    /* stock TctElabelInfoActivity (tct_elabel_info.xml; *#07# too), in its order: docs/ui/regulatory.md */
+    {ELABEL, .title = "Model number", .fact = ":model"},
+    {ELABEL, .title = "Date of Manufacture", .fact = ":manufactured"},
+    {ELABEL, .title = "CU reference", .fact = ":cu_reference"},
+    {ELABEL, .title = "Bluetooth Declaration ID", .fact = ":bt_declaration"},
+    {ELABEL, .title = "FCC ID", .fact = ":fcc_id"},
+    {ELABEL, .title = "Serial number", .fact = ":serial"},
+    {ELABEL, .title = "IMEI", .fact = ":imei"},
+    {ELABEL, .title = "Canada IC", .fact = ":canada_ic"},
+    {ELABEL, .title = "Hearing aid rating", .fact = ":hac"},
+    {ELABEL, .title = "SAR, head", .fact = ":sar_head"},
+    {ELABEL, .title = "SAR, body", .fact = ":sar_body"},
+    {ELABEL, .title = "FCC part 15", .fact = ":part15"},
+
+    /* Messages > Options > Settings, stock's Messaging settings (gflip_preferences.xml): its two multimedia rows, titles
+     * as stock. That app's own, so no page of Settings leads to it and the search leaves it out. */
+    {MESSAGING, LV_SYMBOL_DOWNLOAD, "Auto-retrieve", MESSAGE_VIB, "mms_auto_retrieve"},
+    {MESSAGING, LV_SYMBOL_DOWNLOAD, "Roaming auto-retrieve", MESSAGE_VIB, "mms_roaming_retrieve"},
+};
+enum { ENTRIES = sizeof entries / sizeof *entries };
+static bool offered(const struct entry *e) { return !e->offered || e->offered(); }
+/* The row that opens a page: the page has its title. None opens the main list or Messages' own page. */
+static const struct entry *page_entry(int section)
 {
-    if (!c || c->count == 20) return;
-    struct setting_row *r = &c->rows[c->count++]; r->action = action; r->setting = setting; r->title = title;
+    for (unsigned i = 0; i < ENTRIES; i++) if (entries[i].action == section && section != ROOT) return &entries[i];
+    return NULL;
+}
+static const char *page_name(int section) { const struct entry *e = page_entry(section); return e ? e->title : "Settings"; }
+static bool is_switch(const struct entry *e)
+{
+    static const int switches[] = {WIFI, BT, BT_VISIBLE, BT_TETHERING, TIME_FORMAT, AIRPLANE, SIM_LOCK_SWITCH};
+    for (unsigned i = 0; i < sizeof switches / sizeof *switches; i++) if (e->action == switches[i]) return true;
+    return e->setting || is_usb(e->action);
+}
+/* A result of the search: a row that opens a page opens it; a switch, a choice or a fact is shown on its page */
+static void found_open(const struct entry *e)
+{
+    if (e->action && !is_switch(e) && e->section != SIM_LOCK && e->section != DATETIME) { perform(e->action); return; }
+    page_t *before = page_top();
+    perform(e->section);
+    if (page_top() != before) page_show_titled(page_top(), e->title);
+}
+static void row(struct settings_page *c, const struct entry *e, bool found)
+{
+    if (c->count == c->room) return;
+    struct setting_row *r = &c->rows[c->count++];
+    *r = (struct setting_row){.action = e->action, .setting = e->setting, .fact_key = e->fact, .entry = e, .found = found};
     lv_obj_t *list = c->page->list;
-    if (!action && !setting) {
-        r->button = page_info_row(list, title, "");
+    if (!e->action && !found) {
+        r->button = page_info_row(list, e->title, "");
         r->summary = lv_obj_get_child(r->button, 1);
         return;
     }
-    lv_obj_t *b = r->button = page_setting_row(c->page, list, icon, title,
-        setting || action == WIFI || action == BT || action == BT_VISIBLE || action == BT_TETHERING || action == TIME_FORMAT || action == AIRPLANE || action == SIM_LOCK_SWITCH ||
-            is_usb(action),
-        &r->text, &r->summary, &r->toggle);
-    if (action == AIRPLANE) page_row_image_icon(b, &stock_airplane_icon);
-    if (action) {
-        page_add_focusable(c->page, b); c->page->sk_mid = "Open";
-        lv_obj_add_event_cb(b, clicked, LV_EVENT_CLICKED, r);
-        lv_obj_add_event_cb(b, focused, LV_EVENT_FOCUSED, r);
-    } else lv_obj_remove_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *b = r->button = page_setting_row(c->page, list, found && !e->icon ? page_entry(e->section)->icon : e->icon, e->title,
+        !found && is_switch(e), &r->text, &r->summary, &r->toggle);
+    if (e->action == AIRPLANE) page_row_image_icon(b, &stock_airplane_icon);
+    if (found) { lv_label_set_text(r->summary, page_name(e->section)); lv_obj_set_height(b, 56); }
+    page_add_focusable(c->page, b); c->page->sk_mid = "Open";
+    lv_obj_add_event_cb(b, clicked, LV_EVENT_CLICKED, r);
+    lv_obj_add_event_cb(b, focused, LV_EVENT_FOCUSED, r);
 }
 static void refresh(void)
 {
     for (struct settings_page *c = pages; c; c = c->next) for (unsigned i = 0; i < c->count; i++) {
         struct setting_row *r = &c->rows[i]; char value[160] = ""; bool enabled = false;
+        if (r->found) continue;                     /* says its page, which does not change */
         bool available = row_available(r);
         if (r->action || r->setting) {
             if (available) lv_obj_remove_state(r->button, LV_STATE_DISABLED);
@@ -730,20 +938,17 @@ static void refresh(void)
         } else switch (r->action) {
         case HD_CALLING: snprintf(value, sizeof value, "%s", calling_status()); break;
         case NETWORK: snprintf(value, sizeof value, "%s / %s", fact("wifi_ssid")[0] ? fact("wifi_ssid") : atoi(fact("wifi_enabled")) ? "Wi-Fi on" : "Wi-Fi off", service()); break;
-        case DEVICES: case NOTIFY: case SOUND: case KEYS: case SYSTEM: break;
+        case SHARING: if (atoi(fact("hotspot_on")) || atoi(fact("bluetooth_tethering")) || !strcmp(usb_fact(USB_TETHERING), "on")) snprintf(value, sizeof value, "On"); break;
         case VOLUME: apps_volume_summary(value, sizeof value); break;
         case CALL_SOUND: if (!tone_get(ringtone_choice(),false,NULL,0,value,sizeof value)) snprintf(value,sizeof value,"Off");break;
         case MESSAGE_SOUND: message_tone_label(value,sizeof value); break;
         case MY_SOUNDS: my_sounds_label(value,sizeof value); break;
         case ALERTS: if(!settings_read_int("alert_master",1))snprintf(value,sizeof value,"National alerts only");break;
         case ALERT_HISTORY: snprintf(value,sizeof value,"%u unread",alerts_unread());break;
-        case DISPLAY: break;
         /* no summary that repeats the status bar or the page behind the row; Security speaks only when
          * the SIM needs attention */
-        case BATTERY: case INPUT: break;
-        case SECURITY: if (strcmp(fact("sim_state"), "SIM ready")) snprintf(value, sizeof value, "%s", fact("sim_state")); break;
+        case SECURITY: case SIM_LOCK: if (strcmp(fact("sim_state"), "SIM ready")) snprintf(value, sizeof value, "%s", fact("sim_state")); break;
         case STORAGE: snprintf(value, sizeof value, "%s", fact("storage_free")); break;
-        case DATETIME: case ABOUT: break;
         case SET_DATE: case SET_TIME: case ZONE: datetime_summary(r->action, value, sizeof value); break;
         case TIME_FORMAT: enabled = shell_24_hour_time(); break;
         case WIFI: enabled = atoi(fact("wifi_enabled")); snprintf(value, sizeof value, "%s", radio_pending ? "Updating" : fact("wifi_ssid")); break;
@@ -783,7 +988,8 @@ static void refresh(void)
             snprintf(value, sizeof value, "Updating");
         if (r->action) lv_label_set_text(r->summary, value);
         else if (r->fact_key) {
-            if (!strcmp(r->fact_key, ":service")) lv_label_set_text(r->summary, service());
+            if (r->fact_key[0] == '=') lv_label_set_text(r->summary, r->fact_key + 1);     /* always the same */
+            else if (!strcmp(r->fact_key, ":service")) lv_label_set_text(r->summary, service());
             else if (!strcmp(r->fact_key, ":battery")) {
                 int capacity=plat_battery();
                 if(capacity<0)lv_label_set_text(r->summary,"Unavailable");
@@ -812,144 +1018,49 @@ static void refresh(void)
     calling_page_refresh();
     page_refresh_softkeys();
 }
-static void fact_row(struct settings_page *c, const char *title, const char *value)
+/* The main list: its own rows, or while digits are typed every row of Settings they fit, each with its page */
+static void root_rows(page_t *p)
 {
-    if (!c) return;
-    row(c, LV_SYMBOL_LIST, title, 0, NULL);
-    lv_label_set_text(c->rows[c->count-1].summary, value);
-}
-static void live_fact(struct settings_page *c, const char *title, const char *key)
-{
-    fact_row(c, title, "");
-    if (c) c->rows[c->count-1].fact_key = key;
+    struct settings_page *c = p->ctx; const struct entry *kept = NULL;
+    lv_obj_t *focus = lv_group_get_focused(p->group), *same = NULL;
+    for (unsigned i = 0; i < c->count; i++) if (c->rows[i].button == focus) kept = c->rows[i].entry;
+    c->count = 0; lv_obj_clean(p->list);
+    for (const struct entry *e = entries; e < entries + ENTRIES; e++) {
+        if (p->search[0] ? e->section == MESSAGING || !page_search_matches(e->title, p->search) : e->section != ROOT) continue;
+        if (!offered(e)) continue;
+        row(c, e, e->section != ROOT);
+        if (e == kept) same = c->rows[c->count - 1].button;
+    }
+    if (same) lv_group_focus_obj(same);
+    refresh();
+    page_search_refresh(p);
 }
 static void open_section(int section)
 {
-    static const char *titles[] = {"Settings","Network","Connected devices","Notifications","Sound & vibration","Display","Battery","Home & keys","Language & input","Security","Storage","System","About phone","Mobile network","USB","Emergency alerts","Date & time","SIM card lock",
-                                   "Hardware information","Software information","Status","E-Label","Settings","System sounds","HD Calling"};
+    unsigned room = 0;
+    for (unsigned i = 0; i < ENTRIES; i++) room += section == ROOT || entries[i].section == section;
     if (section < 0 || section > HD_CALLING) return;
-    struct settings_page *c = new_page(titles[section], section != HD_CALLING); if (!c) return;
-    c->needs_facts = section == ROOT || section == NETWORK || section == DEVICES ||
-                     section == USB || section == SECURITY || section == STORAGE || section == MOBILE ||
+    struct settings_page *c = new_page(page_name(section), section != HD_CALLING, room); if (!c) return;
+    page_t *p = c->page;
+    c->needs_facts = section == ROOT || section == NETWORK || section == DEVICES || section == SHARING ||
+                     section == SECURITY || section == SYSTEM || section == STORAGE || section == MOBILE ||
                      section == HARDWARE_INFO || section == SOFTWARE_INFO;
-    switch (section) {
-    case ROOT:
-        row(c, LV_SYMBOL_WIFI, titles[NETWORK], NETWORK, NULL);
-        row(c, LV_SYMBOL_BLUETOOTH, titles[DEVICES], DEVICES, NULL);
-        row(c, LV_SYMBOL_BELL, titles[NOTIFY], NOTIFY, NULL);
-        row(c, LV_SYMBOL_VOLUME_MAX, titles[SOUND], SOUND, NULL);
-        row(c, LV_SYMBOL_IMAGE, titles[DISPLAY], DISPLAY, NULL);
-        row(c, LV_SYMBOL_BATTERY_FULL, titles[BATTERY], BATTERY, NULL);
-        row(c, LV_SYMBOL_HOME, "Shortcuts", SHORTCUTS, NULL);   /* was a "Home & keys" page holding only this row */
-        row(c, LV_SYMBOL_KEYBOARD, titles[INPUT], INPUT, NULL);
-        row(c, LV_SYMBOL_SETTINGS, titles[SECURITY], SECURITY, NULL);
-        row(c, LV_SYMBOL_DIRECTORY, titles[STORAGE], STORAGE, NULL);
-        row(c, LV_SYMBOL_REFRESH, titles[SYSTEM], SYSTEM, NULL);
-        row(c, LV_SYMBOL_CALL, "Call settings", CALL_SETTINGS, NULL);   /* stock: Speed dial and the network's call options */
-        row(c, LV_SYMBOL_LIST, titles[ABOUT], ABOUT, NULL); break;
-    case NETWORK:
-        row(c, "", "Airplane mode", AIRPLANE, NULL);      /* first, as stock tct_network_and_internet.xml */
-        row(c, LV_SYMBOL_WIFI, "Wi-Fi", WIFI, NULL);
-        row(c, LV_SYMBOL_WIFI, "Available networks", NETWORKS, NULL);
-        row(c, LV_SYMBOL_CALL, "Mobile network", MOBILE, NULL);
-        if (!minimal_mode()) row(c, LV_SYMBOL_WIFI, "Hotspot", HOTSPOT, NULL);
-        break;
-    case DEVICES:
-        row(c, LV_SYMBOL_BLUETOOTH, "Bluetooth", BT, NULL);
-        row(c, LV_SYMBOL_EYE_OPEN, "Visible to others", BT_VISIBLE, NULL);
-        row(c, LV_SYMBOL_LIST, "Saved devices", BT_SAVED, NULL);
-        row(c, LV_SYMBOL_BLUETOOTH, "Pair new device", PAIR, NULL);
-        if (!minimal_mode() && plat_file_exists("FLIPUI_MOCK", "/usr/local/sbin", "flip-bt-tether")) row(c, LV_SYMBOL_BLUETOOTH, "Bluetooth tethering", BT_TETHERING, NULL);
-        row(c, LV_SYMBOL_USB, "USB", USB, NULL); break;
-    case SOUND:
-        /* stock sound_settings.xml: Volume (opens the volume control), Vibrate when ringing, Phone ringtone,
-         * Notification ringtone; with this OS's names for them. Everything that sounds or vibrates is here. */
-        row(c, LV_SYMBOL_VOLUME_MAX, "Volume", VOLUME, NULL);
-        row(c, LV_SYMBOL_AUDIO, "Ringtone", CALL_SOUND, NULL);
-        row(c, LV_SYMBOL_ENVELOPE, "Message tone", MESSAGE_SOUND, NULL);
-        row(c, LV_SYMBOL_PLUS, "My sounds", MY_SOUNDS, NULL);
-        row(c, LV_SYMBOL_BELL, "System sounds", SYSTEM_SOUNDS, NULL);
-        row(c, LV_SYMBOL_CALL, "Call vibration", CALL_VIB, "call_vibration");
-        row(c, LV_SYMBOL_ENVELOPE, "Message vibration", MESSAGE_VIB, "message_vibration"); break;
-    case SYSTEM_SOUNDS:                                 /* stock "Other sounds" */
-        row(c, LV_SYMBOL_KEYBOARD, "Dial pad tones", CALL_VIB, "dial_tones");
-        row(c, LV_SYMBOL_KEYBOARD, "Key sounds", CALL_VIB, "key_sounds");
-        row(c, LV_SYMBOL_CALL, "Call ended", CALL_VIB, "call_end_sound");
-        row(c, LV_SYMBOL_EYE_CLOSE, "Lock and unlock", CALL_VIB, "lock_sounds");
-        row(c, LV_SYMBOL_PLAY, "Start up", CALL_VIB, "startup_sound");
-        row(c, LV_SYMBOL_POWER, "Power off", CALL_VIB, "power_off_sound"); break;
-    case NOTIFY:
-        row(c, LV_SYMBOL_BELL, "Emergency alerts", ALERTS, NULL);
-        row(c, LV_SYMBOL_ENVELOPE, "Message previews", MESSAGE_VIB, "message_preview");
-        /* stock configure_notification_settings: "On the lock screen" (its "alerting only" choice would act as "show
-         * all" here: every notice alerts; so a switch), then "Sensitive notifications" */
-        row(c, LV_SYMBOL_EYE_CLOSE, "On the lock screen", MESSAGE_VIB, "lock_notifications");
-        row(c, LV_SYMBOL_EYE_CLOSE, "Sensitive notifications", MESSAGE_VIB, "lock_sensitive"); break;
-    case ALERTS:
-        row(c,LV_SYMBOL_BELL,"Allow alerts",ALERT_SWITCH,"alert_master");
-        row(c,LV_SYMBOL_WARNING,"Extreme alerts",ALERT_SWITCH,"alert_extreme");
-        row(c,LV_SYMBOL_WARNING,"Severe alerts",ALERT_SWITCH,"alert_severe");
-        row(c,LV_SYMBOL_BELL,"AMBER alerts",ALERT_SWITCH,"alert_amber");
-        row(c,LV_SYMBOL_BELL,"Public safety",ALERT_SWITCH,"alert_public");
-        row(c,LV_SYMBOL_SETTINGS,"State/local tests",ALERT_SWITCH,"alert_state_test");
-        row(c,LV_SYMBOL_SETTINGS,"Test alerts",ALERT_SWITCH,"alert_test");
-        row(c,LV_SYMBOL_AUDIO,"Vibration",ALERT_SWITCH,"alert_vibration");
-        row(c,LV_SYMBOL_LIST,"Alert history",ALERT_HISTORY,NULL);break;
-    case BATTERY: {
-        live_fact(c, "Battery level", ":battery"); live_fact(c, "Status", ":charging"); break; }
-    case KEYS: row(c, LV_SYMBOL_HOME, "Shortcuts", SHORTCUTS, NULL); break;
-    case INPUT:
-        fact_row(c, "Language", "English");
-        row(c, LV_SYMBOL_KEYBOARD, "Predictive text", PREDICTIVE, "predictive_text"); break;
-    case SECURITY:                                         /* stock security_fragment.xml: Screen lock first */
-        row(c, LV_SYMBOL_EYE_CLOSE, "Screen lock", SCREEN_LOCK_ROW, NULL);
-        live_fact(c, "SIM", "sim_state");
-        row(c, LV_SYMBOL_SETTINGS, titles[SIM_LOCK], SIM_LOCK, NULL); break;
-    case SIM_LOCK:                                         /* stock sim_lock_settings.xml */
-        row(c, LV_SYMBOL_SETTINGS, "Lock SIM card", SIM_LOCK_SWITCH, NULL);
-        row(c, LV_SYMBOL_EDIT, "Change SIM PIN", SIM_PIN_CHANGE, NULL);
-        sim_lock_settings_query(); break;
-    case STORAGE:
-        live_fact(c, "Available", "storage_free"); live_fact(c, "Used", "storage_used"); live_fact(c, "Total", "storage_total"); break;
-    case SYSTEM:
-        row(c, LV_SYMBOL_SETTINGS, "Date & time", DATETIME, NULL);
-        row(c, LV_SYMBOL_POWER, "Power", POWER, NULL);
-        row(c, LV_SYMBOL_MINUS, "Minimal mode", MINIMAL, "minimal_mode"); break;
-    case MOBILE:      /* stock mobile_network_settings.xml: the two switches first (flip-mobiled reads them) */
-        row(c, LV_SYMBOL_DOWNLOAD, "Mobile data", MOBILE_DATA, "mobile_data");
-        row(c, LV_SYMBOL_GPS, "Roaming", ROAMING, "data_roaming");
-        /* only where this OS runs the phone's IMS itself, whose radio side publishes the registration (/run/flip-device/volte) */
-        if (plat_device_known("volte")) row(c, LV_SYMBOL_CALL, titles[HD_CALLING], HD_CALLING, NULL);
-        live_fact(c, "Carrier", "carrier"); live_fact(c, "Service", ":service");
-        live_fact(c, "Internet APN", "apn_default"); live_fact(c, "IMS APN", "apn_ims"); live_fact(c, "MMS APN", "apn_mms"); break;
-    case HD_CALLING: {
-        page_t *p = c->page; struct flip_calling chosen = flip_calling_load(settings_directory());
+    if (section == ROOT) { p->on_search = root_rows; root_rows(p); }
+    else if (section == HD_CALLING) {
+        struct flip_calling chosen = flip_calling_load(settings_directory());
         page_controls(p, true); p->searchable = false;
-        row(c, NULL, "Enable", HD_CALLING_ON, "volte");
-        calling_roaming = calling_choice(p, "Roaming Preference", "WiFi while Roaming\nCellular while Roaming", chosen.roaming);
-        row(c, NULL, "Automatic Connection", HD_CALLING_AUTOMATIC, "calling_automatic");
-        calling_connection = calling_choice(p, "Connection Preference", "WiFi Only\nCellular Only", chosen.connection);
-        calling_page_refresh(); break; }
-    case ABOUT:              /* stock tct_about_phone.xml: a list, each entry its own page (docs/ui/about-phone.md) */
-        live_fact(c, "My phone number", ":number"); identity_ask(IDENTITY_NUMBER);
-        row(c, LV_SYMBOL_CALL, titles[STATUS_INFO], STATUS_INFO, NULL);
-        row(c, LV_SYMBOL_SETTINGS, titles[HARDWARE_INFO], HARDWARE_INFO, NULL);
-        row(c, LV_SYMBOL_LIST, titles[SOFTWARE_INFO], SOFTWARE_INFO, NULL);
-        row(c, LV_SYMBOL_FILE, "Legal info", LEGAL_INFO, NULL);
-        row(c, LV_SYMBOL_FILE, titles[ELABEL], ELABEL, NULL); break;
-    case STATUS_INFO:        /* stock tct_device_info_status.xml (its IMEI SV is not asked: the modem refuses the query) */
-        live_fact(c, "IMEI", ":imei"); live_fact(c, "ICCID", ":iccid"); live_fact(c, "IMS registration state", ":ims");
-        identity_ask(IDENTITY_STATUS); break;
-    case MESSAGING:
-        /* stock Messaging settings (gflip_preferences.xml): its two multimedia rows, titles as stock, no summaries */
-        row(c, LV_SYMBOL_DOWNLOAD, "Auto-retrieve", MESSAGE_VIB, "mms_auto_retrieve");
-        row(c, LV_SYMBOL_DOWNLOAD, "Roaming auto-retrieve", MESSAGE_VIB, "mms_roaming_retrieve"); break;
-    case ELABEL: {           /* stock TctElabelInfoActivity (tct_elabel_info.xml; *#07# too), in its order: docs/ui/regulatory.md */
-        static const char *const facts_shown[][2] = {{"Model number", ":model"}, {"Date of Manufacture", ":manufactured"},
-            {"CU reference", ":cu_reference"}, {"Bluetooth Declaration ID", ":bt_declaration"}, {"FCC ID", ":fcc_id"},
-            {"Serial number", ":serial"}, {"IMEI", ":imei"}, {"Canada IC", ":canada_ic"},
-            {"Hearing aid rating", ":hac"}, {"SAR, head", ":sar_head"}, {"SAR, body", ":sar_body"}, {"FCC part 15", ":part15"}};
-        for (unsigned i = 0; i < sizeof facts_shown / sizeof *facts_shown; i++) live_fact(c, facts_shown[i][0], facts_shown[i][1]);
+        for (const struct entry *e = entries; e < entries + ENTRIES; e++) if (e->section == section) {
+            if (e->action) row(c, e, false);
+            else if (!calling_roaming) calling_roaming = calling_choice(p, e->title, "WiFi while Roaming\nCellular while Roaming", chosen.roaming);
+            else calling_connection = calling_choice(p, e->title, "WiFi Only\nCellular Only", chosen.connection);
+        }
+        calling_page_refresh();
+    } else for (const struct entry *e = entries; e < entries + ENTRIES; e++) if (e->section == section && offered(e)) row(c, e, false);
+    switch (section) {
+    case SIM_LOCK: sim_lock_settings_query(); break;
+    case ABOUT: identity_ask(IDENTITY_NUMBER); break;
+    case STATUS_INFO: case SOFTWARE_INFO: identity_ask(IDENTITY_STATUS); break;
+    case ELABEL: {
         identity_ask(IDENTITY_LABEL);
         /* under the rows, stock's two pictograms (the hearing warning, the crossed-out bin), extracted from this phone's
          * own firmware at build time (tools/extract-regulatory.py); absent there, nothing stands in for them */
@@ -957,29 +1068,9 @@ static void open_section(int section)
         for (unsigned i = 0; i < 2; i++) {
             char path[512];
             snprintf(path, sizeof path, "%s/%s.bgra", directory ? directory : "/opt/android/media/regulatory", i ? "trash_can" : "audio_warning");
-            page_mark(c->page->list, path, 48);
+            page_mark(p->list, path, 48);
         }
-        c->page->sk_mid = "OK"; c->page->on_key = elabel_key; break; }
-    case HARDWARE_INFO:      /* stock tct_hardware_info.xml, in its order */
-        live_fact(c, "Model number", "?model"); live_fact(c, "Up time", "?uptime");
-        live_fact(c, "Wi-Fi MAC address", "?wifi_mac"); live_fact(c, "Bluetooth address", "?bt_address"); break;
-    case SOFTWARE_INFO:      /* stock tct_software_info.xml: the modem, the kernel, the system, the stock build under it */
-        live_fact(c, "Baseband version", ":baseband"); identity_ask(IDENTITY_STATUS);
-        live_fact(c, "Kernel version", "?kernel"); live_fact(c, "Software version", "?os_version");
-        live_fact(c, "Stock firmware", "?firmware"); break;
-    case USB:            /* what the cable carries; a phone without flip-usb has its one fixed use */
-        if (!usb_fact(USB_FILES)[0]) { fact_row(c, "USB", "USB networking"); break; }
-        row(c, LV_SYMBOL_DIRECTORY, "File transfer", USB_FILES, NULL);
-        if (minimal_mode()) break;
-        row(c, LV_SYMBOL_USB, "USB networking", USB_NETWORK, NULL);
-        row(c, LV_SYMBOL_USB, "USB tethering", USB_TETHERING, NULL); break;
-    case DATETIME:                                         /* stock order (date_time_prefs.xml) */
-        row(c, LV_SYMBOL_REFRESH, "Automatic date & time", AUTO_TIME, "auto_time");
-        row(c, LV_SYMBOL_EDIT, "Set date", SET_DATE, NULL);
-        row(c, LV_SYMBOL_EDIT, "Set time", SET_TIME, NULL);
-        row(c, LV_SYMBOL_REFRESH, "Automatic time zone", AUTO_ZONE, "auto_time_zone");
-        row(c, LV_SYMBOL_GPS, "Select time zone", ZONE, NULL);
-        row(c, LV_SYMBOL_SETTINGS, "Use 24-hour format", TIME_FORMAT, NULL); break;
+        p->sk_mid = "OK"; p->on_key = elabel_key; break; }
     default: break;
     }
     if (c->needs_facts) next_collect = 0;

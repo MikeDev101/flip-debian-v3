@@ -47,7 +47,7 @@ own defaults: SCO routing (voice/PCM), the NVRAM BD address, radio and TX-power 
    up the SCO link through BlueZ, and `flip-audiod` routes the call to `AUDIO_DEVICE_OUT_BLUETOOTH_SCO_HEADSET`
    with `BT_SCO=on`, `bt_wbs=on|off` (from the negotiated codec) and `bt_headset_nrec` (from `AT+NREC`), as the
    stock framework does. BlueALSA's own HFP stays disabled.
-4. **Pairing UI** (Settings > Bluetooth, shared components): device list with state, Pair (PIN/numeric
+4. **Pairing UI** (Settings > Bluetooth & USB, shared components): device list with state, Pair (PIN/numeric
    comparison confirmation), Connect/Disconnect, Forget, Rename; status-bar headset mark; volume keys act on the
    headset during a call. Modelled on stock Settings, to be mapped from the stock APK strings.
 

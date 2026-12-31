@@ -1,4 +1,4 @@
-"""Settings > Display > Appearance on the phone: Dark is chosen on the keypad, the phone's store says dark and the
+"""Settings > Display & Home > Appearance on the phone: Dark is chosen on the keypad, the phone's store says dark and the
 page really is dark (the screen is measured); then Light again, the store and the screen as before. Runs only from
 Light, and puts Light back if it stops in between."""
 import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
@@ -6,9 +6,9 @@ import time
 
 import journey as j
 
-MENU_SETTINGS, DISPLAY_ROW = j.digit("6"), 4
+MENU_SETTINGS, DISPLAY_ROW = j.digit("6"), 5
 THEME = "/etc/flip/theme"
-LEFT = "if this stopped with the phone dark: Settings > Display > Appearance > Light"
+LEFT = "if this stopped with the phone dark: Settings > Display & Home > Appearance > Light"
 
 
 def theme(phone):
@@ -32,7 +32,7 @@ def run(phone):
     light = j.page_shade(phone.screen())
     if light < 200:
         raise j.JourneyError("the Display page is not light although the store says light")
-    phone.publish("light", "Settings > Display, Light appearance")
+    phone.publish("light", "Settings > Display & Home, Light appearance")
     phone.keys(f"{j.DOWN}:400,{j.DOWN}:500")                       # Brightness, Screen timeout, Appearance
     try:
         choose(phone, j.DOWN, "Dark")

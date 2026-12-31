@@ -15,7 +15,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / "build/gui/flip-ui"
-ABOUT = "28,7,28:900," + ",".join(["108:120"] * 12) + ",28:900"     # Menu, Settings, its last row: About phone
+ABOUT = "28,7,28:900," + ",".join(["108:120"] * 8) + ",28:900"     # Menu, Settings, its last row: About phone
 DOWN, UP, OK, BACK = "108:300", "103:300", "28:1200", "158:900"
 LEGAL = ABOUT + "," + ",".join([DOWN] * 3) + "," + OK               # Status, Hardware, Software, Legal info
 WINDOW = 16384                                                       # PAGE_TEXT_WINDOW (build/gui/flipui.h)

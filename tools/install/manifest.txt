@@ -153,7 +153,7 @@ state /etc/flip/(brightness|theme|time_format|screen_timeout|volume|shortcuts|ca
 state /etc/flip/(auto_time|auto_time_zone) flip-ui Settings (build/gui/settings.c), read by flip-nitz
 state /etc/flip/setup_pending flip-firstboot marks first setup; flip-ui first_boot.c clears it on completion
 state /etc/flip/(flip_open_to_answer_call|any_key_to_answer_call|auto_answer_with_handsfree) flip-ui Call settings (build/gui/call_settings.c), read by the call screen
-state /etc/flip/(terminal_text_size|terminal_size) the Terminal text size: terminal_text_size by flip-ui (Options › Zoom, Settings › Display), terminal_size by the recovery console (flipterm)
+state /etc/flip/(terminal_text_size|terminal_size) the Terminal text size: terminal_text_size by flip-ui (Options › Zoom), terminal_size by the recovery console (flipterm)
 state /etc/flip/flight_mode flip-flight (airplane mode, written first, as stock Settings.Global airplane_mode_on)
 state /etc/flip/(autostart|airplane-resume)-(wifi|bt) radio-preference (usr/local/lib/flip), when Wi-Fi or Bluetooth is turned on or off
 state /etc/flip/audio_dev flip-audio (the ALSA device it found)

@@ -1,4 +1,4 @@
-"""Settings > Call settings on the phone, with the real network: what the screen shows is checked against
+"""Settings > Calls on the phone, with the real network: what the screen shows is checked against
 what the radio adapter answers (AT+FLIPSS over ssh), before and after each change, and every change is put back.
 - Call forwarding: the four rows read from the network in turn. If the network refuses, the screen must show
   "Network or SIM card error" and the journey ends there (a result, recorded: this carrier answers no call settings
@@ -13,7 +13,7 @@ import time
 
 import journey as j
 
-CALL_SETTINGS = f"{j.OK}:1500,{j.digit('6')}:400,{j.OK}:1500," + ",".join([f"{j.DOWN}:150"] * 11) + f",{j.OK}:1500"
+CALL_SETTINGS = f"{j.OK}:1500,{j.digit('6')}:400,{j.OK}:1500," + ",".join([f"{j.DOWN}:150"] * 2) + f",{j.OK}:1500"
 
 
 def network(phone, query):
@@ -47,8 +47,8 @@ def run(phone):
     phone.home()
     with phone.silent():
         phone.keys(CALL_SETTINGS)
-        phone.expect("Call settings", "Speed dial", "Call forwarding", "Additional settings")
-        phone.publish("call-settings", "Call settings")
+        phone.expect("Calls", "Speed dial", "Call forwarding")
+        phone.publish("call-settings", "Settings > Calls")
         phone.focus_option("Call forwarding")                       # by name: the rows above it change
         phone.keys(f"{j.OK}:1500")
         deadline = time.monotonic() + 200
@@ -102,7 +102,7 @@ def run(phone):
             phone.steps.append("call waiting: the network refuses the query")
             return
         phone.keys(CALL_SETTINGS)
-        phone.focus_option("Additional settings")
+        phone.focus_option("Call waiting")
         phone.keys(f"{j.OK}:2000")
         phone.expect("Call waiting", timeout=120)
         phone.expect_focus("Call waiting", timeout=120)

@@ -1,5 +1,5 @@
 """A live speed-dial call: a contact "Test" with the far end's number (typed from its private file,
-never printed) is made in Contacts; Settings > Call settings > Speed dial gives it key 9 (only when 9 is free: the
+never printed) is made in Contacts; Settings > Calls > Speed dial gives it key 9 (only when 9 is free: the
 person's keys are read with `flip-contacts speed` and left alone; an occupied tile opens Options, not the contact
 list, and the journey stops there with nothing changed); holding 9 on Home calls it; the far end answers and the call
 connects; the far end hangs up. Then, whatever happened: key 9 is removed (Options > Remove), the contact deleted, the
@@ -30,12 +30,12 @@ def mine(phone):
 
 
 def speed_grid(phone):
-    """Settings > Call settings > Speed dial, the focus moved from key 2 to key 9 (three columns: down, down, right)."""
+    """Settings > Calls > Speed dial, the focus moved from key 2 to key 9 (three columns: down, down, right)."""
     phone.open_app("Settings")
-    phone.keys(",".join(f"{j.digit(c)}:300" for c in "225") + f",{j.digit('5')}:1200")   # "call" typed: Call settings
-    phone.expect("Call settings")
+    phone.keys(",".join(f"{j.digit(c)}:300" for c in "225") + f",{j.digit('5')}:1200")   # "call" typed: Calls comes first
+    phone.expect("Calls")
     phone.keys(f"{j.OK}:1500")
-    phone.expect("Call settings", "Speed dial")
+    phone.expect("Calls", "Speed dial")
     phone.focus_option("Speed dial")
     phone.keys(f"{j.OK}:1500")
     phone.expect("Speed dial", "Select")

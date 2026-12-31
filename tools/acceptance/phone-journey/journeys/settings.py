@@ -6,20 +6,17 @@ import journey as j
 MENU_SETTINGS = j.digit("6")
 # the root list in order (build/gui/settings.c open_section ROOT), with words only that section shows
 SECTIONS = (("Network", ("Airplane mode", "Wi-Fi", "Mobile network")),
-            ("Connected devices", ("Bluetooth", "Pair new device", "USB")),
-            ("Notifications", ("Emergency alerts", "Message previews", "lock screen")),
-            ("Sound & vibration", ("Volume", "Ringtone", "Message tone", "Call vibration")),
-            ("Display", ("Brightness", "Screen timeout", "Appearance")),
-            ("Battery", ("Battery level", "Status")),
-            ("Shortcuts", ("Shortcuts",)),              # empty or not: the person's own
-            ("Language & input", ("Language", "English", "Predictive text")),
-            ("Security", ("Screen lock",)),
-            ("Storage", ("Available", "Used", "Total")),
-            ("System", ("Date & time", "Power")),
-            ("Call settings", ("Answer options", "Speed dial", "Call forwarding")),   # since 2026-11-23 (settings.c)
+            ("Bluetooth & USB", ("Bluetooth", "Pair new device", "Saved devices")),
+            ("Calls", ("Answer options", "Speed dial", "Blocked calls", "Call forwarding")),
+            ("Sound & vibration", ("Volume", "Ringtone", "Call vibration", "Message tone")),
+            ("Notifications", ("lock screen", "Sensitive notifications", "Message previews", "Emergency alerts")),
+            ("Display & Home", ("Brightness", "Screen timeout", "Appearance")),
+            ("Security", ("Screen lock", "SIM lock")),
+            ("System", ("Date & time", "Predictive text", "Battery", "Storage")),
             ("About phone", ("My phone number", "Status", "Hardware information", "Software information")))
-# sections kept in the gallery: not the root or Network (the Wi-Fi name, the carrier), not Call settings (Speed dial holds contacts)
-PUBLIC = ("Notifications", "Sound & vibration", "Display", "Battery", "Language & input", "Security", "Storage", "System")
+SOUND, SYSTEM = 3, 7
+# sections kept in the gallery: not Network (the Wi-Fi name, the carrier)
+PUBLIC = ("Calls", "Notifications", "Sound & vibration", "Display & Home", "Security", "System")
 TIME_FORMAT = "/etc/flip/time_format"
 
 
@@ -28,6 +25,13 @@ def open_settings(phone, downs):
     phone.keys(f"{j.OK}:1500,{MENU_SETTINGS}:600,{j.OK}:2000")
     phone.expect("Settings", "Open", "Back")
     phone.keys(",".join([f"{j.DOWN}:250"] * downs) + f",{j.OK}:2000" if downs else f"{j.OK}:2000")
+
+
+def open_system_page(phone, name):
+    """A page of Settings > System, by its row."""
+    open_settings(phone, SYSTEM)
+    phone.focus_option(name)
+    phone.keys(f"{j.OK}:1800")
 
 
 def run(phone):
@@ -40,7 +44,7 @@ def run(phone):
             phone.publish("-".join(title.replace("&", " ").lower().split()), f"Settings > {title}")
 
     # Sound & vibration: each row does its thing from here (they were under Notifications until 2026-11-20)
-    open_settings(phone, 3)
+    open_settings(phone, SOUND)
     phone.expect("Sound", "vibration", "Volume", "Ringtone", "Open")
     phone.keys(f"{j.OK}:2000")                                     # Volume: the volume control
     phone.expect("Volume", "Test", "Back", absent=("Ringtone",))
@@ -48,7 +52,7 @@ def run(phone):
     phone.expect_focus("Ringtone")
     phone.keys(f"{j.OK}:2000")                                     # Ringtone: the picker; left without choosing
     phone.expect("Ringtone", "Off", "Select", "Back")
-    phone.keys(f"{j.BACK}:1500,{j.DOWN}:300,{j.DOWN}:400")
+    phone.keys(f"{j.BACK}:1500,{j.DOWN}:400")
     phone.expect_focus("Call vibration")
     switch = phone.setting("call_vibration")
     was = (switch[1].strip() if switch else b"1")
@@ -91,9 +95,28 @@ def run(phone):
     phone.expect_focus("Roaming")
     phone.keys(f"{j.BACK}:1200")
 
-    # System > Power: read only (no row is pressed)
-    open_settings(phone, 10)
-    phone.expect("System", "Date & time", "Power")
+    # The main list's search reaches the rows of every page: "vib" lists Call vibration with its page; OK shows the
+    # switch there, focused, and does not change it. Back is the search again.
+    phone.home()
+    phone.keys(f"{j.OK}:1500,{MENU_SETTINGS}:600,{j.OK}:2000," + f"{j.digit('8')}:300,{j.digit('4')}:300,{j.digit('2')}:1200")
+    phone.expect("Search", "Sound", "Call vibration", "Emergency alerts", "Erase", absent=("Network",))
+    phone.publish("search-pages", "Settings: a search finds the rows of every page")
+    phone.focus_option("Call vibration", limit=4)
+    phone.keys(f"{j.OK}:1800")
+    phone.expect("Volume", "Call vibration", "Change", "Back")
+    phone.expect_focus("Call vibration")
+    if phone.setting("call_vibration")[1].strip() != was:
+        raise j.JourneyError("opening Call vibration from the search changed it")
+    phone.keys(f"{j.BACK}:1200")
+    phone.expect("Search", "Call vibration")
+
+    # System > Battery and Storage: facts only; System > Power: read only (no row is pressed)
+    for name, rows in (("Battery", ("Battery level", "Status")), ("Storage", ("Available", "Used", "Total"))):
+        open_system_page(phone, name)
+        phone.expect(name, *rows, "Back")
+        phone.publish(name.lower(), f"Settings > System > {name}")
+    open_settings(phone, SYSTEM)
+    phone.expect("System", "Date & time")
     phone.focus_option("Power")
     phone.keys(f"{j.OK}:1800")
     phone.expect("Power", "Screen off", "Restart", "Power off", "Select", absent=("Restart interface", "Reboot"))
@@ -103,8 +126,8 @@ def run(phone):
     before = phone.ssh(f"[ -e {TIME_FORMAT} ] && cat {TIME_FORMAT} || echo 12").strip()   # none yet: 12 (shell.c)
     if before not in ("12", "24"):
         raise j.JourneyError("the time format setting holds neither 12 nor 24")
-    open_settings(phone, 10)                                       # System
-    phone.expect("System", "Date & time", "Power")
+    open_settings(phone, SYSTEM)
+    phone.expect("System", "Date & time")
     phone.keys(f"{j.OK}:2000")
     phone.expect("Date", "time", "Automatic date", "Set date", "Change")
     phone.publish("date-time", "Settings > System > Date & time")

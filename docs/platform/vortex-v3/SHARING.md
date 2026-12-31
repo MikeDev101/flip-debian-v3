@@ -11,7 +11,7 @@ route is. It needs the packages `nftables` and `dnsmasq-base`.
 - `/etc/nftables.conf` (`nftables.service`, loaded before the network): what the devices may reach. An interface is
   named once, in the set `shared` (`ap0`, `usb0`, `btnap0`); it need not exist. Allowed: DHCP, DNS, ping, the internet. Refused:
   everything else on the phone, SSH included, and devices of one shared interface reaching the other's. The set `reachable` lifts that for the phone itself: `usb0` while
-  Settings > USB > USB networking is on ([USB.md](USB.md)). The phone
+  Settings > Network > Hotspot & tethering > USB networking is on ([USB.md](USB.md)). The phone
   forwards nothing else. TCP segments are cut to the outgoing interface's MTU.
 - `/etc/NetworkManager/dnsmasq-shared.d/10-vortex.conf`: tells Android devices that the connection is metered.
 - `vortex_nm.shared_ip()`: the address sections of such a profile, on a network no interface of the phone overlaps
@@ -19,7 +19,7 @@ route is. It needs the packages `nftables` and `dnsmasq-base`.
 
 ## The hotspot
 `flip-hotspot` keeps the TCL phones' verbs and output (`tools/platform/hotspot/flip_hotspot.py`, whose settings code it
-uses), so Settings > Hotspot is unchanged. `flip-hotspot.service` runs `serve` while it is on and `teardown` after it,
+uses), so Settings > Network > Hotspot & tethering is unchanged. `flip-hotspot.service` runs `serve` while it is on and `teardown` after it,
 also after a kill. `serve` waits for `wpa_supplicant`'s events and looks once a minute whether the access point and
 mobile data are there.
 

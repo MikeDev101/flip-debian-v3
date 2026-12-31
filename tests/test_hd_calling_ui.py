@@ -1,4 +1,4 @@
-"""HD Calling on the Mobile network page (settings.c, tools/platform/calling/flip_calling.h) and the status bar beside
+"""HD Calling on the Calls page (settings.c, tools/platform/calling/flip_calling.h) and the status bar beside
 it: what a phone with the older setting opens with, what each key stores, the greyed Connection Preference, the row's
 status, and the marks that follow mobile data, roaming and the Wi-Fi signal. The real ARM interface."""
 import json
@@ -12,7 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / "build/gui/flip-ui"
-ROW = "28,7,28,28,108,108,108,28:900,108,108:300"        # Menu, Settings, Network, Mobile network, its HD Calling row
+ROW = "28,7,28,108,108,28:900,0:300"                     # Menu, Settings, Calls, its first row: HD Calling
 PAGE = ROW + ",28:600"
 DOWN, OK = ",108:300", ",28:500"
 

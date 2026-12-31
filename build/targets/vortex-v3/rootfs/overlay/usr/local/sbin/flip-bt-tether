@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Settings > Connected devices > Bluetooth tethering on the Vortex V3: paired devices use the phone's internet.
+"""Settings > Network > Hotspot & tethering > Bluetooth tethering on the Vortex V3: paired devices use the phone's internet.
   flip-bt-tether set on | off      exit 0 done, 1 failed
 It is the bridge btnap0, which NetworkManager makes and gives to BlueZ as the phone's network access point (NAP): there
 while tethering is on. The sharing is that of the hotspot and of USB tethering (vortex_nm.shared_ip,
