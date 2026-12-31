@@ -159,8 +159,9 @@ static int voice_socket(int codec, bool listening)
 	struct sockaddr_un where = {.sun_family = AF_UNIX};
 	snprintf(where.sun_path, sizeof where.sun_path, "%s/%s", getenv("FLIP_HFP_SCO_DIR"), listening ? "phone" : codec == MSBC ? "headset-wb" : "headset-nb");
 	int fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+	const struct sockaddr *other = (struct sockaddr *)&where; socklen_t length = sizeof where;
 	if (listening) unlink(where.sun_path);
-	const struct sockaddr *own = (struct sockaddr *)&where, *other = own; socklen_t length = sizeof where;
+	if (fd >= 0 && listening && bind(fd, other, length)) { close(fd); return -1; }
 #else
 	struct sco_address any = {.family = AF_BLUETOOTH}, peer = any;
 	unsigned v[6];
@@ -168,10 +169,15 @@ static int voice_socket(int codec, bool listening)
 	for (int i = 0; i < 6; i++) peer.address[i] = (unsigned char)v[i];
 	int fd = socket(AF_BLUETOOTH, SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK, PROTO_SCO), on = 1;
 	const struct sockaddr *own = (struct sockaddr *)&any, *other = (struct sockaddr *)&peer; socklen_t length = sizeof any;
-	if (fd >= 0 && listening && setsockopt(fd, SOL_BLUETOOTH, OPTION_DEFER, &on, sizeof on)) { close(fd); return -1; }
-	if (fd >= 0 && !listening && bind(fd, own, length)) { close(fd); return -1; }
+	/* the kernel takes "defer" only of a socket that is bound (sco_sock_setsockopt) */
+	if (fd >= 0 && (bind(fd, own, length) || (listening && setsockopt(fd, SOL_BLUETOOTH, OPTION_DEFER, &on, sizeof on)))) {
+		int error = errno;
+		close(fd);
+		errno = error;
+		return -1;
+	}
 #endif
-	if (fd >= 0 && voice_codec(fd, codec) && (listening ? !bind(fd, own, length) && !listen(fd, 1) :
+	if (fd >= 0 && voice_codec(fd, codec) && (listening ? !listen(fd, 1) :
 	    !connect(fd, other, length) || errno == EINPROGRESS)) return fd;
 	int error = errno;
 	if (fd >= 0) close(fd);

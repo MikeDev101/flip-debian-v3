@@ -74,6 +74,8 @@ def restart_users(changed):
     have their own steps."""
     programs = [name for name in changed if name.startswith(("/usr/local/bin/", "/usr/local/sbin/", "/usr/bin/", "/usr/sbin/"))
                 and name != GADGET]
+    if "/etc/asound.conf" in changed:                # alsa-lib reads it once: the audio service kept the old one (2026-12-30)
+        programs.append("/usr/local/sbin/flip-audiod")
     if not programs:
         return ":"
     patterns = " ".join("-e %s" % shlex.quote(name) for name in programs)

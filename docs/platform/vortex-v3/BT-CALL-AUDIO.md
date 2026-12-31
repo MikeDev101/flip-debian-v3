@@ -1,7 +1,6 @@
 # Vortex V3: calls on a Bluetooth headset or in a car
 
-State 2026-12-30: **installed on the phone, not yet tried with a headset or a call there.** Whether the modem and the Bluetooth
-chip exchange the voice as stock's files say is only seen in a real call (Risks, Acceptance).
+State 2026-12-30: **installed on the phone; the owner hears calls on a WH-1000XM5.** Its microphone is not checked yet; the rest of the acceptance list is open.
 
 ## How stock carries it (offline, the Vortex's own audio.primary.mt6739.so)
 

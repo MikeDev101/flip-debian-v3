@@ -11,6 +11,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class Backend(unittest.TestCase):
+    def test_every_sound_reaches_a_headset_in_one_format(self):
+        """Without it BlueALSA sets the link up again for a mono sound, and leaves it in mono (2026-12-30)."""
+        shipped = Path(__file__).resolve().parent.parent / "build/targets/vortex-v3/rootfs/overlay/etc/asound.conf"
+        slave = shipped.read_text().split("pcm.flip_bt {", 1)[1].split("\n}", 1)[0]
+        self.assertRegex(slave, r"channels 2\n")
+        self.assertRegex(slave, r"rate 48000\n")
+
     def test_the_amplifier_is_switched_rarely_and_in_silence(self):
         with tempfile.TemporaryDirectory() as work:
             binary, card, config = Path(work, "test"), Path(work, "card.raw"), Path(work, "asound.conf")
