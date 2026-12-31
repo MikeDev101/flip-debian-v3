@@ -58,6 +58,7 @@ boot() {   # LOG: start it and wait for SSH
 	for _ in $(seq 100); do
 		kill -0 $machine 2>/dev/null || break
 		guest true 2>/dev/null && return 0
+		! grep -q 'VORTEX_HANDOFF: Debian handoff failed' "$1" || { echo "the recovery refused the root filesystem"; break; }
 		sleep 3
 	done
 	tail -80 "$1"; echo "FAIL: no SSH"; exit 1
