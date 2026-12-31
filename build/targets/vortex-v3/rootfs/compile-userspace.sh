@@ -32,6 +32,8 @@ tools=../tools
 	$tools/platform/bt-pairing-agent/flip_bt_pair.c $tools/platform/bt-pairing-agent/dbus_wire.c
 "$cc" -std=c11 -static -Os -s -Wall -Wextra -Werror -o "$out/flip-bt-receive" \
 	$tools/platform/bt-receive/flip_bt_receive.c $tools/platform/bt-pairing-agent/dbus_wire.c
+"$cc" -std=c11 -static -Os -s -Wall -Wextra -Werror -o "$out/flip-hfp" \
+	$tools/platform/bt-audio/flip_hfp.c $tools/platform/bt-audio/hfp_ag.c $tools/platform/bt-pairing-agent/dbus_wire.c
 "$cc" -std=c11 -static -Os -s -Wall -Wextra -Werror -o "$out/flip-mm-status" \
 	$tools/platform/modem-status/flip_mm_status.c $tools/platform/bt-pairing-agent/dbus_wire.c
 # Camera: the lifecycle owner on its Linux (V4L2) producer, which processes the raw frames and writes the JPEGs

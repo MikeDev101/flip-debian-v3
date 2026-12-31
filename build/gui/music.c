@@ -88,6 +88,7 @@ static void station_says(const char *title)
     snprintf(station_title, sizeof station_title, "%.*s", (int)sizeof station_title - 1, title);
     now_refresh(); music_rows_refresh();
     if (plat_lid_closed()) outer_draw();
+    bt_player_changed();
 }
 static void stream_lines(void)
 {
@@ -330,6 +331,7 @@ static void now_changed(void)
     shell_set_media_mark(music_playing());
     if (plat_lid_closed()) outer_draw();
     now_refresh(); music_rows_refresh(); lists_refresh(false);
+    bt_player_changed();
 }
 static void fx_changed(void *context)
 {
@@ -1136,6 +1138,17 @@ static void now_toggle(void)
     closed_pause = plat_lid_closed() && now_active();
     if (now_web()) web_media_do(now_active() ? FWEB_MEDIA_PAUSE : FWEB_MEDIA_PLAY); else music_toggle(&player);
 }
+bool music_now(struct music_now *now)
+{
+    *now = (struct music_now){.plays = now_active()};
+    if (!now_any()) return false;
+    char title[256];
+    snprintf(now->title, sizeof now->title, "%s", current_title(title, sizeof title));
+    snprintf(now->by, sizeof now->by, "%s", current_by());
+    if (!now_web() && !music_live(&player)) { now->length_ms = player.duration_ms; now->position_ms = music_position(&player); }
+    return true;
+}
+void music_step_to(bool plays) { if (now_any() && now_active() != plays) now_toggle(); }
 void music_step(bool next)
 {
     if (now_web()) { if (next ? now_web()->next : now_web()->previous) web_media_do(next ? FWEB_MEDIA_NEXT : FWEB_MEDIA_PREVIOUS); }

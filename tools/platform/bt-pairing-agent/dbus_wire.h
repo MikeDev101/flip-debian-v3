@@ -12,6 +12,7 @@
 
 #define DBUS_MAX_MSG_SIZE 65536u
 #define DBUS_RX_CAP       131072u
+#define DBUS_FDS_CAP      16u
 
 enum dbus_msg_type {
 	DBUS_TYPE_INVALID       = 0,
@@ -44,6 +45,7 @@ struct dbus_msg {
 	size_t      body_base_offset; /* offset of body within wire message (multiple of 8) */
 	uint8_t     raw[DBUS_MAX_MSG_SIZE];
 	size_t      raw_len;
+	int         passed_fd;  /* the one descriptor that came with it, now the receiver's to close; -1: none */
 };
 
 struct dbus_reader {
@@ -67,9 +69,14 @@ struct dbus_conn {
 	size_t   rx_len;
 	bool     eof;
 	bool     protocol_error;
+	bool     takes_fds;     /* dbus_conn_open_fds(); otherwise a message with descriptors is an error */
+	int      fds[DBUS_FDS_CAP];
+	size_t   fd_count;
 };
 
 int  dbus_conn_open(struct dbus_conn *c, const char *bus_address, int timeout_ms);
+/* The same, and messages may bring a file descriptor (BlueZ's Profile1.NewConnection). */
+int  dbus_conn_open_fds(struct dbus_conn *c, const char *bus_address, int timeout_ms);
 void dbus_conn_close(struct dbus_conn *c);
 
 /* Non-blocking socket fill + frame extraction.
@@ -87,6 +94,7 @@ int  dbus_conn_call_sync(struct dbus_conn *c, struct dbus_writer *req, int timeo
 			 size_t *deferred_count, size_t deferred_cap);
 
 /* Message builders */
+/* A method call to DEST; without one (NULL) a signal. */
 void dbus_build_method_call_begin(struct dbus_writer *w, uint8_t flags,
 				  const char *dest, const char *path,
 				  const char *iface, const char *member,

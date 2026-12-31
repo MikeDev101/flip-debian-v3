@@ -6,8 +6,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { AG_3WAY = 1, AG_ECNR = 2, AG_REJECT = 32, AG_ECS = 64, AG_EXT_ERR = 256, AG_CODEC_NEG = 512 };
+enum { AG_3WAY = 1, AG_ECNR = 2, AG_REJECT = 32, AG_ECS = 64, AG_EXT_ERR = 256, AG_CODEC_NEG = 512, AG_HF_IND = 1024 };
 enum { HF_3WAY = 2, HF_REMOTE_VOL = 16, HF_CODEC_NEG = 128 };
+enum { HF_IND_BATTERY = 2 };                        /* the assigned number of the battery level indicator */
 static const char *const IND_NAMES[7] = { "call", "callsetup", "service", "signal", "roam", "battchg", "callheld" };
 static const char *const IND_RANGES[7] = { "(0,1)", "(0-3)", "(0,1)", "(0-5)", "(0,1)", "(0-5)", "(0-2)" };
 
@@ -22,7 +23,16 @@ static void error(struct hfp_ag *ag, int cme)
     char b[32];
     if (ag->cmee) { snprintf(b, sizeof b, "+CME ERROR: %d", cme); put(ag, b); } else put(ag, "ERROR");
 }
-static void reply(struct hfp_ag *ag, int result) { if (result) error(ag, result); else ok(ag); }
+static void reply(struct hfp_ag *ag, int result)
+{
+    if (result == HFP_LATER) ag->waiting = 1; else if (result) error(ag, result); else ok(ag);
+}
+void hfp_ag_answer(struct hfp_ag *ag, int result)
+{
+    if (!ag->waiting) return;
+    ag->waiting = 0;
+    reply(ag, result);
+}
 static int act(struct hfp_ag *ag, enum hfp_action what, int value, const char *number)
 {
     return ag->ops->action(ag->ctx, what, value, number);
@@ -32,7 +42,7 @@ void hfp_ag_init(struct hfp_ag *ag, const struct hfp_ag_ops *ops, void *ctx, int
 {
     memset(ag, 0, sizeof *ag);
     ag->ops = ops; ag->ctx = ctx; ag->three_way = three_way;
-    ag->ag_features = AG_ECNR | AG_REJECT | AG_ECS | AG_EXT_ERR | (three_way ? AG_3WAY : 0) | (msbc ? AG_CODEC_NEG : 0);
+    ag->ag_features = AG_ECNR | AG_REJECT | AG_ECS | AG_EXT_ERR | AG_HF_IND | (three_way ? AG_3WAY : 0) | (msbc ? AG_CODEC_NEG : 0);
     ag->ind_active = 0x7f; ag->nrec = 1;
 }
 
@@ -59,6 +69,14 @@ static void ciev(struct hfp_ag *ag, int which, int value)
 }
 
 static int number_type(const char *n) { return n[0] == '+' ? 145 : 129; }
+/* "NUMBER",TYPE and what stands between it and the name the phone knows for it, when it knows one. */
+static void put_caller(struct hfp_ag *ag, const char *result, const struct hfp_call *call, const char *between)
+{
+    char b[160];
+    int n = snprintf(b, sizeof b, "%s: \"%s\",%d", result, call->number, number_type(call->number));
+    if (call->name[0]) snprintf(b + n, sizeof b - (size_t)n, "%s\"%s\"", between, call->name);
+    put(ag, b);
+}
 
 void hfp_ag_calls(struct hfp_ag *ag, const struct hfp_call *calls, int n)
 {
@@ -67,7 +85,11 @@ void hfp_ag_calls(struct hfp_ag *ag, const struct hfp_call *calls, int n)
     int had_waiting = has_call(ag, HFP_WAITING);
     if (n) memcpy(ag->calls, calls, sizeof *calls * (size_t)n);
     ag->ncalls = n;
-    for (int i = 0; i < n; i++) ag->calls[i].number[sizeof ag->calls[i].number - 1] = 0;
+    for (int i = 0; i < n; i++) {
+        struct hfp_call *k = &ag->calls[i];
+        k->number[sizeof k->number - 1] = k->name[sizeof k->name - 1] = 0;
+        for (char *c = k->name; *c; c++) if ((unsigned char)*c < 32 || *c == 127 || *c == '"') *c = ' ';   /* one quoted field */
+    }
     int v[3]; derive(ag, v);
     /* A call that connects is reported before its setup ends; a call that ends is reported last. */
     if (v[0]) ciev(ag, IND_CALL, 1);
@@ -76,10 +98,7 @@ void hfp_ag_calls(struct hfp_ag *ag, const struct hfp_call *calls, int n)
     if (!v[0]) ciev(ag, IND_CALL, 0);
     if (!had_waiting && ag->slc && ag->ccwa)
         for (int i = 0; i < n; i++)
-            if (ag->calls[i].state == HFP_WAITING) {
-                char b[80]; snprintf(b, sizeof b, "+CCWA: \"%s\",%d", ag->calls[i].number, number_type(ag->calls[i].number));
-                put(ag, b);
-            }
+            if (ag->calls[i].state == HFP_WAITING) put_caller(ag, "+CCWA", &ag->calls[i], ",1,");       /* class 1: voice */
 }
 
 void hfp_ag_network(struct hfp_ag *ag, int service, int signal, int roaming, const char *name)
@@ -97,10 +116,7 @@ void hfp_ag_ring_tick(struct hfp_ag *ag)
     for (int i = 0; i < ag->ncalls; i++)
         if (ag->calls[i].state == HFP_INCOMING) {
             put(ag, "RING");
-            if (ag->clip && ag->calls[i].number[0]) {
-                char b[80]; snprintf(b, sizeof b, "+CLIP: \"%s\",%d", ag->calls[i].number, number_type(ag->calls[i].number));
-                put(ag, b);
-            }
+            if (ag->clip && ag->calls[i].number[0]) put_caller(ag, "+CLIP", &ag->calls[i], ",,,");       /* no subaddress */
             return;
         }
 }
@@ -124,6 +140,23 @@ int hfp_ag_audio_connect(struct hfp_ag *ag)
         return 0;
     }
     return act(ag, HFP_DO_AUDIO_CONNECT, ag->codec ? ag->codec : 1, NULL);
+}
+
+void hfp_ag_narrow_band(struct hfp_ag *ag) { ag->hf_msbc = 0; ag->codec = ag->pending_codec = 0; }
+
+/* The headset's own battery, 0..100, from whichever of the four ways it uses. */
+static void headset_battery(struct hfp_ag *ag, int percent)
+{
+    act(ag, HFP_DO_HEADSET_BATTERY, percent < 0 ? 0 : percent > 100 ? 100 : percent, NULL);
+}
+/* Apple's AT+IPHONEACCEV=<count>,<key>,<value>,...: key 1 is the battery, 0..9 for ten steps. */
+static void accessory_event(struct hfp_ag *ag, const char *s)
+{
+    int count, used, key, value;
+    if (sscanf(s, "%d%n", &count, &used) != 1) { error(ag, 4); return; }
+    for (s += used; count-- > 0 && sscanf(s, ",%d,%d%n", &key, &value, &used) == 2; s += used)
+        if (key == 1 && value >= 0 && value <= 9) headset_battery(ag, (value + 1) * 10);
+    ok(ag);
 }
 
 static int valid_number(const char *s)
@@ -158,7 +191,9 @@ static void command(struct hfp_ag *ag, char *c)
         for (char *t = strtok(c + 7, ","); t; t = strtok(NULL, ","))
             if (parse_int(t, 0, 255, &v)) { cvsd |= v == 1; ag->hf_msbc |= v == 2; }
         if (!cvsd) { error(ag, 4); return; }                  /* CVSD is mandatory */
-        ag->codec = 0; ok(ag);
+        int again = ag->pending_codec;                        /* the headset refuses the codec offered: offer another */
+        ag->codec = ag->pending_codec = 0; ok(ag);
+        if (again) hfp_ag_audio_connect(ag);
     } else if (!strcmp(c, "AT+CIND=?")) {
         int n = snprintf(b, sizeof b, "+CIND: ");
         for (int i = 0; i < 7; i++) n += snprintf(b + n, sizeof b - (size_t)n, "%s(\"%s\",%s)", i ? "," : "", IND_NAMES[i], IND_RANGES[i]);
@@ -174,11 +209,30 @@ static void command(struct hfp_ag *ag, char *c)
         if (ag->events) maybe_slc(ag);
     } else if (!strcmp(c, "AT+CHLD=?")) {
         if (!ag->three_way) { error(ag, 4); return; }
-        put(ag, "+CHLD: (0,1,2,3)"); ok(ag); ag->slc = 1;
+        put(ag, "+CHLD: (0,1,2)"); ok(ag); ag->slc = 1;
+    } else if (!strcmp(c, "AT+BIND=?")) {
+        put(ag, "+BIND: (2)"); ok(ag);
+    } else if (!strcmp(c, "AT+BIND?")) {
+        put(ag, "+BIND: 2,1"); ok(ag);
+    } else if (!strncmp(c, "AT+BIND=", 8)) {
+        ok(ag);                                    /* the headset's list; of it only the battery is used */
+    } else if (!strncmp(c, "AT+BIEV=", 8)) {
+        int which;
+        if (sscanf(c + 8, "%d,%d", &which, &v) != 2 || which != HF_IND_BATTERY || v < 0 || v > 100) { error(ag, 4); return; }
+        headset_battery(ag, v); ok(ag);
+    } else if (!strncmp(c, "AT+XAPL=", 8)) {
+        put(ag, "+XAPL=iPhone,2"); ok(ag);         /* 2: battery reports are wanted; headsets send them to this name only */
+    } else if (!strncmp(c, "AT+IPHONEACCEV=", 15)) {
+        accessory_event(ag, c + 15);
+    } else if (!strncmp(c, "AT+XEVENT=", 10)) {
+        int level, levels;                         /* Plantronics: BATTERY,<level>,<levels>,... */
+        if (sscanf(c + 10, "BATTERY,%d,%d", &level, &levels) == 2 && levels > 1 && level >= 0 && level < levels)
+            headset_battery(ag, level * 100 / (levels - 1));
+        ok(ag);
     } else if (!ag->slc) {
         error(ag, 3);                              /* nothing else before the service level connection */
     } else if (!strncmp(c, "AT+CHLD=", 8)) {
-        if (!ag->three_way || !parse_int(c + 8, 0, 4, &v)) { error(ag, 4); return; }
+        if (!ag->three_way || !parse_int(c + 8, 0, 2, &v)) { error(ag, 4); return; }
         reply(ag, act(ag, HFP_DO_CHLD, v, NULL));
     } else if (!strcmp(c, "ATA") || !strcmp(c, "AT+CKPD=200")) {
         if (has_call(ag, HFP_INCOMING)) reply(ag, act(ag, HFP_DO_ANSWER, 0, NULL));
@@ -243,9 +297,10 @@ static void command(struct hfp_ag *ag, char *c)
     }
 }
 
-void hfp_ag_input(struct hfp_ag *ag, const char *bytes, size_t len)
+size_t hfp_ag_input(struct hfp_ag *ag, const char *bytes, size_t len)
 {
-    for (size_t i = 0; i < len; i++) {
+    size_t i = 0;
+    for (; i < len && !ag->waiting; i++) {
         char ch = bytes[i];
         if (ch == '\r' || ch == '\n') {
             if (ag->overflow) error(ag, 4);
@@ -254,4 +309,5 @@ void hfp_ag_input(struct hfp_ag *ag, const char *bytes, size_t len)
         } else if (ag->used + 1 < sizeof ag->line) ag->line[ag->used++] = ch;
         else ag->overflow = 1;
     }
+    return i;
 }

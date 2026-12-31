@@ -39,6 +39,7 @@
 #include <sys/mman.h>
 #include <sys/epoll.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/timerfd.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -267,6 +268,41 @@ bool plat_watch_fd_events(int fd,short events,plat_fd_cb callback,void *user)
 	return true;
 }
 bool plat_watch_fd(int fd,plat_fd_cb callback,void *user) {return plat_watch_fd_events(fd,POLLIN,callback,user);}
+void plat_listen(const char *name, const char *test_path, plat_fd_cb arriving)
+{
+	struct sockaddr_un address = {.sun_family = AF_UNIX};
+	const char *test = getenv("FLIPUI_MOCK") ? getenv(test_path) : NULL;
+	if (getenv("FLIPUI_MOCK") && !test) return;
+	if (snprintf(address.sun_path, sizeof address.sun_path, "%s%s", test ? test : "/run/flip-ui/", test ? "" : name) >= (int)sizeof address.sun_path) return;
+	unlink(address.sun_path);
+	int listener = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+	if (listener < 0 || bind(listener, (struct sockaddr *)&address, sizeof address) || chmod(address.sun_path, 0600) ||
+	    listen(listener, 4) || !plat_watch_fd(listener, arriving, NULL)) {
+		fprintf(stderr, "flip-ui: %s cannot be listened to: %m\n", name);
+		if (listener >= 0) close(listener);
+	}
+}
+bool plat_read_texts(const int *connection, void (*said)(char *text))
+{
+	int fd = *connection;
+	while (*connection == fd) {
+		char text[1024]; ssize_t n = recv(fd, text, sizeof text - 1, MSG_DONTWAIT);
+		if (n < 0 && errno == EINTR) continue;
+		if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return true;
+		if (n <= 0) return false;
+		text[n] = 0;
+		said(text);
+	}
+	return true;
+}
+int plat_accept_own(int listener)
+{
+	struct ucred peer; socklen_t length = sizeof peer;
+	int fd = accept4(listener, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+	if (fd < 0 || (!getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &length) && peer.uid == geteuid())) return fd;
+	close(fd);
+	return -1;
+}
 
 /* Deadlines that wake the phone from suspend (Clock's alarms and its timer): see flipui.h. */
 struct wake_timer { int timer, epoll; plat_fd_cb fired; void *user; };

@@ -1681,15 +1681,18 @@ void shell_key(int code,int value)
 
 /* What stands left of the battery, from the right; the clock is never touched: the network's name (or the words for no
  * service) goes first when there is no room, then R, then the note of playing media. */
+int shell_signal_bars(const struct plat_modem *m, bool *connected)
+{
+	*connected = m->sim != 0 && m->sim != 2 && (m->registration == 1 || m->registration == 5);
+	return !*connected ? 0 : m->level >= 0 && m->level <= 4 ? m->level : !m->legacy || m->rssi == 99 ? 0 :
+		m->rssi < 3 ? 0 : m->rssi < 8 ? 1 : m->rssi < 15 ? 2 : m->rssi < 22 ? 3 : 4;
+}
 static void status_pictures(void)
 {
 	struct plat_modem modem;
 	plat_modem_status(&modem);
-	int sim = modem.sim, registration = modem.registration, rat = modem.rat, rssi = modem.rssi, level = modem.level;
-	bool legacy = modem.legacy;
-	bool connected = sim != 0 && sim != 2 && (registration == 1 || registration == 5);
-	int bars=!connected ? 0:level>=0 && level<=4 ? level:legacy && rssi!=99 ?
-		rssi<3 ? 0:rssi<8 ? 1:rssi<15 ? 2:rssi<22 ? 3:4:0;
+	int sim = modem.sim, registration = modem.registration, rat = modem.rat;
+	bool connected; int bars = shell_signal_bars(&modem, &connected);
 	/* Calls and signal are two pictures (owner's design, 2026-12-24). Calls: IMS over Wi-Fi (/run/flip-device/vowifi, the
 	 * modem's handover report; airplane mode too), the Wi-Fi link's quality in its waves, or IMS on LTE
 	 * (/run/flip-device/volte). The signal's bars are always the cellular ones; the network's name beside them is that of

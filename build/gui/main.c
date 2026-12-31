@@ -40,6 +40,7 @@ int main(void)
 	first_boot_start();
 	startup_sound();
 	bt_receive_start();
+	bt_handsfree_start();
 	visual_voicemail_start();
 	minimal_start();
 	if (plat_exit_code < 0) {

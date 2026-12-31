@@ -28,7 +28,7 @@ file 0755 @built/flip-ui @built/flip-bootanim @built/flip-ffmpeg @built/flip-ffm
 file 0644 build/gui/lvgl/LICENCE.txt /usr/share/doc/lvgl/copyright
 file 0755 @built/flip-hookd @built/flip-nitz @built/flip-contacts @built/flip-message-read /usr/local/sbin/
 file 0755 @built/flip-mm-status @built/flip-modemd build/rootfs-overlay/usr/local/sbin/flip-carrier /usr/local/sbin/
-file 0755 @built/flip-audiod @built/flip-music @built/flip-bt-pair @built/flip-bt-receive /usr/local/sbin/
+file 0755 @built/flip-audiod @built/flip-music @built/flip-bt-pair @built/flip-bt-receive @built/flip-hfp /usr/local/sbin/
 file 0755 @built/flip-camera @built/flip-camera-v4l2 /usr/local/sbin/
 file 0644 @built/libflip-atomic.so /usr/local/lib/flip/
 file 0755 build/rootfs-overlay/usr/local/sbin/flip-message build/rootfs-overlay/usr/local/sbin/flip-media /usr/local/sbin/
@@ -139,7 +139,7 @@ run systemd-sysusers
 run /usr/local/sbin/flip-person-data
 # A new installation starts with the setup pages (docs/ui/first-boot.md); the interface writes 0 at their end
 run sh -c 'echo 1 > /etc/flip/setup_pending && chown flip-ui:flip-ui /etc/flip/setup_pending'
-run systemctl enable vortex-identity.service vortex-audio.socket flip-splash.service flip-hookd.service flip-ui.service vortex-radios.service vortex-modem.service vortex-ims.service vortex-modem-status.service vortex-mobile-data.path vortex-volte.path vortex-voicemail-sync.path vortex-wifi-calling.path vortex-bt-receive.service vortex-adbd.service vortex-cpu-watchdog.service nftables.service flip-hotspot-recover.service ssh.service bluealsa.service
+run systemctl enable vortex-identity.service vortex-audio.socket flip-splash.service flip-hookd.service flip-ui.service vortex-radios.service vortex-modem.service vortex-ims.service vortex-modem-status.service vortex-mobile-data.path vortex-volte.path vortex-voicemail-sync.path vortex-wifi-calling.path vortex-bt-receive.service vortex-bt-handsfree.service vortex-adbd.service vortex-cpu-watchdog.service nftables.service flip-hotspot-recover.service ssh.service bluealsa.service
 # No login prompt on the screen's console: the interface owns the screen, and the prompt took every key press
 run systemctl mask getty@tty1.service
 run systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target

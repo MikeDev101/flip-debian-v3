@@ -236,7 +236,7 @@ class Refusals(Sco):
         self.assertEqual(self.request("sco headset nb nrec"), FAILED)
         self.assertIn(" sco=0 ", self.status())
         self.assertIn("call=1 ", self.status())
-        self.assertNotIn("bt route 32 8000 nrec 1", self.log())
+        self.assertEqual(self.lines(ROUTES), ["speech open 1"])         # the call did not move, not even for a moment
 
     def test_a_refused_reannouncement_takes_the_call_off_the_headset(self):
         self.ok("sco headset nb nrec")

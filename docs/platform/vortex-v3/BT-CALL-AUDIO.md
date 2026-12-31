@@ -1,8 +1,7 @@
-# Vortex V3: calls on a Bluetooth headset (plan)
+# Vortex V3: calls on a Bluetooth headset or in a car
 
-Owner, 2026-12-25: the field test found no headset audio while dialing or in a call; the headset meant is Bluetooth.
-Today the Vortex has no Bluetooth call route at all: `flip-audiod-alsa.h` refuses every call device but the earpiece
-and the loudspeaker, and nothing speaks the Hands-Free Profile (HFP) to a headset. Media (A2DP through BlueALSA) works.
+State 2026-12-30: **installed on the phone, not yet tried with a headset or a call there.** Whether the modem and the Bluetooth
+chip exchange the voice as stock's files say is only seen in a real call (Risks, Acceptance).
 
 ## How stock carries it (offline, the Vortex's own audio.primary.mt6739.so)
 
@@ -24,22 +23,34 @@ a Bluetooth call; it only tells the modem's speech DSP that the call is on Bluet
 - `setBtSpkDevice` / BT volume: messages 0x2F23 and 0x2F2C (not needed for a first narrowband call; to trace when
   volume is done).
 
-## What to build (in this order)
+- Also there: byte 5 is 1 for a normal start and 2 for a switch of the band; 0x2F02 mutes the uplink; the HAL waits
+  200 ms between muting and the change of the route so that no click is heard.
 
-1. **Chip side: nothing to add (checked offline, 2026-12-25).** The Vortex's stock library sets the CONSYS core up
-   with its "consys" script for chip 0x6739: BD address, 0xfc79 radio, 0xfc93 TX power offset, 0xfc7a sleep mode,
-   HCI Reset; no Write Voice Setting (0x0C26) and no PCM setting (0xFC72), unlike the TCL phones' GORM init. Our
-   `modules/vortex-btstp` sends the same script, so the SCO routing is whatever the ROM defaults to, as on stock.
-   On the phone this is first seen in E1 below (Bluetooth was off at the time, and turning it on is the owner's).
-2. **flip-audiod (ALSA backend):** a Bluetooth call route (0x10/0x20/0x40): speech on with info byte 1 = 2 and the
-   band's rate, the card's outputs off and the microphone path closed (the modem takes both ends from the chip); moving
-   a running call between the phone and the headset sends 0x2F2B. The shared `sco` command and its route policy
-   already exist in flip-audiod.c (host-tested on the TCL HAL fake); this is the Vortex backend of it.
-3. **flip-hfp:** the HFP audio-gateway daemon designed in bluetooth-audio.md 3.1 around the existing
-   `tools/platform/bt-audio/hfp_ag.c` (71 host checks): BlueZ profile registration, call state from the plugin's call
-   list, actions through flip-call, the SCO socket held open while a call needs audio, and `sco ...`/`sco off` to
-   flip-audiod. BlueALSA keeps A2DP only (its own HFP gateway would carry SCO audio through the AP and knows no calls).
-4. **Interface:** a Bluetooth entry in the call screen's audio route.
+## What is built
+
+- **Chip side: nothing to add** (checked offline, 2026-12-25). Stock's library sets the CONSYS core up with its "consys"
+  script for chip 0x6739, without a Write Voice Setting (0x0C26) or PCM setting (0xFC72); `modules/vortex-btstp` sends the
+  same script, so the voice goes wherever the chip's ROM sends it, as on stock.
+- **`flip-hfp`** (`tools/platform/bt-audio/flip_hfp.c`, `vortex-bt-handsfree.service`, the interface's user): the phone's end
+  of the Hands-Free Profile. BlueZ hands it the headset's channel, `hfp_ag.c` speaks on it, and it holds the voice link while
+  a call's sound belongs there. CVSD and mSBC; a headset that refuses mSBC gets CVSD. One headset at a time. BlueALSA keeps
+  the music. Samples that arrive on the link after all are dropped and counted in the journal: that would be risk R1.
+- **`flip-audiod`**: call routes 0x10, 0x20 and 0x40 (headset, car kit): info byte 1 = 2, the band's rate, the phone's own
+  outputs and microphone closed. A running call moves with 0x2F2B. `media-headset` says that music is on a headset.
+- **Switching by itself** (the interface decides, `build/gui/apps.c`): a call goes to a headset that is connected when it
+  starts or connects during it; a choice of the person's stands until the headset leaves; a headset that goes away leaves
+  the call on the phone. A call pauses music, and the music comes back on the headset. The closed lid keeps such a call.
+- **Call screen**: the middle key is Audio while a headset is connected: Bluetooth, Earpiece, Speaker. The volume keys then
+  set the headset's own level (0 to 15), and its keys show here.
+- **Headset and car**: answer, hang up, redial, dial a number, tones, hold and swap (`+CHLD` 0, 1, 2), caller's name and
+  number, signal, roaming, operator, the phone's battery. Music's title, play, pause, next and previous over AVRCP (`bt_player.c`).
+- **Battery** of the headset: from BlueZ (`Battery1`) or the headset's own HFP report, in the list of devices.
+
+## Limits
+
+- The ringback, end and key tones that the phone makes itself are not heard in the headset during a call.
+- A car learns of a changed signal or battery within 10 s. The operator's name is the SIM's carrier, also while roaming.
+- No phone book for the car (PBAP) and no messages (MAP): the car shows the name of a caller, not the contacts.
 
 ## Risks
 
@@ -51,5 +62,13 @@ a Bluetooth call; it only tells the modem's speech DSP that the call is on Bluet
 
 ## Acceptance (needs the owner, a headset and a call he places)
 
-As bluetooth-audio.md section 4, on the Vortex: E1 first by hand, then calls through flip-hfp (ring with caller ID,
-answer and hang up from the headset, volume), route changes mid-call, then wideband.
+1. Pair a headset; `journalctl -u vortex-bt-handsfree` names it, and the list of devices shows its battery.
+2. A call placed with it connected: both sides hear each other. Then the journal must show no dropped samples (R1).
+3. Audio: Earpiece, Speaker, Bluetooth again, all in one call. Volume from both sides. Lid closed: the call stays.
+4. An incoming call: it rings in the headset; answer and hang up with its key. Redial with its key.
+5. The headset switched off during a call: the call goes on at the earpiece; switched on again: it comes back.
+6. Music, then a call, then the music again; pause, next and previous with the headset's keys.
+7. A car: name of the caller, dialing from the car, signal and battery, song title. Two calls: hold and swap.
+
+Tests: `make -C tools/platform/bt-audio`, `tests/test_audiod_alsa.py`, `tests/test_bt_status.py`,
+`tools/platform/bt-audio/ui/test_headset_ui.py`.

@@ -1,4 +1,4 @@
-# Sharing the phone's internet: hotspot and USB tethering
+# Sharing the phone's internet: hotspot, USB and Bluetooth tethering
 
 State 2026-12-21: installed on the phone; on, off and Wi-Fi coming back work. Verified by
 the owner: two devices, web pages, off when idle, airplane mode. Accepted for now; the rest of the list below is open.
@@ -9,7 +9,7 @@ NetworkManager then gives the devices addresses and DNS (`dnsmasq`), forwards an
 route is. It needs the packages `nftables` and `dnsmasq-base`.
 
 - `/etc/nftables.conf` (`nftables.service`, loaded before the network): what the devices may reach. An interface is
-  named once, in the set `shared` (`ap0`, `usb0`); it need not exist. Allowed: DHCP, DNS, ping, the internet. Refused:
+  named once, in the set `shared` (`ap0`, `usb0`, `btnap0`); it need not exist. Allowed: DHCP, DNS, ping, the internet. Refused:
   everything else on the phone, SSH included, and devices of one shared interface reaching the other's. The set `reachable` lifts that for the phone itself: `usb0` while
   Settings > USB > USB networking is on ([USB.md](USB.md)). The phone
   forwards nothing else. TCP segments are cut to the outgoing interface's MTU.

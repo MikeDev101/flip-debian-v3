@@ -30,7 +30,7 @@ MUTATIONS = [
     ("B7 a link does not take a running call", AUDIOD, "if (call_device && call_route_to(sco)) result = -1;",
      "(void)0;", SUITE + ["-k", "CallFollows"]),
     ("B8 the end of the link leaves the call on the headset", AUDIOD,
-     "if (call_device && sco_device(call_device) && call_route_to(call_baseline(false))) result = -1;", "(void)0;",
+     "if (in_call && (!call_device || sco_device(call_device)) && call_route_to(call_baseline(false))) result = -1;", "(void)0;",
      SUITE + ["-k", "test_a_link_during"]),
     ("B9 the end of the link goes to the loudspeaker memory", AUDIOD, "call_route_to(call_baseline(false))",
      "call_route_to(call_was_speaker ? 2 : call_baseline(false))", SUITE + ["-k", "test_a_link_takes_a_loudspeaker"]),

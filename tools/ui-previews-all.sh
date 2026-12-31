@@ -473,6 +473,13 @@ devices_visible() {        # Bluetooth on, the phone visible for its two minutes
  FLIPUI_THEME=dark "$P" 1067-settings-devices-visible-dark "28,7,28,108,28,108" 4
 }
 isolated_mock devices_visible
+devices_tethering() {
+ mock_value flip-settings-info "$(sed 's/^bluetooth_enabled.*/bluetooth_enabled\t1\nbluetooth_tethering\t1/' "$FLIPUI_MOCK/flip-settings-info")
+"; mock_value flip-bt-tether ""
+ "$P" 1325-settings-devices-tethering "28,7,28,108,28,108,108,108,108" 4
+ FLIPUI_THEME=dark "$P" 1326-settings-devices-tethering-dark "28,7,28,108,28,108,108,108,108" 4
+}
+isolated_mock devices_tethering
 usb_page() {               # Settings > Connected devices > USB on a phone whose cable carries files and a network
  usb="28,7,28,108,28,108,108,108,108,28"
  facts() { mock_value flip-settings-info "$(grep -v '^usb_' "$FLIPUI_MOCK/flip-settings-info")
@@ -1571,6 +1578,29 @@ for theme in light dark; do
     bt_receive "$((sent+2))-bt-send-sent$suffix" "0:2200" 4 "send|2202009|Lake.jpg" "got|925000" "sent|1"
     bt_receive "$((sent+3))-bt-send-failed$suffix" "0:2200" 4 "send|2202009|Lake.jpg" "failed"
     n=$((n+6)) sent=$((sent+4))
+done
+unset FLIPUI_THEME
+# A call on a Bluetooth headset (tools/platform/bt-audio; headset.py in place of flip-hfp): the call, where it is heard, the
+# headset's volume, and its battery in the list of devices. 1317-1324.
+bt_headset() { # NAME KEYS SECONDS
+    local name=$1 keys=$2 seconds=$3 headset producer
+    if [ -n "${FLIP_UI_PREVIEW_SCREENS:-}" ] && [[ ",$FLIP_UI_PREVIEW_SCREENS," != *",$name,"* ]]; then return 0; fi
+    rm -rf "$work/bt-headset"; mkdir -p "$work/bt-headset/settings"
+    python3 -I "$R/tools/platform/bt-audio/ui/headset.py" "$work/bt-headset/socket" >/dev/null 2>&1 & headset=$!
+    (sleep 2; calls_now 1:0) & producer=$!
+    FLIP_SETTINGS_DIR="$work/bt-headset/settings" FLIPUI_CALLS="$work/calls" FLIP_UI_PREVIEW_SCRATCH="$work/bt-headset" FLIPUI_BT_HANDSFREE_SOCK="$work/bt-headset/socket" "$P" "$name" "$keys" "$seconds"
+    wait "$producer"; kill "$headset" 2>/dev/null || true; wait "$headset" 2>/dev/null || true
+    rm -rf "$work/bt-headset"; : > "$work/events"
+}
+n=1317
+for theme in light dark; do
+    suffix=; [ "$theme" = light ] || suffix=-dark
+    export FLIPUI_THEME=$theme
+    bt_headset "$n-bt-call$suffix" "" 4
+    bt_headset "$((n+1))-bt-call-audio$suffix" "0:2800,28:400" 5
+    bt_headset "$((n+2))-bt-call-audio-phone$suffix" "0:2800,28:400,28:600,28:400" 6
+    bt_headset "$((n+3))-bt-call-volume$suffix" "0:2800,115:400" 5
+    n=$((n+4))
 done
 unset FLIPUI_THEME
 # Airplane mode (tools/platform/flight-mode): the switch, the status bar, the callback-mode question, refused dial.

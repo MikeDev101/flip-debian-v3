@@ -13,7 +13,9 @@ struct tone_key {
     unsigned generation;    /* the call-ownership generation the key was pressed in */
     char digit;
     bool released;
+    bool remote;            /* asked for by a headset or a car: a tone of REMOTE_MS */
 };
+enum { REMOTE_MS = 150 };
 static struct tone_key queue[16];
 static unsigned count, phase, active_index, handle;
 /* Advances on every change of the selected call, idle included, so a late result of an earlier call is never
@@ -75,12 +77,20 @@ static unsigned response_handle(const char *output)
     return result<=INT_MAX && *end=='\n' ? (unsigned)result:0;
 }
 
+static lv_timer_t *remote_timer;
+static void remote_release(lv_timer_t *timer)
+{
+    (void)timer;remote_timer=NULL;
+    if (count && queue[0].remote) queue[0].released=true;
+    pump();
+}
 static void started(int status,const char *output,void *user)
 {
     (void)user;
     handle=status?0:response_handle(output);
     if (!handle) {failed();return;}
     phase=PLAYING;
+    if (queue[0].remote && !queue[0].released) timer_once(&remote_timer,REMOTE_MS,remote_release,NULL);
     pump();
 }
 
@@ -102,7 +112,7 @@ static void pump(void)
         length=snprintf(command,sizeof command,"AT+FLIPDTMFSTOP=%u\n",handle);
         job_run_argv_input(argv,command,(size_t)length,stopped,NULL,true);
     } else if (phase==IDLE) {
-        if (!visible || !active_index || queue[0].generation!=generation) {count=0;return;}
+        if ((!visible && !queue[0].remote) || !active_index || queue[0].generation!=generation) {count=0;return;}
         phase=STARTING;
         length=snprintf(command,sizeof command,"AT+FLIPDTMFSTART=%u,%c\n",queue[0].index,queue[0].digit);
         job_run_argv_input(argv,command,(size_t)length,started,NULL,true);
@@ -147,6 +157,22 @@ void call_tones_label(lv_obj_t *label)
     draw_digits();
 }
 
+static void add(struct tone_key key)
+{
+    key.index=active_index;key.generation=generation;
+    queue[count++]=key;
+    size_t length=strlen(digits);
+    if (length==sizeof digits-1) memmove(digits,digits+1,length--);
+    digits[length]=key.digit;digits[length+1]=0;
+    draw_digits();
+}
+bool call_tones_send(char digit)
+{
+    if (!active_index || !digit || !strchr("0123456789*#",digit) || count==sizeof queue/sizeof queue[0]) return false;
+    add((struct tone_key){.digit=digit,.remote=true});
+    pump();
+    return true;
+}
 bool call_tones_key(int key,bool pressed)
 {
     char digit=key>=K_1 && key<K_0?'1'+key-K_1:key==K_0?'0':key==K_STAR?'*':key==K_POUND?'#':0;
@@ -166,13 +192,7 @@ bool call_tones_key(int key,bool pressed)
     for (unsigned i=0;i<count;i++) {
         if (!queue[i].released) return true; /* one physical key at a time */
     }
-    queue[count++]=(struct tone_key){.key=key,.index=active_index,.generation=generation,.digit=digit};
-    size_t length=strlen(digits);
-    if (length==sizeof digits-1) {
-        memmove(digits,digits+1,--length);
-    }
-    digits[length]=digit;digits[length+1]=0;
-    draw_digits();
+    add((struct tone_key){.key=key,.digit=digit});
     local_tone(key,digit);
     pump();
     return true;

@@ -1,5 +1,8 @@
 # Bluetooth audio: design (2026-11-17; offline evidence, nothing run on the phone)
 
+The daemon described here was built on 2026-12-30 for the Vortex V3 as `flip_hfp.c`; its state is in
+[BT-CALL-AUDIO.md](../../../docs/platform/vortex-v3/BT-CALL-AUDIO.md).
+
 Goal: headsets and car kits work as on stock: media (A2DP), calls in both directions (HFP), call control from the
 headset buttons, and a pairing flow from Settings.
 

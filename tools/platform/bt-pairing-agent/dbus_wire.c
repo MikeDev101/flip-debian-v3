@@ -125,7 +125,8 @@ static bool write_all_deadline(int fd, const void *buf, size_t len, long long de
 	return true;
 }
 
-static bool sasl_handshake(int fd, long long deadline)
+static bool sasl_line(int fd, char *line, size_t cap, long long deadline);
+static bool sasl_handshake(int fd, long long deadline, bool fds)
 {
 	char uid_dec[32], auth_cmd[128];
 	int ulen = snprintf(uid_dec, sizeof(uid_dec), "%lu", (unsigned long)geteuid());
@@ -149,8 +150,25 @@ static bool sasl_handshake(int fd, long long deadline)
 		return false;
 
 	char line[256];
+	if (!sasl_line(fd, line, sizeof(line), deadline))
+		return false;
+	if (strncmp(line, "OK ", 3) != 0)
+		return false;
+
+	static const char fds_cmd[] = "NEGOTIATE_UNIX_FD\r\n";
+	if (fds && (!write_all_deadline(fd, fds_cmd, sizeof(fds_cmd) - 1, deadline) ||
+		    !sasl_line(fd, line, sizeof(line), deadline) || strcmp(line, "AGREE_UNIX_FD\r\n") != 0))
+		return false;
+
+	static const char begin_cmd[] = "BEGIN\r\n";
+	return write_all_deadline(fd, begin_cmd, sizeof(begin_cmd) - 1, deadline);
+}
+
+/* One line of the server's, its CR LF included. */
+static bool sasl_line(int fd, char *line, size_t cap, long long deadline)
+{
 	size_t lpos = 0;
-	while (lpos + 1 < sizeof(line)) {
+	while (lpos + 1 < cap) {
 		long long rem = deadline - mono_ms();
 		if (rem < 0)
 			return false;
@@ -160,7 +178,7 @@ static bool sasl_handshake(int fd, long long deadline)
 			line[lpos++] = ch;
 			if (lpos >= 2 && line[lpos - 2] == '\r' && line[lpos - 1] == '\n') {
 				line[lpos] = '\0';
-				break;
+				return true;
 			}
 			continue;
 		}
@@ -179,11 +197,7 @@ static bool sasl_handshake(int fd, long long deadline)
 		}
 		return false;
 	}
-	if (strncmp(line, "OK ", 3) != 0)
-		return false;
-
-	static const char begin_cmd[] = "BEGIN\r\n";
-	return write_all_deadline(fd, begin_cmd, sizeof(begin_cmd) - 1, deadline);
+	return false;
 }
 
 /* ---- Writer ---- */
@@ -343,11 +357,12 @@ void dbus_build_method_call_begin(struct dbus_writer *w, uint8_t flags,
 				  const char *sig, size_t *fields_len_pos,
 				  size_t *body_start_pos)
 {
-	msg_begin_common(w, DBUS_TYPE_METHOD_CALL, flags, fields_len_pos);
+	msg_begin_common(w, dest ? DBUS_TYPE_METHOD_CALL : DBUS_TYPE_SIGNAL, flags, fields_len_pos);
 	write_hdr_str_field(w, HDR_PATH, 'o', path);
 	write_hdr_str_field(w, HDR_INTERFACE, 's', iface);
 	write_hdr_str_field(w, HDR_MEMBER, 's', member);
-	write_hdr_str_field(w, HDR_DESTINATION, 's', dest);
+	if (dest)
+		write_hdr_str_field(w, HDR_DESTINATION, 's', dest);
 	if (sig && sig[0])
 		write_hdr_str_field(w, HDR_SIGNATURE, 'g', sig);
 	uint32_t flen = (uint32_t)(w->len - 16);
@@ -699,12 +714,60 @@ static bool copy_bounded(char *dst, size_t cap, const char *src)
 	return true;
 }
 
+/* Descriptors come with the bytes they belong to, in the order of their messages: kept in that order. */
+static bool keep_fds(struct dbus_conn *c, struct msghdr *mh)
+{
+	bool whole = !(mh->msg_flags & MSG_CTRUNC);
+	for (struct cmsghdr *h = CMSG_FIRSTHDR(mh); h; h = CMSG_NXTHDR(mh, h)) {
+		if (h->cmsg_level != SOL_SOCKET || h->cmsg_type != SCM_RIGHTS)
+			continue;
+		for (size_t i = 0; i < (h->cmsg_len - CMSG_LEN(0)) / sizeof(int); i++) {
+			int fd;
+			memcpy(&fd, CMSG_DATA(h) + i * sizeof(int), sizeof(fd));
+			if (c->fd_count < DBUS_FDS_CAP) {
+				c->fds[c->fd_count++] = fd;
+			} else {
+				close(fd);
+				whole = false;
+			}
+		}
+	}
+	return whole;
+}
+
+/* The COUNT descriptors of the message being read: the first is its receiver's, more than one is never asked for. */
+static bool take_fds(struct dbus_conn *c, uint32_t count, struct dbus_msg *out)
+{
+	if (count > c->fd_count || out->passed_fd >= 0)
+		return false;
+	for (uint32_t i = 0; i < count; i++) {
+		if (i == 0)
+			out->passed_fd = c->fds[0];
+		else
+			close(c->fds[i]);
+	}
+	c->fd_count -= count;
+	memmove(c->fds, c->fds + count, c->fd_count * sizeof(c->fds[0]));
+	return true;
+}
+
 int dbus_conn_pump_rx(struct dbus_conn *c)
 {
 	if (c->fd < 0 || c->protocol_error)
 		return -1;
 	while (c->rx_len < sizeof(c->rx)) {
-		ssize_t n = recv(c->fd, c->rx + c->rx_len, sizeof(c->rx) - c->rx_len, MSG_DONTWAIT);
+		char control[CMSG_SPACE(DBUS_FDS_CAP * sizeof(int))];
+		struct iovec part = { c->rx + c->rx_len, sizeof(c->rx) - c->rx_len };
+		struct msghdr mh = { .msg_iov = &part, .msg_iovlen = 1 };
+		if (c->takes_fds) {
+			mh.msg_control = control;
+			mh.msg_controllen = sizeof(control);
+		}
+		ssize_t n = recvmsg(c->fd, &mh, MSG_DONTWAIT | MSG_CMSG_CLOEXEC);
+		if (n >= 0 && c->takes_fds && !keep_fds(c, &mh)) {
+			c->protocol_error = true;
+			return -1;
+		}
 		if (n > 0) {
 			c->rx_len += (size_t)n;
 			continue;
@@ -761,6 +824,7 @@ int dbus_conn_pop_msg(struct dbus_conn *c, struct dbus_msg *out)
 		return c->eof ? -1 : 0;
 
 	memset(out, 0, sizeof(*out));
+	out->passed_fd = -1;
 	memcpy(out->raw, c->rx, total);
 	out->raw_len = total;
 	out->type = type;
@@ -867,10 +931,15 @@ int dbus_conn_pop_msg(struct dbus_conn *c, struct dbus_msg *out)
 			}
 			break;
 		}
-		case HDR_UNIX_FDS:
-			/* We intentionally never negotiate UNIX FD passing. */
-			c->protocol_error = true;
-			return -1;
+		case HDR_UNIX_FDS: {
+			uint32_t count = 0;     /* 0 on a connection that never negotiated them */
+			if (!c->takes_fds || strcmp(fsig, "u") != 0 || !dbus_read_u32(&hr, &count) ||
+			    !take_fds(c, count, out)) {
+				c->protocol_error = true;
+				return -1;
+			}
+			break;
+		}
 		default:
 			if (!dbus_skip_signature(&hr, &fsig, 0) || *fsig != '\0') {
 				c->protocol_error = true;
@@ -942,10 +1011,23 @@ int dbus_conn_call_sync(struct dbus_conn *c, struct dbus_writer *req, int timeou
 	}
 }
 
+static int conn_open(struct dbus_conn *c, const char *bus_address, int timeout_ms, bool fds);
+
 int dbus_conn_open(struct dbus_conn *c, const char *bus_address, int timeout_ms)
+{
+	return conn_open(c, bus_address, timeout_ms, false);
+}
+
+int dbus_conn_open_fds(struct dbus_conn *c, const char *bus_address, int timeout_ms)
+{
+	return conn_open(c, bus_address, timeout_ms, true);
+}
+
+static int conn_open(struct dbus_conn *c, const char *bus_address, int timeout_ms, bool fds)
 {
 	memset(c, 0, sizeof(*c));
 	c->fd = -1;
+	c->takes_fds = fds;
 
 	const char *addr = bus_address;
 	if (!addr || !addr[0])
@@ -983,7 +1065,7 @@ int dbus_conn_open(struct dbus_conn *c, const char *bus_address, int timeout_ms)
 		}
 	}
 
-	if (!sasl_handshake(fd, deadline)) {
+	if (!sasl_handshake(fd, deadline, fds)) {
 		close(fd);
 		return -1;
 	}
@@ -1032,6 +1114,8 @@ void dbus_conn_close(struct dbus_conn *c)
 		close(c->fd);
 		c->fd = -1;
 	}
+	while (c->fd_count)
+		close(c->fds[--c->fd_count]);
 	bt_scrub(c->rx, sizeof(c->rx));
 	c->rx_len = 0;
 }

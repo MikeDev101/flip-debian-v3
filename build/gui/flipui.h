@@ -150,6 +150,11 @@ bool plat_watch_fd(int fd,plat_fd_cb callback,void *user);
 int plat_wake_timer(clockid_t alarm_clock, clockid_t plain_clock, plat_fd_cb fired, void *user, int *no_wake, bool *watched);
 bool plat_watch_fd_events(int fd,short events,plat_fd_cb callback,void *user); /* e.g. POLLPRI: /proc/self/mountinfo */
 void plat_unwatch_fd(int fd);
+/* A socket (SOCK_SEQPACKET) of the interface's own in /run/flip-ui, for the phone's programs that run as its user:
+ * ARRIVING takes each connection with plat_accept_own (-1: none, or another user's). TEST_PATH: where it is under FLIPUI_MOCK. */
+void plat_listen(const char *name, const char *test_path, plat_fd_cb arriving);
+int plat_accept_own(int listener);
+bool plat_read_texts(const int *connection, void (*said)(char *text));     /* what came on it, while SAID keeps it open; false: the other end left */
 bool plat_watch_child(int pid,plat_child_cb callback,void *user);
 int job_cancel_all(void); /* page jobs: returns must-finish submissions; global reads survive without counting as page work */
 void job_cancel_user(void *user); /* targeted cancellation, completes callbacks */
@@ -766,8 +771,19 @@ void shell_set_wifi(bool connected);        /* the status bar's Wi-Fi icon */
 bool shell_wifi_connected(void);
 void shell_set_media_mark(bool playing);    /* the note while media plays */
 /* bt_status.c: the status bar's Bluetooth icon; busy: a scan, a pairing or a file on its way */
+int shell_signal_bars(const struct plat_modem *modem, bool *connected);      /* 0..4, as the status bar draws them */
 enum bt_status { BT_STATUS_OFF, BT_STATUS_ON, BT_STATUS_CONNECTED, BT_STATUS_BUSY };
 enum bt_status bt_status(void);
+bool bt_music_there(void);                  /* a Bluetooth headset, speaker or car that plays music is connected */
+/* bt_player.c: Music towards it: the song's name on its display, its buttons. bt_status.c has the bus. */
+struct dbus_conn; struct dbus_msg;
+void bt_player_register(struct dbus_conn *bus);              /* BlueZ is there; NULL: it left */
+void bt_player_asked(const struct dbus_msg *message);        /* a method call to us */
+void bt_player_changed(void);               /* what plays, or whether it does */
+struct music_now { char title[256], by[256]; unsigned length_ms, position_ms; bool plays; };
+bool music_now(struct music_now *now);      /* what Now playing has; false: nothing */
+void music_step_to(bool plays);             /* play or pause it, whichever it is not */
+int bt_battery(const char *address);         /* a connected device's, in percent; -1: it does not say */
 void bt_status_tick(void);
 bool bt_operation_active(void);             /* apps.c: the Bluetooth page scans or pairs */
 bool bt_file_moving(void);                  /* bt_receive.c: a file is being received or sent */
@@ -787,6 +803,7 @@ void call_tones_visible(bool show);
 void call_tones_index(unsigned index);
 void call_tones_interrupt(void);
 bool call_tones_key(int code,bool pressed);
+bool call_tones_send(char digit);           /* a key of a headset or a car: sent, not heard here; false: no call to send it in */
 
 /* Home wallpaper, shared by Display and Gallery. */
 void page_backdrop(lv_obj_t *container,uint32_t color,const void *image);
@@ -844,12 +861,25 @@ void apps_lid_changed(bool closed);
 void apps_headset_changed(int jack);        /* the call screen follows the route the audio owner chose */
 void apps_hook_key(bool long_press);        /* the headset button, after the shell timed it */
 void apps_volume_key(int code);
+void apps_bt_volume_changed(void);          /* by the headset's own keys */
+int apps_headset_asks(const char *what, const char *value);  /* a Bluetooth headset's button (bt_handsfree.c): 0, HFP's error, or -1: bt_handsfree_answer follows */
 void apps_ringer_key(void);
 bool apps_closed_press(int code, bool waking);          /* a side key with the lid closed; false: a volume key, told when it is let go */
 void apps_closed_volume(int code, bool held);
 void outer_draw(void);
 long long shell_outer_deadline(void);        /* monotonic ms the closed flip's outer display goes dark, or -1 */
 /* Low-battery warning (low_battery.c): checked from shell_tick; unseen while not yet shown on the main display. */
+/* Calls on a Bluetooth headset (bt_handsfree.c) */
+void bt_handsfree_start(void);
+bool bt_handsfree_connected(void);
+bool bt_handsfree_audio(void);              /* the call is heard there */
+bool bt_handsfree_audio_coming(void);       /* or about to be */
+void bt_handsfree_use(bool on);             /* the person's choice for this call */
+int bt_handsfree_volume(void);              /* 0..15, the headset's own */
+void bt_handsfree_volume_set(int value);
+int bt_handsfree_battery(const char *address);               /* percent; -1: not said, or another device */
+void bt_handsfree_calls(const char *list, bool answered);    /* every call, a line each as flip_hfp.c takes them; ANSWERED: one is past ringing */
+void bt_handsfree_answer(int result);
 void bt_receive_start(void);                /* files over Bluetooth: listens for flip-bt-receive (bt_receive.c) */
 void bt_receive_tick(void);                 /* once a second: the notice, when it could not be shown at once */
 bool bt_receive_unseen(const char **heading, char *text, size_t room);

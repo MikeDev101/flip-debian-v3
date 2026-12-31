@@ -285,8 +285,8 @@ class GuiHandOver(Fixture):
     def test_minimal_mode(self):
         setting = Path(self.tmp.name) / "etc/flip/minimal_mode"; setting.parent.mkdir(parents=True)
         left_out = (("flip-hotspot", "start"), ("flip-usb", "set", "networking", "on"), ("flip-usb", "set", "tethering", "on"),
-                    ("flip-usb", "set", "tethering"), ("flip-ffmpeg-live", "-i", "http://one.example/live"), ("flip-browser", "3", "4", "240", "272"), ("/bin/login", "-p", "-f", "root"))
-        kept = (("flip-hotspot", "stop"), ("flip-hotspot", "status"), ("flip-usb", "set", "tethering", "off"),
+                    ("flip-usb", "set", "tethering"), ("flip-bt-tether", "set", "on"), ("flip-ffmpeg-live", "-i", "http://one.example/live"), ("flip-browser", "3", "4", "240", "272"), ("/bin/login", "-p", "-f", "root"))
+        kept = (("flip-hotspot", "stop"), ("flip-hotspot", "status"), ("flip-usb", "set", "tethering", "off"), ("flip-bt-tether", "set", "off"),
                 ("flip-usb", "set", "file-transfer", "on"), ("flip-wifi", "scan"), ("flip-bt", "up"), ("flip-call", "dial", "1"))
         for value, refused in (("1\n", True), ("0\n", False), ("junk\n", False)):
             setting.write_text(value)

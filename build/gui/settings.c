@@ -14,7 +14,7 @@
 enum { ROOT, NETWORK, DEVICES, NOTIFY, SOUND, DISPLAY, BATTERY, KEYS, INPUT,
        SECURITY, STORAGE, SYSTEM, ABOUT, MOBILE, USB, ALERTS, DATETIME, SIM_LOCK, HARDWARE_INFO, SOFTWARE_INFO,
        STATUS_INFO, ELABEL, MESSAGING, SYSTEM_SOUNDS, HD_CALLING,
-       WIFI=100, BT, BT_VISIBLE, BT_SAVED, NETWORKS,
+       WIFI=100, BT, BT_VISIBLE, BT_TETHERING, BT_SAVED, NETWORKS,
        PAIR, CALL_VIB, MESSAGE_VIB, CALL_SOUND, MESSAGE_SOUND, MY_SOUNDS, PREDICTIVE, POWER, SHORTCUTS,
        ALERT_HISTORY, ALERT_SWITCH, SPEED_DIAL, CALL_SETTINGS, AUTO_TIME, SET_DATE, SET_TIME, AUTO_ZONE, ZONE, TIME_FORMAT, AIRPLANE, HOTSPOT, USB_FILES, USB_NETWORK, USB_TETHERING,
        SIM_LOCK_SWITCH, SIM_PIN_CHANGE, MOBILE_DATA, ROAMING, HD_CALLING_ON, HD_CALLING_AUTOMATIC, SCREEN_LOCK_ROW, VOLUME, LEGAL_INFO, MINIMAL };
@@ -295,7 +295,7 @@ static bool row_available(const struct setting_row *r)
     if (r->setting && !strcmp(r->setting, "alert_severe")) return settings_read_int("alert_extreme", 1);
     if (r->action == SET_DATE || r->action == SET_TIME) return !settings_read_int("auto_time", 1);
     if (r->action == ZONE) return !settings_read_int("auto_time_zone", 1);
-    if (r->action == BT_VISIBLE || r->action == BT_SAVED) return !radio_pending && atoi(fact("bluetooth_enabled"));
+    if (r->action == BT_VISIBLE || r->action == BT_TETHERING || r->action == BT_SAVED) return !radio_pending && atoi(fact("bluetooth_enabled"));
     if (r->action == SIM_LOCK_SWITCH) return sim_lock_settings_state() >= 0 && !sim_lock_settings_busy();
     if (r->action == SIM_PIN_CHANGE) return sim_lock_settings_state() == 1 && !sim_lock_settings_busy();
     return true;
@@ -434,6 +434,11 @@ static void radio_done(int status, const char *output, void *user)
 static void visible_done(int status, const char *output, void *user)
 {
     if (status) shell_toast_outcome("Could not change");
+    radio_done(0, output, user);
+}
+static void tethering_done(int status, const char *output, void *user)
+{
+    if (status) shell_toast_outcome(user ? "Could not turn on" : "Could not turn off");
     radio_done(0, output, user);
 }
 static void usb_done(int status, const char *output, void *user)
@@ -621,6 +626,11 @@ static void clicked(lv_event_t *event)
         const char *args[] = {"flip-bt-peers", "visible", atoi(fact("bluetooth_visible")) ? "off" : "on", NULL};
         radio_pending = true; refresh(); job_run_argv(args, visible_done, NULL, true); return;
     }
+    if (r->action == BT_TETHERING) {
+        bool on = !atoi(fact("bluetooth_tethering"));
+        const char *args[] = {"flip-bt-tether", "set", on ? "on" : "off", NULL};
+        radio_pending = true; refresh(); job_run_argv(args, tethering_done, on ? "on" : NULL, true); return;
+    }
     switch (r->action) {
     case VOLUME: apps_open_sound(); break;
     case CALL_SOUND: ringtone_open(); break;
@@ -695,7 +705,7 @@ static void row(struct settings_page *c, const char *icon, const char *title, in
         return;
     }
     lv_obj_t *b = r->button = page_setting_row(c->page, list, icon, title,
-        setting || action == WIFI || action == BT || action == BT_VISIBLE || action == TIME_FORMAT || action == AIRPLANE || action == SIM_LOCK_SWITCH ||
+        setting || action == WIFI || action == BT || action == BT_VISIBLE || action == BT_TETHERING || action == TIME_FORMAT || action == AIRPLANE || action == SIM_LOCK_SWITCH ||
             is_usb(action),
         &r->text, &r->summary, &r->toggle);
     if (action == AIRPLANE) page_row_image_icon(b, &stock_airplane_icon);
@@ -739,6 +749,7 @@ static void refresh(void)
         case WIFI: enabled = atoi(fact("wifi_enabled")); snprintf(value, sizeof value, "%s", radio_pending ? "Updating" : fact("wifi_ssid")); break;
         case BT: enabled = atoi(fact("bluetooth_enabled")); if(radio_pending)snprintf(value,sizeof value,"Updating"); break;
         case BT_VISIBLE: enabled = atoi(fact("bluetooth_visible")); if(enabled)snprintf(value,sizeof value,"On for 2 minutes"); break;
+        case BT_TETHERING: enabled = atoi(fact("bluetooth_tethering")); break;
         case AIRPLANE: enabled = settings_read_int("flight_mode", 0) == 1; if(airplane_pending)snprintf(value,sizeof value,"Updating"); break;
         case USB_FILES: case USB_NETWORK: case USB_TETHERING:
             enabled = !strcmp(usb_fact(r->action), "on");
@@ -848,6 +859,7 @@ static void open_section(int section)
         row(c, LV_SYMBOL_EYE_OPEN, "Visible to others", BT_VISIBLE, NULL);
         row(c, LV_SYMBOL_LIST, "Saved devices", BT_SAVED, NULL);
         row(c, LV_SYMBOL_BLUETOOTH, "Pair new device", PAIR, NULL);
+        if (!minimal_mode() && plat_file_exists("FLIPUI_MOCK", "/usr/local/sbin", "flip-bt-tether")) row(c, LV_SYMBOL_BLUETOOTH, "Bluetooth tethering", BT_TETHERING, NULL);
         row(c, LV_SYMBOL_USB, "USB", USB, NULL); break;
     case SOUND:
         /* stock sound_settings.xml: Volume (opens the volume control), Vibrate when ringing, Phone ringtone,

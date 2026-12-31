@@ -28,12 +28,13 @@ static void turn_off(const char *program, const char *const *args, const char *f
 static void end_all(bool hotspot)
 {
 	static const char *const stop[] = {"flip-hotspot", "stop", NULL}, *const network[] = {"flip-usb", "set", "networking", "off", NULL},
-	                  *const tethering[] = {"flip-usb", "set", "tethering", "off", NULL};
+	                  *const tethering[] = {"flip-usb", "set", "tethering", "off", NULL}, *const bluetooth[] = {"flip-bt-tether", "set", "off", NULL};
 	terminal_close_all();
 	music_station_end();
 	if (hotspot) turn_off("flip-hotspot", stop, "Hotspot still on");
 	turn_off("flip-usb", network, "USB networking still on");
 	turn_off("flip-usb", tethering, "USB tethering still on");
+	turn_off("flip-bt-tether", bluetooth, "Bluetooth tethering still on");
 }
 void minimal_ask(void (*confirmed)(void *))
 {

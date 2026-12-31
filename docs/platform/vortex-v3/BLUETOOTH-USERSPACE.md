@@ -14,7 +14,7 @@ Debian image.
 | File transfer | `bluez-obexd`, `obexftp` | installed; obexd is a session-bus daemon and nothing starts it |
 | Tethering | kernel BNEP + bridge; BlueZ `NetworkServer1`; NetworkManager | joining another phone's tethering is possible with NM; offering it needs DHCP (`dnsmasq-base`, not installed) |
 | Test player | `mpg123` | installed |
-| Headset calls (HFP/HSP) | none | not enabled: on this chip SCO voice goes to the modem, not the AP (bluetooth-audio.md 1.1); separate work |
+| Headset calls (HFP) | `flip-hfp` | installed 2026-12-30, not tried with a headset yet: [BT-CALL-AUDIO.md](BT-CALL-AUDIO.md) |
 
 What was proven on the phone on 2026-12-18 (`docs/validation/vortex-v3-k163-native-modem-bluetooth.json`):
 RFCOMM and BNEP sockets open, a bridge can be made and removed, BlueALSA registered SBC source and sink endpoints and
@@ -30,7 +30,7 @@ API checks; there was no transfer tooling, PAN configuration or GUI routing.
   first and plays on the headset while one is connected; with none, the open fails at once and it plays on the phone
   as before. 200 ms buffer on Bluetooth. BlueALSA's "no device" errors are
   filtered by the daemon, and its plugin's debug lines (straight to stderr) by the unit's `LogFilterPatterns`. The earpiece, microphone and calls are unchanged. Limits: ringtones go to the
-  headset alone; when the headset drops mid-song the stream ends rather than pausing; no volume sync with AVRCP yet.
+  headset alone; when the headset drops mid-song the stream ends rather than pausing; no volume sync with AVRCP.
 - Pairing a headset in the interface connects its audio too, and one whose audio is not connected shows as Paired.
 - `vortex-bt-test`: `status` (read only), `play`, `send ADDR FILE` (OPP through a private obexd), `pan ADDR` (NM PANU).
 
@@ -56,6 +56,26 @@ interface under qemu). Not covered there: the radio, the bus policy, the unit's 
 On the phone: send a photo from a paired phone and accept; decline one; let one time out; stop a large one halfway;
 switch the sender's Bluetooth off halfway; one with the lid closed; then `systemctl status vortex-bt-receive` and its memory.
 
+## Tethering (installed 2026-12-30; on the phone it turns on and off, no device has joined yet)
+
+Settings > Connected devices > Bluetooth tethering runs `flip-bt-tether set on|off`: a NetworkManager connection of type
+`bluetooth`, `nap`, in `/run`. NetworkManager makes the bridge `btnap0` and gives it to BlueZ (`NetworkServer1`); the sharing
+and the firewall are those of [SHARING.md](SHARING.md). Off after a restart, and when Bluetooth or airplane mode turns it off,
+as Android's. Minimal mode refuses it. `tests/test-vortex-bt-tether.sh` runs Debian's NetworkManager, dnsmasq and nft
+with real packets and a made-up BlueZ. On the phone still: a real device, its speed, music and calls meanwhile.
+
+## SIM sharing (SIM Access Profile): studied, not built
+
+Some older built-in car phones use the phone's SIM with their own radio; the phone has no service meanwhile.
+
+- Stock has it: its `libmtk-ril.so` sends `AT+EBTSAP=0` (connect), `=1` (disconnect), `=2,N` (power), `=3` (reset), `=4,N`
+  (protocol) and `=5,0,"HEX"` (a command to the SIM), and refuses while a call is on.
+- BlueZ's own SAP server (`profiles/sap`) has only a made-up SIM behind it in Debian's build; the phone needs a server of its own. The phone offered that made-up SIM until 2026-12-30: its plugin is off now
+  (`bluetooth.service.d/vortex.conf`).
+- Not known: whether this modem answers these commands under our driver, and whether it finds its network again after
+  `=1`. That needs a test on the phone which takes its service away for a moment, so nothing is written before it.
+- It hands the whole SIM to the other side: a question on the phone for each connection, and a 16-digit pairing.
+
 ## Test plan once the phone is free (battery above 30%, no other thread on it)
 
 Nothing here needs a reflash: the userspace pieces deploy as files plus a `flip-audiod` rebuild. Mike approves the
@@ -73,14 +93,15 @@ deploy.
 ## Not done yet
 
 - Receiving files (above): declining, a time-out, a stop halfway, the lid closed.
-- Offering tethering (NAP): `dnsmasq-base` in the lock, then NM `bluetooth.type nap` with `ipv4.method shared`.
+- Offering tethering on the phone (built, below).
+- SIM sharing (below).
 - On the phone: Share > Bluetooth: several files; the other phone declining; Stop halfway; out of range.
 - On the phone: visibility running out after its 2 minutes; reconnection by the stored choices (`/etc/flip/bt-autoconnect`)
   with two headsets.
 - Contacts as vCard 2.1 for old phones (exported as 3.0 today).
 - Reconnect the last headset after a restart too (`flip-bt-peers reconnect`, today run by `flip-bt up` and `resume`).
 - systemd stalled once with the USB cable out, cause unknown (STATUS.md).
-- Interface: an audio-output indicator/choice, AVRCP play/pause keys, pause on disconnect.
+- Pause when the headset disconnects.
 - A phone streaming to the V3 (A2DP sink): `bluealsa-aplay.service` fails with status 217. Its unit runs as root with
   `PrivateUsers=true`, and the kernel (#173 too) has no `CONFIG_USER_NS`: the likely cause, not yet tried. A drop-in
   with `PrivateUsers=false` would avoid a kernel change.

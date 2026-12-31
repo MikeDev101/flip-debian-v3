@@ -68,6 +68,8 @@ for line in command('flip-usb', 'status').splitlines() if shutil.which('flip-usb
     name, _, value = line.partition('\t')
     if name in ('file-transfer', 'networking', 'tethering'):
         emit('usb_' + name.replace('-', '_'), value)
+if shutil.which('flip-bt-tether'):
+    emit('bluetooth_tethering', int(os.path.exists('/sys/class/net/btnap0')))
 space = shutil.disk_usage('/')
 emit('storage_free', f'{space.free / (1024**3):.1f} GB free')
 emit('storage_used', f'{space.used / (1024**3):.1f} GB')

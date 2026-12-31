@@ -32,7 +32,7 @@ ADB = ["adb", "-s", os.environ.get("VORTEX_ADB_SERIAL", "VORTEXV3-DIAG")]
 PLACES = ("/usr/local/", "/etc/systemd/system/", "/usr/lib/tmpfiles.d/", "/usr/lib/sysusers.d/", "/etc/asound.conf",
           "/etc/NetworkManager/", "/etc/nftables.conf", "/etc/umtprd/", "/etc/bluetooth/", "/etc/udev/rules.d/", "/usr/lib/aarch64-linux-gnu/ModemManager/",
           "/etc/sysctl.d/", "/etc/dbus-1/system.d/", "/usr/share/dbus-1/system-services/", "/usr/share/flip/models/", "/usr/share/flip/sounds/", "/usr/share/flip/carrierconfig/", "/usr/share/flip/web/", "/usr/lib/firefox-esr/", "/usr/lib/flip/")
-SERVICES = ("vortex-audio.socket", "flip-hookd.service", "flip-ui.service", "vortex-modem-status.service", "vortex-mobile-data.path",
+SERVICES = ("vortex-audio.socket", "flip-hookd.service", "flip-ui.service", "vortex-bt-handsfree.service", "vortex-modem-status.service", "vortex-mobile-data.path",
             "vortex-volte.path", "vortex-wifi-calling.path", "vortex-voicemail-sync.path")
 
 GADGET = "/usr/local/sbin/vortex-adb-gadget"
@@ -147,7 +147,7 @@ def main(argv):
             shell("systemctl reload NetworkManager.service\nnmcli connection reload")
         if any(name.startswith("/etc/sysctl.d/") for name in changed):
             shell("systemctl restart systemd-sysctl.service")      # applied at boot otherwise
-        if "/etc/nftables.conf" in changed and only:
+        if "/etc/nftables.conf" in changed:
             shell("systemctl enable nftables.service\nsystemctl restart nftables.service")
         if any("/ModemManager/" in name for name in changed):
             shell("systemctl try-restart ModemManager.service")     # it reads its plugins at its start only

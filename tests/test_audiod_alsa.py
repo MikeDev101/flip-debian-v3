@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import wave
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -15,13 +16,21 @@ class Backend(unittest.TestCase):
             binary, card, config = Path(work, "test"), Path(work, "card.raw"), Path(work, "asound.conf")
             subprocess.run(["gcc", "-g", "-Wall", "-Wextra", "-Werror", "-pthread", "-fsanitize=address,undefined", "-o", binary,
                             ROOT / "tests/audiod_alsa.c", "-lasound"], check=True)
-            config.write_text('''pcm.flip { type plug slave { pcm { type file file "%s" format raw slave.pcm "null" } format S16_LE rate 48000 channels 2 } }\n''' % card)
-            done = subprocess.run([binary], env={**os.environ, "ALSA_CONFIG_PATH": "/usr/share/alsa/alsa.conf:%s" % config}, capture_output=True, text=True, timeout=60)
+            config.write_text('''pcm.flip { type plug slave { pcm { type file file "%s" format raw slave.pcm "null" } format S16_LE rate 48000 channels 2 } }
+pcm.flip_call { type plug slave.pcm "null" }
+pcm.flip_bt { type plug slave.pcm "null" }\n''' % card)
+            with wave.open(str(Path(work, "song.wav")), "wb") as song:
+                song.setnchannels(2); song.setsampwidth(2); song.setframerate(48000); song.writeframes(bytes(48000))
+            def run(*arguments):
+                return subprocess.run([binary, *arguments], env={**os.environ, "ALSA_CONFIG_PATH": "/usr/share/alsa/alsa.conf:%s" % config}, capture_output=True, text=True, timeout=60)
+            done = run()
             self.assertEqual((done.returncode, done.stdout), (0, "speaker switching: OK\n"), done.stderr)
             samples = array.array("h", card.read_bytes())
             self.assertEqual(samples[0], 0)                                     # silence comes first
-            self.assertIn(1000, samples)
+            self.assertTrue(1000 in samples)
             self.assertEqual(samples[0::2], samples[1::2])                      # mono is on both sides
+            done = run(Path(work, "song.wav"))
+            self.assertEqual((done.returncode, done.stdout), (0, "calls on a headset: OK\nmedia on a headset: OK\n"), done.stderr)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,45 @@
+#!/usr/bin/python3 -I
+"""Settings > Connected devices > Bluetooth tethering on the Vortex V3: paired devices use the phone's internet.
+  flip-bt-tether set on | off      exit 0 done, 1 failed
+It is the bridge btnap0, which NetworkManager makes and gives to BlueZ as the phone's network access point (NAP): there
+while tethering is on. The sharing is that of the hotspot and of USB tethering (vortex_nm.shared_ip,
+docs/platform/vortex-v3/SHARING.md). It ends with Bluetooth (flip-bt) and with the phone."""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "../lib/flip"))
+import vortex_nm as nm
+
+NAME, BRIDGE = "flip-bt-tether", "btnap0"
+UUID = "3c1f7e08-9a43-4d8e-b6a5-61c2f0de7b14"
+
+
+def off():
+    nm.nmcli("connection", "delete", "uuid", UUID, check=False)    # it may not exist
+    end = time.monotonic() + 10                                    # nmcli does not wait for the bridge to go
+    while os.path.exists("/sys/class/net/" + BRIDGE):
+        if time.monotonic() > end:
+            raise nm.Failed(BRIDGE + " is still there")
+        time.sleep(0.1)
+
+
+def on():
+    off()
+    try:
+        nm.load_profile(NAME, ["[connection]", "id=" + NAME, "uuid=" + UUID, "type=bluetooth", "interface-name=" + BRIDGE,
+                               "autoconnect=false"],
+                        ["[bluetooth]", "type=nap"], ["[bridge]", "stp=false"], *nm.shared_ip())
+        nm.nmcli("--wait", "20", "connection", "up", "uuid", UUID, timeout=30)
+    except (nm.Failed, OSError):
+        off()
+        raise
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] not in (["set", "on"], ["set", "off"]):
+        sys.exit(__doc__)
+    try:
+        {"on": on, "off": off}[sys.argv[2]]()
+    except (nm.Failed, OSError) as error:
+        sys.exit("flip-bt-tether: ERROR: %s" % error)

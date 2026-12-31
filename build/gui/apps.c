@@ -294,6 +294,7 @@ static bool auto_speaker_due;          /* the call has just connected with "Auto
 static void call_hangup(page_t *p);
 static void call_speaker_toggle(page_t *p);
 static void call_route_refresh(void);
+static void call_options_opened(const char *title);
 static void call_mute_toggle(page_t *p);
 static void call_options_open(page_t *p);
 static void call_options_close(void);
@@ -314,10 +315,30 @@ static void call_softkeys(void)
 	call_page->on_left = ringing ? call_hangup : call_state < 0 ? NULL : call_options_open;
 	call_page->on_right = call_state < 0 ? call_back : ringing ? call_silence_action : call_hangup;
 	page_set_softkeys(call_page,ringing?"Decline":call_state<0?"":"Options",
-			ringing?"Answer":call_state<0?"":call_speaker?(shell_headset()?"Headset":"Earpiece"):"Speaker",
+			ringing?"Answer":call_state<0?"":bt_handsfree_connected()?"Audio":call_speaker?(shell_headset()?"Headset":"Earpiece"):"Speaker",
 			call_state<0?"Back":ringing?"Silence":"End");
 }
 static void volume_show(void);
+/* A connected Bluetooth headset has every call: INDEX OUTGOING STATE NUMBER NAME, as flip_hfp.c takes them. */
+static void call_tell_headset(void)
+{
+	char lines[1000]; size_t used = 0; bool answered = false;
+	struct listed_call dialled = {.index = 1, .state = call_state};          /* the radio does not list it yet */
+	snprintf(dialled.number, sizeof dialled.number, "%s", call_number);
+	int count = !call_active ? 0 : call_count ? call_count : 1;
+	lines[0] = 0;
+	for (int i = 0; i < count; i++) {
+		const struct listed_call *c = call_count ? &call_list[i] : &dialled;
+		char name[64]; snprintf(name, sizeof name, "%s", c->number[0] ? call_name(c->number) : "");
+		for (char *at = name; *at; at++) if ((unsigned char)*at < ' ') *at = ' ';
+		int size = snprintf(lines + used, sizeof lines - used, "%d\t%d\t%d\t%s\t%s\n", c->index, !c->direction, c->state, c->number,
+				    strcmp(name, c->number) ? name : "");
+		if (size < 0 || used + (size_t)size >= sizeof lines) { lines[used] = 0; break; }
+		used += (size_t)size;
+		answered |= c->state != 4 && c->state != 5;
+	}
+	bt_handsfree_calls(lines, answered);
+}
 static void call_answer_reset(void)
 {
 	call_answer_until = 0;
@@ -343,6 +364,7 @@ static void call_finished(void)
 	else if (call_state_label) lv_label_set_text(call_state_label, "Call ended");
 	if (call_page) call_close_after(ringing ? 0 : here ? 200 : 2000);
 	call_softkeys();volume_show();
+	call_tell_headset();
 }
 static void call_action_done(int status, const char *output, void *user)
 {
@@ -358,7 +380,7 @@ static void call_action_done(int status, const char *output, void *user)
 		calls_show(call_list, call_count);
 		return;
 	} else if (status) {
-		if (action == 1) { call_state = -1; call_active = false; volume_show(); music_call_changed(false); if (call_page) call_close_after(2000); }
+		if (action == 1) { call_state = -1; call_active = false; volume_show(); music_call_changed(false); if (call_page) call_close_after(2000); call_tell_headset(); }
 		if (action == 2) call_answer_reset();
 		else if (call_state_label) lv_label_set_text(call_state_label, action == 1 ? "Could not place call" : "Call action failed");
 		shell_toast_outcome(action == 1 ? "Call failed" : "Call action failed");
@@ -366,6 +388,7 @@ static void call_action_done(int status, const char *output, void *user)
 	else if (action == 3) { call_ending = true; call_finished(); }   /* ended here */
 	else if (action == 4) {
 		call_speaker = call_speaker_wanted;
+		if (call_speaker && bt_handsfree_audio_coming()) bt_handsfree_use(false);     /* once the loudspeaker has it */
 		if (toggle_jack_changes != jack_changes) call_route_refresh();   /* the jack moved the call meanwhile */
 	}
 	else if (action == 5) { call_muted = !call_muted; call_options_close(); }   /* (headset) its menu said the other */
@@ -379,9 +402,10 @@ static void call_action(const char *const argv[], int action)       /* an argume
 	 * call action ("Busy") until a restart. End stops a dial on purpose (call_dial_cancel). */
 	job_run_argv(argv, call_action_done, (void *)call_generation, true);
 }
-static void call_answer(page_t *p)
+static void call_answer_beside(bool end_active);
+static void call_answer(page_t *p) { (void)p; call_answer_beside(false); }
+static void call_answer_beside(bool end_active)        /* the call in progress is held, or ended */
 {
-	(void)p;
 	if (!call_ringing() || call_pending || call_answer_until || call_ending) return;
 	call_answer_until = plat_now_ms() + 10000;
 	plat_vibrate(0);
@@ -395,8 +419,9 @@ static void call_answer(page_t *p)
 	if (call_origin[0]) {
 		argv[k++] = "--call"; argv[k++] = call_origin;
 		if (dialled) { argv[k++] = "--end"; argv[k++] = dialled; }
-		if (active && held) { argv[k++] = "--end"; argv[k++] = held; }
-		if (active) { argv[k++] = "--hold"; argv[k++] = active; }
+		if (active && held && !end_active) { argv[k++] = "--end"; argv[k++] = held; }
+		if (active && end_active) { argv[k++] = "--end"; argv[k++] = active; }
+		else if (active) { argv[k++] = "--hold"; argv[k++] = active; }
 	}
 	call_action(argv, 2);
 }
@@ -424,6 +449,21 @@ static void call_route_read(int status, const char *output, void *user)
 static void call_route_refresh(void)
 {
 	plat_audio_query("status\n", call_route_read, (void *)call_generation);
+}
+/* Where the call is heard, with a Bluetooth headset connected: the places it is not. */
+static void call_audio_bluetooth(void *user) { (void)user; bt_handsfree_use(true); }
+static void call_audio_phone(void *user) { (void)user; if (call_speaker) call_speaker_toggle(NULL); else bt_handsfree_use(false); }
+static void call_audio_speaker(void *user) { (void)user; if (!call_speaker) call_speaker_toggle(NULL); }
+static void call_audio_open(void)
+{
+	struct page_option items[3]; unsigned n = 0;
+	bool there = bt_handsfree_audio_coming() && !call_speaker;
+	if (!there) items[n++] = (struct page_option){LV_SYMBOL_BLUETOOTH, "Bluetooth", call_audio_bluetooth};
+	if (there || call_speaker) items[n++] = shell_headset() ? (struct page_option){LV_SYMBOL_AUDIO, "Headset", call_audio_phone} :
+		(struct page_option){LV_SYMBOL_CALL, "Earpiece", call_audio_phone};
+	if (!call_speaker) items[n++] = (struct page_option){LV_SYMBOL_VOLUME_MAX, "Speaker", call_audio_speaker};
+	page_options(items, n, NULL);
+	call_options_opened("Audio");
 }
 static void call_mute_toggle(page_t *p)
 {
@@ -475,7 +515,12 @@ static void call_options_open(page_t *p)
 	if (call_count <= 1 && ((call_state == 0 && call_origin[0]) || call_state == 1))
 		items[n++] = (struct page_option){NULL, "Add call", call_option_add};
 	page_options(items, n, NULL);
+	call_options_opened(NULL);
+}
+static void call_options_opened(const char *title)
+{
 	page_t *menu = page_top();
+	if (title && menu && menu != call_page) { snprintf(menu->title, sizeof menu->title, "%s", title); page_refresh_softkeys(); }
 	call_options_serial = menu && menu != call_page ? menu->serial : 0; call_options_state = call_state;
 }
 static void call_options_close(void)
@@ -499,6 +544,7 @@ static bool call_key(page_t *p, int code)
 	if (call_state==0 && !call_ending && call_tones_key(code,true)) return true;
 	if (code == K_CALL || code == K_OK) {
 		if (call_state == 4 || call_state == 5) call_answer(p);
+		else if (code == K_OK && call_state >= 0 && bt_handsfree_connected()) call_audio_open();
 		else if (code == K_OK && call_state >= 0) call_speaker_toggle(p);
 		return true;
 	}
@@ -608,7 +654,7 @@ static void update_call(int state, const char *number, const char *network_name)
 		call_connected_at = plat_now_ms();
 		/* Answer options "Auto with handsfree" (stock InCallFragment: the speaker route for the call; here once the
 		 * call connects, when no answer or dial is still pending): not on a headset. */
-		if (settings_read_int("auto_answer_with_handsfree", 0) == 1 && !shell_headset() && !call_speaker && !call_pending)
+		if (settings_read_int("auto_answer_with_handsfree", 0) == 1 && !shell_headset() && !bt_handsfree_connected() && !call_speaker && !call_pending)
 			auto_speaker_due = true;
 	}
 	if (state != call_options_state) call_options_close();
@@ -630,6 +676,7 @@ static void update_call(int state, const char *number, const char *network_name)
 	if (call_state_label) lv_label_set_text(call_state_label, state == 0 ? "Connected" : state == 1 ? "On hold" :
 			state == 2 ? "Dialing..." : state == 3 ? "Ringing..." : call_answer_until ? "Connecting..." : "");
 	call_softkeys();
+	call_tell_headset();
 	if (auto_speaker_due) { auto_speaker_due = false; call_speaker_toggle(call_page); }
 }
 static void show_incoming(const char *number)
@@ -894,7 +941,7 @@ void apps_tick(void)
 		long elapsed = (long)((now - call_connected_at) / 1000); if (elapsed < 0) elapsed = 0;
 		/* one line in every state, so the name never moves: timer, then what is switched on */
 		lv_label_set_text_fmt(call_state_label, "%ld:%02ld%s%s", elapsed / 60, elapsed % 60,
-			call_muted ? "  \xC2\xB7  Muted" : "", call_speaker ? "  \xC2\xB7  Speaker" : "");
+			call_muted ? "  \xC2\xB7  Muted" : "", call_speaker ? "  \xC2\xB7  Speaker" : bt_handsfree_audio() ? "  \xC2\xB7  Bluetooth" : "");
 	}
 	static long long last_ring;
 	if (call_ringing() && !call_answer_until && !ring_silenced && !calls_first("023") && now - last_ring >= 3000) { if (apps_ringer_vibrates("call_vibration")) vibrate(800); last_ring = now; }
@@ -1404,6 +1451,22 @@ static void dial_classified(struct dial_context *c,bool emergency)
  else if(result.kind==MMI_USSD)service_open(result.text);
  else shell_toast("Not supported"); /* typed supplementary-service and CLIR screens remain separate work */
 }
+/* Is NUMBER an emergency number? Asked of the radio, whose answer dial_emergency_said reads (false: none). False: it cannot be one.
+ * The native emergency-number ABI permits16 characters and a leading '+': a longer string or '+' in an MMI field cannot match that list. */
+static bool dial_ask_emergency(const char *number,job_cb answered,void *user)
+{
+ if(strlen(number)>ECC_NUMBER_MAX || strchr(number+1,'+'))return false;
+ char payload[64];int size=snprintf(payload,sizeof payload,"AT+FLIPECC=%s\n",number);
+ static const char *const client[]={"flip-modemd","-c-",NULL};
+ job_run_argv_input(client,payload,(size_t)size,answered,user,false);
+ return true;
+}
+static bool dial_emergency_said(const char *output,bool *emergency)
+{
+ static const char yes[]="{\"candidate\":true,",no[]="{\"candidate\":false,";
+ *emergency=output && !strncmp(output,yes,sizeof yes-1);
+ return *emergency || (output && !strncmp(output,no,sizeof no-1));
+}
 static void dial_checked(int status,const char *output,void *user)
 {
  struct dial_context *c=dialers;
@@ -1411,11 +1474,11 @@ static void dial_checked(int status,const char *output,void *user)
  if(!c || !c->checking)return;
  c->checking=false;
  if(page_top()!=c->page || strcmp(lv_textarea_get_text(c->input),c->number))return;
- static const char yes[]="{\"candidate\":true,",no[]="{\"candidate\":false,";
- if(status || !output || (strncmp(output,yes,sizeof yes-1) && strncmp(output,no,sizeof no-1))) {
+ bool emergency=false;
+ if(status || !dial_emergency_said(output,&emergency)) {
   shell_toast("Could not call");return;
  }
- dial_classified(c,!strncmp(output,yes,sizeof yes-1));
+ dial_classified(c,emergency);
 }
 static void dial_voicemail_cancel(page_t *p)
 {
@@ -1460,13 +1523,8 @@ static void dial_call(page_t *p)
  if(!length) {shell_toast("No number");return;}
  if(length>MMI_DIAL_MAX || !strcmp(num,"+") || strspn(num,"+0123456789*#")!=length) {shell_toast("Invalid number");return;}
  snprintf(c->number,sizeof c->number,"%s",num);
- /* The native emergency-number ABI permits16 characters and a leading '+'.
-  * A longer string or '+' in an MMI field cannot match that emergency list. */
- if(length>ECC_NUMBER_MAX || strchr(num+1,'+')) {dial_classified(c,false);return;}
- char payload[64];int size=snprintf(payload,sizeof payload,"AT+FLIPECC=%s\n",num);
- static const char *const client[]={"flip-modemd","-c-",NULL};
- c->checking=true;
- job_run_argv_input(client,payload,(size_t)size,dial_checked,c,false);
+ c->checking=dial_ask_emergency(num,dial_checked,c);
+ if(!c->checking)dial_classified(c,false);
 }
 
 #define DIAL_HOLD_MS 500
@@ -4322,7 +4380,9 @@ static void bt_render(struct bt_context *c,int status,const char *output,const c
   const char *summary=row->state==BT_PAIRED?"Paired":row->state==BT_AVAILABLE?"":"Connected";
   lv_obj_t *text,*sub;
   row->object=page_setting_row(c->page,c->list,LV_SYMBOL_BLUETOOTH,row->name,false,&text,&sub,NULL);
-  lv_label_set_text_fmt(sub,"%s%s",summary,row->autoconnect==BT_AUTO_ON?", auto-connect":"");
+  int battery=row->state==BT_CONNECTED || row->state==BT_CONNECTED_UNPAIRED?bt_battery(row->address):-1;
+  if(battery>=0)lv_label_set_text_fmt(sub,"%s, %d%%",summary,battery);      /* no room for more */
+  else lv_label_set_text_fmt(sub,"%s%s",summary,row->autoconnect==BT_AUTO_ON?", auto-connect":"");
   if(!summary[0])lv_obj_add_flag(sub,LV_OBJ_FLAG_HIDDEN);
   page_add_focusable(c->page,row->object);
   lv_obj_add_event_cb(row->object,bt_pick,LV_EVENT_CLICKED,row);
@@ -4516,7 +4576,10 @@ static bool volume_pending;
 static lv_obj_t *volume_slider, *volume_label;
 static page_t *sound_page, *sound_preview_page;
 static void (*sound_preview_changed)(page_t *);
-static bool volume_in_steps(void) { return call_active && call_state != 4 && call_state != 5; }
+static bool volume_in_call(void) { return call_active && !call_ringing(); }
+/* On a Bluetooth headset a call has the headset's own volume: 0..15, stock's STREAM_BLUETOOTH_SCO, media's steps. */
+static bool volume_on_headset(void) { return volume_in_call() && bt_handsfree_audio() && !call_speaker; }
+static bool volume_in_steps(void) { return volume_in_call() && !volume_on_headset(); }
 static int volume_step(int value) { int step = value * VOLUME_STEPS / 100 + 1; return step > VOLUME_STEPS ? VOLUME_STEPS : step; }
 static int volume_of_step(int step) { return ((step - 1) * 100 + (VOLUME_STEPS - 1) / 2) / (VOLUME_STEPS - 1); }
 /* The scale in use: its first and last position, the position of a stored value and the value of a position. */
@@ -4528,6 +4591,8 @@ static int volume_of_position(int position)      /* past either end: volume_set(
 {
 	return volume_in_steps() ? volume_of_step(position) : (position * 100 + VOLUME_MEDIA_STEPS / 2) / VOLUME_MEDIA_STEPS;
 }
+static int volume_value(void);
+static int volume_at(void) { return volume_on_headset() ? bt_handsfree_volume() : volume_position(volume_value()); }
 static int volume_value(void)    /* the stored value, or what applies while nothing is stored */
 {
 	int value = settings_read_int("volume", -1);
@@ -4536,7 +4601,7 @@ static int volume_value(void)    /* the stored value, or what applies while noth
 /* The ringer modes sit below the lowest level (stock's volume dialog): Down at level 0 is Vibrate, again Silent;
  * Up comes back through Vibrate to level 1. Not in a call and not during playback: there the keys are that
  * volume's and never reach the modes. */
-static bool ringer_reachable(void) { return !volume_in_steps() && !music_playing() && !media_playing(); }
+static bool ringer_reachable(void) { return !volume_in_call() && !music_playing() && !media_playing(); }
 static int ringer_shown(void) { return ringer_reachable() ? apps_ringer_mode() : RINGER_NORMAL; }
 static const char *ringer_word(void)        /* what stands in the level's place; NULL in Normal, in a call, during playback */
 {
@@ -4547,7 +4612,7 @@ void apps_volume_summary(char *out, size_t size)       /* Settings' Volume row: 
 {
 	const char *mode = ringer_word();
 	if (mode) snprintf(out, size, "%s", mode);
-	else snprintf(out, size, "%d / %d", volume_position(volume_value()), volume_last());
+	else snprintf(out, size, "%d / %d", volume_at(), volume_last());
 }
 /* The volume keys' panel (stock's volume dialog, named after the stream the keys move: STREAM_VOICE_CALL "Call",
  * STREAM_MUSIC "Media", else STREAM_RING "Alert sounds"). A key opens it, except over the Sound page, which shows
@@ -4557,8 +4622,8 @@ static void volume_panel(bool open)
 {
 	if (open ? sound_page && page_top() == sound_page : !page_volume_panel_shown()) return;
 	int mode = ringer_shown();
-	page_volume_panel(volume_in_steps() ? "Call" : music_playing() || media_playing() ? "Media" : "Alert sounds",
-		volume_position(volume_value()), volume_last(),
+	page_volume_panel(volume_on_headset() ? "Bluetooth call" : volume_in_call() ? "Call" : music_playing() || media_playing() ? "Media" : "Alert sounds",
+		volume_at(), volume_last(),
 		mode == RINGER_VIBRATE ? &stock_volume_vibrate_icon : mode == RINGER_SILENT ? &stock_volume_silent_icon : NULL,
 		ringer_word());
 }
@@ -4567,7 +4632,7 @@ static void volume_show(void)
 	volume_panel(false);
 	if (!volume_slider) return;
 	page_set_softkeys(sound_page,"",call_active?"":apps_sound_preview_active(sound_page)?"Stop":"Test","Back");
-	int position = volume_position(volume_value());
+	int position = volume_at();
 	lv_slider_set_range(volume_slider, volume_first(), volume_last());
 	lv_slider_set_value(volume_slider, position, LV_ANIM_OFF);
 	const char *mode = ringer_word();
@@ -4607,15 +4672,18 @@ static bool volume_set(int value)
 }
 static void volume_changed(lv_event_t *e)
 {
-	volume_set(volume_of_position(lv_slider_get_value(lv_event_get_target(e))));
+	int position = lv_slider_get_value(lv_event_get_target(e));
+	if (volume_on_headset()) { bt_handsfree_volume_set(position); volume_show(); }
+	else volume_set(volume_of_position(position));
 }
 /* One step of the volume control, from the volume keys or the Sound page: the level, or below it the modes.
  * False when nothing could be saved (said by the settings writer). */
 static bool volume_step_by(int direction)
 {
-	int mode = apps_ringer_mode(), position = volume_position(volume_value());
+	int mode = apps_ringer_mode(), position = volume_at();
 	bool saved = true;
-	if (ringer_reachable() && mode != RINGER_NORMAL) {
+	if (volume_on_headset()) bt_handsfree_volume_set(position + direction);
+	else if (ringer_reachable() && mode != RINGER_NORMAL) {
 		if (direction < 0) { if (mode == RINGER_VIBRATE) saved = settings_write_int("ringer_mode", RINGER_SILENT); }
 		else if (mode == RINGER_SILENT) saved = settings_write_int("ringer_mode", RINGER_VIBRATE);
 		else saved = settings_write_int("ringer_mode", RINGER_NORMAL) && volume_set(volume_of_position(position > 1 ? position : 1));   /* a level set during music stays */
@@ -4882,8 +4950,78 @@ void apps_headset_changed(int jack)
 	(void)jack;
 	jack_changes++;
 	if (!call_active || call_ringing() || call_state < 0) return;
-	call_softkeys();
+	call_options_close();                /* its choices were others */
+	call_softkeys(); volume_show();
 	call_route_refresh();
+}
+void apps_bt_volume_changed(void) { if (volume_on_headset()) { volume_show(); volume_panel(true); } }
+
+/* A Bluetooth headset or a car: what its buttons and its display ask for (HFP's AT commands, each answered). The number it
+ * dials goes the way of a dialled one: emergency numbers first, then the SIM, airplane mode and the carrier's rules. */
+static struct dial_context bt_dial;
+static void bt_dial_checked(int status, const char *output, void *user)
+{
+	(void)user;
+	if (!bt_dial.checking) return;
+	bt_dial.checking = false;
+	bool emergency = false;
+	if (status || !dial_emergency_said(output, &emergency)) { shell_toast_outcome("Could not call"); return; }
+	dial_classified(&bt_dial, emergency);
+}
+static int bt_dial_number(const char *number)
+{
+	size_t length = strlen(number);
+	if (bt_dial.checking || call_pending || call_ending || (call_active && call_ringing()) || length < 2 || length > MMI_DIAL_MAX ||
+	    strspn(number + (number[0] == '+'), "0123456789") != length - (number[0] == '+')) return 3;
+	snprintf(bt_dial.number, sizeof bt_dial.number, "%s", number);
+	bt_dial.checking = dial_ask_emergency(number, bt_dial_checked, &bt_dial);
+	if (!bt_dial.checking) dial_classified(&bt_dial, false);
+	return 0;
+}
+static void bt_redial_found(int status, const char *output, void *user)
+{
+	(void)user;
+	int result = 3;
+	while (!status && result && *output) {
+		char *row = strndup(output, strcspn(output, "\n")), *field[6];
+		output += strcspn(output, "\n"); if (*output) output++;
+		if (row && sms_fields(row, field) && !strcmp(field[1], "outgoing")) { result = bt_dial_number(field[4]); status = 1; }
+		free(row);
+	}
+	bt_handsfree_answer(result);
+}
+static int bt_hold_action(int action)               /* AT+CHLD */
+{
+	const struct listed_call *waiting = calls_first("45"), *active = calls_first("0"), *held = calls_first("1");
+	if (action == 0) {                           /* the waiting call refused, or the held one ended */
+		const char *ids[] = {call_identity_of(waiting ? waiting : held)};
+		return ids[0] && call_end(ids, 1, NULL) ? 0 : 3;
+	}
+	if (action == 1 && !waiting) return active && apps_end_call() ? 0 : 3;     /* and a held one is taken back */
+	if (waiting) { call_answer_beside(action == 1); return call_pending == 2 ? 0 : 3; }
+	if (active && held) return call_swap() ? 0 : 3;
+	if (!active && !held) return 3;
+	call_hold_request(active != NULL);
+	return call_pending ? 0 : 3;
+}
+int apps_headset_asks(const char *what, const char *value)
+{
+	if (!strcmp(what, "hangup")) return apps_end_call() ? 0 : 3;
+	if (!strcmp(what, "dtmf")) return call_state == 0 && !call_ending && call_tones_send(value[0]) ? 0 : 3;
+	if (call_pending || call_ending) return 3;
+	if (!strcmp(what, "answer")) {
+		if (!call_ringing() || call_answer_until) return 3;
+		call_answer(call_page);
+		return 0;
+	}
+	if (!strcmp(what, "chld")) return call_active ? bt_hold_action(atoi(value)) : 3;
+	if (!strcmp(what, "dial")) return bt_dial_number(value);
+	if (!strcmp(what, "redial") && !call_active) {
+		static const char *const argv[] = {"flip-call-log", "list-ui", "0", NULL};
+		job_run_argv(argv, bt_redial_found, NULL, true);
+		return -1;
+	}
+	return 3;
 }
 
 /* The headset button, as stock Telecom (HeadsetMediaButton, CallsManager.onMediaButton in TctGcsTelecom.apk):
@@ -4917,7 +5055,7 @@ void apps_lid_changed(bool closed)
 	/* Closing the lid ends the calls when the call is on the earpiece (stock TctGcsTelecom CallsManager on
 	 * ACTION_FLIP_STATE_CLOSE: route & (Bluetooth|wired|speaker) == 0 -> disconnectAllCalls); on a headset or the
 	 * speaker the talk goes on. A ringing call is ended (stock counts it as ongoing). */
-	bool talk_goes_on = shell_headset() || call_speaker;
+	bool talk_goes_on = shell_headset() || call_speaker || bt_handsfree_audio_coming();
 	if (closed && call_active && (call_ringing() || !talk_goes_on)) {
 		if (talk_goes_on && call_count > 1) call_end_shown();   /* the talk goes on: the waiting call is refused */
 		else call_end_all();

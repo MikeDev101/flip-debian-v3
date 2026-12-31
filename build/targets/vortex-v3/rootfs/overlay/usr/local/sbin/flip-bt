@@ -32,6 +32,7 @@ up() {
 	[ "$was_on" = 1 ] || setsid flip-bt-peers reconnect </dev/null >/dev/null 2>&1 &
 }
 down() {
+	[ ! -e /sys/class/net/btnap0 ] || flip-bt-tether set off	# tethering ends with Bluetooth, as Android's
 	timeout 4 bluetoothctl power off >/dev/null 2>&1
 	rfkill block bluetooth || die "rfkill"
 	log "off"

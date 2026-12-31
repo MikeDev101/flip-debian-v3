@@ -9,8 +9,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
-#include <sys/stat.h>
-#include <sys/un.h>
 #include <unistd.h>
 
 static enum { NONE, ASKING, MOVING, DONE, FAILED } state;
@@ -155,42 +153,18 @@ static void said(char *text)
 }
 static void ready(int fd, short events, void *user)
 {
-	(void)events; (void)user;
-	while (connection == fd) {
-		char text[1024]; ssize_t n = recv(fd, text, sizeof text - 1, MSG_DONTWAIT);
-		if (n < 0 && errno == EINTR) continue;
-		if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return;
-		if (n <= 0) {                              /* the sender left, or nobody answered in time */
-			hang_up();
-			enter(state == MOVING ? FAILED : NONE);
-			return;
-		}
-		text[n] = 0;
-		said(text);
-	}
+	(void)fd; (void)events; (void)user;
+	if (plat_read_texts(&connection, said)) return;
+	hang_up();                                 /* the sender left, or nobody answered in time */
+	enter(state == MOVING ? FAILED : NONE);
 }
 static void arriving(int fd, short events, void *user)
 {
 	(void)events; (void)user;
-	int next = accept4(fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
-	struct ucred peer; socklen_t length = sizeof peer;
+	int next = plat_accept_own(fd);
 	if (next < 0) return;
-	if (ongoing() || connection >= 0 || getsockopt(next, SOL_SOCKET, SO_PEERCRED, &peer, &length) || peer.uid != geteuid() ||
-	    !plat_watch_fd(next, ready, NULL)) { close(next); return; }
+	if (ongoing() || connection >= 0 || !plat_watch_fd(next, ready, NULL)) { close(next); return; }
 	connection = next;
 	if (state != NONE) enter(NONE);                    /* the last file's end gives way to this one */
 }
-void bt_receive_start(void)
-{
-	const char *mock = getenv("FLIPUI_MOCK"), *where = mock ? getenv("FLIPUI_BT_RECEIVE_SOCK") : "/run/flip-ui/bt-receive";
-	struct sockaddr_un address = {.sun_family = AF_UNIX};
-	if (!where || strlen(where) >= sizeof address.sun_path) return;
-	strcpy(address.sun_path, where);
-	unlink(where);
-	int listener = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
-	if (listener < 0 || bind(listener, (struct sockaddr *)&address, sizeof address) || chmod(where, 0600) || listen(listener, 4) ||
-	    !plat_watch_fd(listener, arriving, NULL)) {
-		perror("flip-ui: Bluetooth files cannot be received");
-		if (listener >= 0) close(listener);
-	}
-}
+void bt_receive_start(void) { plat_listen("bt-receive", "FLIPUI_BT_RECEIVE_SOCK", arriving); }

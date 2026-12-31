@@ -32,7 +32,7 @@ obj/native-drm.option:
 # binary's layout. A fresh clone must build the very file that runs on the phone.
 LVSRC   = $(sort $(shell find lvgl/src -name '*.c'))
 LVOBJ   = $(patsubst lvgl/%.c,obj/lvgl/%.o,$(LVSRC))
-APPSRC  = main.c platform.c motion.c shell.c notice.c status_icons.c state_dump.c ui_components.c tones.c message_notifications.c outer_card.c inline_media.c bubble.c apps.c place.c menu.c call_tones.c wallpaper.c settings.c hotspot.c bt_status.c bt_receive.c media.c contacts_app.c files.c alerts.c service.c sim_lock.c camera.c gallery.c music.c radio.c saved_list.c links.c web.c web_notice.c web_account.c font_roboto_14.c stock_softkeys.c low_battery.c first_boot.c minimal.c voicemail_notice.c visual_voicemail.c call_filter.c call_settings.c clock.c calculator.c font_calc_28.c font_calc_22.c note.c terminal.c font_symbols_22.c
+APPSRC  = main.c platform.c motion.c shell.c notice.c status_icons.c state_dump.c ui_components.c tones.c message_notifications.c outer_card.c inline_media.c bubble.c apps.c place.c menu.c call_tones.c wallpaper.c settings.c hotspot.c bt_status.c bt_player.c bt_receive.c bt_handsfree.c media.c contacts_app.c files.c alerts.c service.c sim_lock.c camera.c gallery.c music.c radio.c saved_list.c links.c web.c web_notice.c web_account.c font_roboto_14.c stock_softkeys.c low_battery.c first_boot.c minimal.c voicemail_notice.c visual_voicemail.c call_filter.c call_settings.c clock.c calculator.c font_calc_28.c font_calc_22.c note.c terminal.c font_symbols_22.c
 APPOBJ  = $(patsubst %.c,obj/%.o,$(APPSRC)) obj/t9.o obj/contacts.o obj/mmi.o obj/dial_policy.o obj/alarm_rules.o obj/timer_rules.o obj/music_core.o obj/music_volume.o obj/stations.o obj/text_links.o obj/calc.o obj/nanp.o obj/textutil.o obj/dbus_wire.o
 
 flip-ui: $(APPOBJ) obj/liblvgl.a obj/libvterm.a $(DRMOBJ)
@@ -72,7 +72,7 @@ obj/textutil.o: ../../tools/ux/textutil/textutil.c ../../tools/ux/textutil/textu
 obj/dbus_wire.o: ../../tools/platform/bt-pairing-agent/dbus_wire.c ../../tools/platform/bt-pairing-agent/dbus_wire.h
 	@mkdir -p obj
 	$(CC) $(CFLAGS) -c $< -o $@
-obj/bt_status.o: ../../tools/platform/bt-pairing-agent/dbus_wire.h
+obj/bt_status.o obj/bt_player.o: ../../tools/platform/bt-pairing-agent/dbus_wire.h
 
 obj/calc.o: ../../tools/ux/calculator/calc.c ../../tools/ux/calculator/calc.h
 	@mkdir -p obj

@@ -212,7 +212,7 @@ static int run(const char *program, char **argv, pid_t caller, int connection, c
 }
 
 /* 1 when Minimal mode (docs/ui/minimal-mode.md; the interface's setting) is on and leaves this request out: turning on
- * the hotspot or the USB network, a root shell, a station, the browser. Turning them off and asking about them go on. */
+ * the hotspot, the USB network or Bluetooth tethering, a root shell, a station, the browser. Turning them off and asking about them go on. */
 static int minimal_refuses(const struct ui_hook_program *entry, int argc, char *const *argv)
 {
 	const char *prefix = getenv("FLIP_HOOKD_PREFIX"), *name = entry->name;
@@ -220,6 +220,7 @@ static int minimal_refuses(const struct ui_hook_program *entry, int argc, char *
 	if (flip_read_setting_int(path, 0) != 1) return 0;
 	if (entry->terminal || !strcmp(name, "flip-ffmpeg-live") || !strcmp(name, "flip-browser")) return 1;
 	if (!strcmp(name, "flip-hotspot")) return argc > 1 && !strcmp(argv[1], "start");
+	if (!strcmp(name, "flip-bt-tether")) return argc != 3 || strcmp(argv[2], "off");
 	return !strcmp(name, "flip-usb") && !(argc == 4 && (!strcmp(argv[2], "file-transfer") || !strcmp(argv[3], "off")));
 }
 

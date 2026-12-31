@@ -50,6 +50,7 @@ UI_HOOK_LIST(ui_hook_wifi, "up", "down", "scan", "saved", "forget", "join", "con
 UI_HOOK_LIST(ui_hook_hotspot, "status", "start", "stop", "set");
 UI_HOOK_LIST(ui_hook_usb, "set");
 UI_HOOK_LIST(ui_hook_bt, "up", "down");
+UI_HOOK_LIST(ui_hook_bt_tether, "set");
 UI_HOOK_LIST(ui_hook_bt_peers, "scan", "list", "saved", "targets", "visible", "autoconnect", "pair", "connect", "disconnect", "forget");
 UI_HOOK_LIST(ui_hook_flight, "apply");
 UI_HOOK_LIST(ui_hook_nitz, "--apply", "--set-time", "--set-zone");
@@ -75,6 +76,7 @@ static const struct ui_hook_program ui_hook_programs[] = {
 	{.name = "flip-hotspot", .path = "/usr/local/sbin/flip-hotspot", .rule = UI_HOOK_VERBS, .list = ui_hook_hotspot},
 	{.name = "flip-usb", .path = "/usr/local/sbin/flip-usb", .rule = UI_HOOK_VERBS, .list = ui_hook_usb},
 	{.name = "flip-bt", .path = "/usr/local/sbin/flip-bt", .rule = UI_HOOK_VERBS, .list = ui_hook_bt},
+	{.name = "flip-bt-tether", .path = "/usr/local/sbin/flip-bt-tether", .rule = UI_HOOK_VERBS, .list = ui_hook_bt_tether},
 	{.name = "flip-bt-peers", .path = "/usr/local/sbin/flip-bt-peers", .rule = UI_HOOK_VERBS, .list = ui_hook_bt_peers},
 	{.name = "flip-bt-pair", .path = "/usr/local/sbin/flip-bt-pair", .rule = UI_HOOK_NONE, .descriptors = 1},
 	{.name = "wpa_cli", .path = "/usr/sbin/wpa_cli", .rule = UI_HOOK_EXACT, .list = ui_hook_wpa},

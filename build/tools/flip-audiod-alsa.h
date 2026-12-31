@@ -7,15 +7,18 @@
  * /etc/asound.conf, which converts any accepted file format to the 48 kHz the card is verified at. A stream on the
  * loudspeaker (2) or the earpiece (1) runs until it is closed, silence wherever nothing is written: its output goes on
  * and off only while silence plays, and stays on for WARM_MS after a sound for the next one, because every switching of
- * the amplifier is a pop. There is no wired headset or Bluetooth speech path on this board yet: those routes refuse.
+ * the amplifier is a pop. There is no wired headset on this board: those routes refuse.
  * Calls (docs/platform/vortex-v3/VOLTE-SPEECH-PLAN.md, verified on the phone): the modem's speech DSP is turned on and
  * off with messages on its speech channel (/dev/vortex-ccci-aud), and its audio meets the codec in the AFE ("Modem
  * Voice Switch": modem in to the DAC, the microphone to modem out). Both run at 16 kHz while a playback stream (the
  * daemon's call stream, converted by "flip_call") and a capture stream keep the codec's DAC and ADC powered.
- * Bluetooth media: while BlueALSA has an A2DP headset or speaker connected, a loudspeaker stream goes to it instead
- * ("flip_bt" of /etc/asound.conf, the device connected last); its opening fails at once when none is, and the stream
- * then plays on the phone. The card's outputs stay off for a Bluetooth stream. Ringtones use the loudspeaker route
- * too, so they sound on the headset alone while one is connected (stock would ring on both).
+ * A call on a Bluetooth headset (docs/platform/vortex-v3/BT-CALL-AUDIO.md, not yet heard on the phone): the headset's
+ * voice goes between the modem and the Bluetooth chip, never through the card. The modem is told so in its speech info;
+ * the card's outputs, microphone and modem switch are off, and its two streams run on in silence for the way back.
+ * Bluetooth media: while BlueALSA has an A2DP headset or speaker connected, media (OUTPUT_BLUETOOTH in its device) goes to
+ * it instead ("flip_bt" of /etc/asound.conf, the device connected last); its opening fails at once when none is, and the
+ * stream then plays on the phone. The card's outputs stay off for a Bluetooth stream. Rings, alarms and notifications stay
+ * on the loudspeaker, heard whether the headset is worn or not (stock plays them on both).
  * The gain is the daemon's own (it scales the samples); the analog gains stay at the values verified on the phone. */
 #include <alsa/asoundlib.h>
 
@@ -73,13 +76,14 @@ done:
 }
 #endif
 static int alsa_outputs_off(void) { return alsa_control("Speaker Switch", "off") | alsa_control("Earpiece Switch", "off"); }
-/* The DAC path to the earpiece (1) or the loudspeaker (2), the other output off. */
+/* The DAC path to the earpiece (1) or the loudspeaker (2), the other output off; on a Bluetooth headset both are. */
 static int alsa_output_on(unsigned device)
 {
     static const char *const path[][2] = {{"AFE Next Playback Source", "PCM"}, {"DAC Mux", "Normal Path"},
         {"Line Out Source", "Playback"}, {"Lineout Volume", "0"}, {"Handset Source", "Playback"}, {"Handset Volume", "0"}};
     int result = 0;
     for (unsigned i = 0; i < sizeof path / sizeof *path; i++) result |= alsa_control(path[i][0], path[i][1]);
+    if (sco_device((int)device)) return result | alsa_outputs_off();
     result |= alsa_control(device == 2 ? "Earpiece Switch" : "Speaker Switch", "off");
     return result | alsa_control(device == 2 ? "Speaker Switch" : "Earpiece Switch", "on");
 }
@@ -206,7 +210,9 @@ static void *alsa_output_open(void *h, unsigned device, int *format, unsigned *m
 {
     (void)h;
     *status = -1;
-    if ((device != 1 && device != 2) || *format != 1 || (*mask != 1 && *mask != 3) || *rate < 8000 || *rate > 48000) return NULL;
+    bool media = device & OUTPUT_BLUETOOTH;
+    device &= ~OUTPUT_BLUETOOTH;
+    if ((device != 1 && device != 2 && !sco_device((int)device)) || *format != 1 || (*mask != 1 && *mask != 3) || *rate < 8000 || *rate > 48000) return NULL;
     unsigned channels = *mask == 1 ? 1 : 2;
     struct alsa_stream *call = call_stream;
     if (call && call->call && call->pcm && call->channels == channels && call->rate == *rate) {
@@ -217,7 +223,7 @@ static void *alsa_output_open(void *h, unsigned device, int *format, unsigned *m
         *s = *call; s->device = device; call->pcm = NULL; *status = 0;
         return s;
     }
-    struct alsa_stream *s = device == 2 ? alsa_open(ALSA_PCM_BLUETOOTH, 200000, device, SND_PCM_STREAM_PLAYBACK, channels, *rate) : NULL;
+    struct alsa_stream *s = media ? alsa_open(ALSA_PCM_BLUETOOTH, 200000, device, SND_PCM_STREAM_PLAYBACK, channels, *rate) : NULL;
     if (s) { s->bluetooth = s->output_on = true; *status = 0; return s; }
     if (!(s = warm_take(device, *rate)) && !(s = alsa_open(ALSA_PCM, 100000, device, SND_PCM_STREAM_PLAYBACK, 2, *rate))) return NULL;
     s->channels = channels; s->doubled = channels == 1;
@@ -273,7 +279,7 @@ static int alsa_output_standby(void *stream, int force)
     (void)force;
     struct alsa_stream *s = stream;
     if (!s->pcm) return -1;
-    if (s->bluetooth) { snd_pcm_drop(s->pcm); return snd_pcm_prepare(s->pcm) < 0 ? -1 : 0; }
+    if (s->bluetooth) { snd_pcm_drop(s->pcm); snd_pcm_prepare(s->pcm); return 0; }     /* a headset that went is silent too */
     snd_pcm_uframes_t buffer, period;
     snd_pcm_sframes_t back = snd_pcm_rewindable(s->pcm);
     if (back > 0) snd_pcm_rewind(s->pcm, (snd_pcm_uframes_t)back);
@@ -285,6 +291,8 @@ static int alsa_output_standby(void *stream, int force)
     if (!result && !s->call && !warm_rest(s, false)) alsa_stop(s);
     return result;
 }
+/* STREAM played on a headset, not on the phone: when it breaks, the headset went. */
+static bool alsa_output_lost(void *stream) { return ((struct alsa_stream *)stream)->bluetooth; }
 static void alsa_output_close(void *h, void *stream)
 {
     (void)h;
@@ -337,13 +345,16 @@ static void alsa_input_close(void *h, void *stream)
  * sync word, its type and its size. The modem acks a request with its id | 0x8000. */
 static int speech_fd = -1;
 static struct alsa_stream *call_capture;
-enum { SPEECH_ON = 0x2F20, SPEECH_OFF = 0x2F21, SPEECH_INFO_TYPE = 25, SPEECH_INFO_BYTES = 128 };
-static int speech_send(unsigned short id, const unsigned char *info, unsigned short bytes)
+static bool bt_wide, bt_nrec;                   /* the headset's link: 16 kHz; the phone cancels its echo (AT+NREC) */
+static bool speech_bluetooth, speech_muted;     /* what the modem was told since speech is on */
+enum { SPEECH_UPLINK_MUTE = 0x2F02, SPEECH_ON = 0x2F20, SPEECH_OFF = 0x2F21, SPEECH_DEVICE_CHANGED = 0x2F2B,
+       SPEECH_INFO_TYPE = 25, SPEECH_INFO_BYTES = 128, BT_ECHO_DELAY_MS = 200 /* stock BtInfo_AudioParam.xml, every headset */ };
+static int speech_send(unsigned short id, unsigned parameter, const unsigned char *info, unsigned short bytes)
 {
     unsigned char m[16 + 6 + SPEECH_INFO_BYTES] = {0};
     size_t n = 16;
     if (!info) {                                     /* mailbox: 0xffffffff, parameter, id, channel 5, parameter */
-        memset(m, 0xff, 4); m[6] = id & 0xff; m[7] = id >> 8; m[8] = 5;
+        memset(m, 0xff, 4); m[4] = parameter & 0xff; m[5] = parameter >> 8; m[6] = id & 0xff; m[7] = id >> 8; m[8] = 5;
     } else {                                         /* payload: 0, 0, channel 5, size, id; sync, type, size, data */
         m[8] = 5; m[12] = (bytes + 6) & 0xff; m[13] = (bytes + 6) >> 8; m[14] = id & 0xff; m[15] = id >> 8;
         m[16] = 0xa2; m[17] = 0xa2; m[18] = SPEECH_INFO_TYPE; m[20] = bytes & 0xff; m[21] = bytes >> 8;
@@ -365,21 +376,39 @@ static int speech_ack(unsigned short id)
     }
     return -1;
 }
+static int speech_mailbox(unsigned short id, unsigned parameter) { return speech_send(id, parameter, NULL, 0) || speech_ack(id) ? -1 : 0; }
+/* The microphone's mute at the modem: a Bluetooth headset's voice passes no switch of the card. */
+static int speech_mute(bool to)
+{
+    if (speech_fd < 0 || to == speech_muted) return 0;
+    if (speech_mailbox(SPEECH_UPLINK_MUTE, to)) return -1;
+    speech_muted = to;
+    return 0;
+}
 static void speech_close(void)
 {
     if (speech_fd < 0) return;
-    if (speech_send(SPEECH_OFF, NULL, 0) || speech_ack(SPEECH_OFF)) fprintf(stderr, "flip-audiod: speech off not acknowledged\n");
+    if (speech_mute(false) | speech_mailbox(SPEECH_OFF, 0)) fprintf(stderr, "flip-audiod: speech off not acknowledged\n");
     close(speech_fd); speech_fd = -1;
 }
-/* Speech on for a call at 16 kHz: the info block's application 0 (a call) and sample-rate 1 (16 kHz). 0 or -1. */
-static int speech_open(void)
+/* Where the call's voice is, as message ID: the info block's application 0 (a call); byte 1, 2 for a Bluetooth headset;
+ * byte 2, its rate, 0 for 8 kHz and 1 for 16 kHz, which the card always runs at; the echo delay of a headset. 0 or -1. */
+static int speech_device(unsigned short id, bool bluetooth)
+{
+    unsigned char info[SPEECH_INFO_BYTES] = {0};
+    info[1] = bluetooth ? 2 : 0; info[2] = !bluetooth || bt_wide; info[14] = bluetooth && bt_nrec ? BT_ECHO_DELAY_MS : 0;
+    if (speech_send(id, 0, info, sizeof info) || speech_ack(id)) return -1;
+    speech_bluetooth = bluetooth;
+    return 0;
+}
+static int speech_open(bool bluetooth)
 {
     speech_fd = open(SPEECH_DEVICE, O_RDWR | O_NONBLOCK | O_CLOEXEC);
     if (speech_fd < 0) { fprintf(stderr, "flip-audiod: %s: %s\n", SPEECH_DEVICE, strerror(errno)); return -1; }
-    unsigned char info[SPEECH_INFO_BYTES] = {0}, stale[4096];
-    info[2] = 1;
+    unsigned char stale[4096];
     while (read(speech_fd, stale, sizeof stale) > 0) {}         /* whatever an earlier call left queued */
-    if (!speech_send(SPEECH_ON, info, sizeof info) && !speech_ack(SPEECH_ON)) return 0;
+    speech_muted = false;
+    if (!speech_device(SPEECH_ON, bluetooth)) return 0;
     fprintf(stderr, "flip-audiod: speech on not acknowledged\n");
     close(speech_fd); speech_fd = -1;
     return -1;
@@ -412,19 +441,31 @@ static int alsa_set_mode(void *h, int mode)
     if (!mode) alsa_call_end();
     return 0;
 }
-/* A call on the earpiece (1) or the loudspeaker (2), whose output the daemon's call stream has already turned on.
- * The first route opens speech; a later one only moves the call stream (its output is the new device's). */
+/* The card's side of a call: the microphone and the modem's switch, both off while a Bluetooth headset has it. */
+static int alsa_call_card(bool on)
+{
+    return on ? alsa_mic(true) | alsa_control("Modem Voice Switch", "on") : alsa_control("Modem Voice Switch", "off") | alsa_mic(false);
+}
+/* A call on the earpiece (1), the loudspeaker (2) or a Bluetooth headset, whose output the daemon's call stream has
+ * already turned on (a headset: off). The first route opens speech; a later one moves the call stream (its output is the
+ * new device's) and, to or from a headset, the modem. */
 static int alsa_call_route(void *m, unsigned device)
 {
     (void)m;
-    if ((device != 1 && device != 2) || !call_stream || alsa_call_stream(call_stream)) return -1;
-    if (speech_fd >= 0) return 0;
+    bool bluetooth = sco_device((int)device);
+    if ((device != 1 && device != 2 && !bluetooth) || !call_stream || alsa_call_stream(call_stream)) return -1;
+    if (speech_fd >= 0) {
+        if (!bluetooth && !speech_bluetooth) return 0;
+        if (bluetooth && (alsa_call_card(false) || speech_mute(alsa_muted))) return -1;
+        if (speech_device(SPEECH_DEVICE_CHANGED, bluetooth)) { fprintf(stderr, "flip-audiod: the modem did not move the call\n"); return -1; }
+        return bluetooth ? 0 : alsa_call_card(true) | speech_mute(false);
+    }
     if (__atomic_load_n(&recording, __ATOMIC_RELAXED)) return -1;      /* the one capture path is in use */
-    if (alsa_control("VUL Capture Source", "ADC") || alsa_mic(true)) goto fail;
+    if (alsa_control("VUL Capture Source", "ADC") || (!bluetooth && alsa_mic(true))) goto fail;
     unsigned rate = 16000;
     call_capture = alsa_open(ALSA_PCM_CALL, 100000, 0x80000004u, SND_PCM_STREAM_CAPTURE, 1, rate);
-    if (!call_capture || alsa_run_free(call_capture) || alsa_control("Modem Voice Switch", "on") || speech_open()) goto fail;
-    return 0;
+    if (!call_capture || alsa_run_free(call_capture) || alsa_call_card(!bluetooth) || speech_open(bluetooth)) goto fail;
+    return bluetooth ? speech_mute(alsa_muted) : 0;
 fail:
     alsa_call_end();
     return -1;
@@ -432,30 +473,44 @@ fail:
 static unsigned alsa_call_is_open(void *m) { (void)m; return speech_fd >= 0; }
 /* The call level 1..7: the modem's digital gain stays at its default and the whole level is the analog gain of the
  * output in use, 3 steps a level. The control is inverted from the register (mt6357.c, invert 1): index 0 is -10 dB,
- * the quietest, and 18 is +8 dB (it was taken the other way round until 2026-12-23: the top level was the quietest). */
+ * the quietest, and 18 is +8 dB (it was taken the other way round until 2026-12-23: the top level was the quietest).
+ * A Bluetooth headset has its own level, which the hands-free service tells it (+VGS): nothing to set here. */
 static int alsa_modem_level(void *m, int stream, int device, int level)
 {
     (void)m; (void)stream;
-    return (device == 1 || device == 2) && level >= 1 && level <= 7 ? 0 : -1;
+    return (device == 1 || device == 2 || sco_device(device)) && level >= 1 && level <= (sco_device(device) ? SCO_LEVELS : CALL_LEVELS) ? 0 : -1;
 }
 static int alsa_analog_level(void *m, int stream, int device, int level, int force)
 {
-    (void)m; (void)stream; (void)force;
+    (void)force;
+    if (sco_device(device)) return alsa_modem_level(m, stream, device, level);
     if ((device != 1 && device != 2) || level < 1 || level > 7) return -1;
     char index[4]; snprintf(index, sizeof index, "%d", 18 - (7 - level) * 3);
     return alsa_control(device == 1 ? "Handset Volume" : "Lineout Volume", index);
 }
 static int alsa_voice_volume(void *h, float volume) { (void)h; return volume >= 0 && volume <= 1 ? 0 : -1; }
-/* The microphone mute (stock setMicMute: also a recording's): the capture switch while the microphone is in use. */
+/* The microphone mute (stock setMicMute: also a recording's): the capture switch while the microphone is in use, the
+ * modem's own mute while a Bluetooth headset has the call. */
 static int alsa_mic_mute(void *h, int muted)
 {
     (void)h;
     alsa_muted = muted;
+    if (speech_fd >= 0 && speech_bluetooth) return speech_mute(muted);
     return __atomic_load_n(&recording, __ATOMIC_RELAXED) || speech_fd >= 0 ? alsa_control("Mic Switch", muted ? "off" : "on") : 0;
 }
-static int alsa_set_parameters(void *h, const void *text) { (void)h; (void)text; return -1; }
-static void alsa_string8_new(void *text, const char *pairs) { (void)pairs; *(char **)text = NULL; }
-static void alsa_string8_delete(void *text) { (void)text; }
+/* What sco_command says of the headset's link; the route itself follows as the call's device. */
+static int alsa_set_parameters(void *h, const void *text)
+{
+    (void)h;
+    const char *pairs = *(char *const *)text;
+    if (!pairs) return -1;
+    const char *wide = strstr(pairs, "bt_wbs="), *nrec = strstr(pairs, "bt_headset_nrec=");
+    if (wide) bt_wide = !strcmp(wide, "bt_wbs=on");
+    if (nrec) bt_nrec = !strcmp(nrec, "bt_headset_nrec=on");
+    return 0;
+}
+static void alsa_string8_new(void *text, const char *pairs) { *(char **)text = strdup(pairs); }
+static void alsa_string8_delete(void *text) { free(*(char **)text); *(char **)text = NULL; }
 /* The service socket systemd made (vortex-audio.socket): this daemon runs as the interface's user, which cannot
  * create /run/flip-audio.sock. -1 without one. */
 static int alsa_listener(void)
@@ -483,7 +538,7 @@ static void alsa_load(void)
     snd_lib_error_set_handler(alsa_log);
     hardware = manager = (void *)1;
     output_open = alsa_output_open; output_write = alsa_output_write; output_close = alsa_output_close;
-    output_standby = alsa_output_standby;
+    output_standby = alsa_output_standby; output_lost = alsa_output_lost;
     input_open = alsa_input_open; input_read = alsa_input_read; input_close = alsa_input_close;
     set_parameters = alsa_set_parameters; string8_new = alsa_string8_new; string8_delete = alsa_string8_delete;
     set_mode = alsa_set_mode; call_route = alsa_call_route; call_is_open = alsa_call_is_open;

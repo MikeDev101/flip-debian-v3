@@ -14,7 +14,10 @@ static void test_toast(const char *text);
 #define job_cancel_user test_cancel
 #define shell_toast test_toast
 #define shell_toast_outcome test_toast
+static int test_battery(const char *address) {return !strcmp(address,"02:00:00:00:00:01")?80:-1;}
+#define bt_battery test_battery
 #include "../build/gui/apps.c"
+#undef bt_battery
 #undef shell_toast
 #undef shell_toast_outcome
 #include <assert.h>

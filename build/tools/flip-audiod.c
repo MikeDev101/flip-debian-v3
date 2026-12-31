@@ -28,6 +28,9 @@ static void *(*output_open)(void *, unsigned, int *, unsigned *, unsigned *, int
 static int (*output_write)(void *, const void *, unsigned);
 static void (*output_close)(void *, void *);
 static int (*output_standby)(void *, int);
+/* The backend that finds a Bluetooth headset itself (flip-audiod-alsa.h) sets this: STREAM plays on one. */
+static bool (*output_lost)(void *);
+#define OUTPUT_BLUETOOTH 0x80             /* AUDIO_DEVICE_OUT_BLUETOOTH_A2DP: a headset if there is one, else the rest */
 static void *(*input_open)(void *, unsigned, int *, unsigned *, unsigned *, int *, unsigned);
 static int (*input_read)(void *, void *, int);
 static void (*input_close)(void *, void *);
@@ -170,6 +173,7 @@ static int sound_device(enum sound sound)
     int device = sound == SOUND_MEDIA ? (wired ? wired : route)
                : wired ? 2 | wired : sound == SOUND_PREVIEW && route == 8 ? 8 : 2;
     if ((device & 2) && quiet()) device = wired ? wired : 1;
+    if (sound == SOUND_MEDIA && device == 2 && output_lost) device |= OUTPUT_BLUETOOTH;
     return device;
 }
 /* A recording uses the headset's microphone while a 4-pole headset is in (stock getDeviceForInputSource). */
@@ -435,7 +439,7 @@ static void *playback(void *argument)
             if (hold) continue;
             serial = __atomic_load_n(&route_serial, __ATOMIC_ACQUIRE);
             int next = sound_device(p->sound);
-            if (next != device) {
+            if (next != device || (next & OUTPUT_BLUETOOTH)) {
                 output_close(hardware, stream);
                 if (!(stream = output_open_exact(next, channels, rate))) { write_failed = true; break; }
                 device = next;
@@ -498,7 +502,14 @@ static void *playback(void *argument)
         int gain = __atomic_load_n(&volume, __ATOMIC_RELAXED) * (p->sound == SOUND_NOTIFICATION && (device & 12) ? 501 : 1000);
         for (unsigned i = 0; i < size / sizeof samples[0]; i++)
             samples[i] = (short)((long long)samples[i] * gain / 100000);
-        if (output_write(stream, samples, size) != (int)size) { write_failed = true; break; }
+        if (output_write(stream, samples, size) != (int)size) {
+            if (!output_lost || !output_lost(stream)) { write_failed = true; break; }
+            /* The Bluetooth headset went: as for an unplugged one (jack_set), the media waits until it is played again. */
+            pthread_mutex_lock(&playback_mutex);
+            if (!paused) { paused = 1; pause_deadline = now_ms() + pause_limit_ms(); }
+            pthread_mutex_unlock(&playback_mutex);
+            serial = __atomic_load_n(&route_serial, __ATOMIC_ACQUIRE) - 1;
+        }
         if (p->ring && p->fd >= 0) {
             reply(p->fd, "OK\n"); close(p->fd); p->fd = -1;
         }
@@ -658,7 +669,7 @@ static int call_baseline(bool bluetooth)
  *   sco off                     the link is gone
  * The HAL gets the stock parameters in the stock order; a call follows at once, onto the headset when the link
  * comes (stock BT_AUDIO_CONNECTED, from any route) and to the baseline without Bluetooth when it goes. A refused
- * parameter leaves the link unused: BT_SCO=off and the call off the headset. */
+ * parameter, or a call that does not follow, leaves the link unused: BT_SCO=off and the call back on the phone. */
 static void sco_command(const char *arguments, int fd)
 {
     static const int devices[] = {0x10, 0x20, 0x40};
@@ -684,16 +695,24 @@ static void sco_command(const char *arguments, int fd)
         if (!result) result = hal_parameters(pairs);
         if (!result) result = hal_parameters("BT_SCO=on");
     }
+    bool in_call = call_device;
     if (device && !result) {
         sco = device;
         if (call_device && call_route_to(sco)) result = -1;
-    } else {
+    }
+    if (!device || result) {
         int closed = hal_parameters("BT_SCO=off");
         result = result || closed;
         sco = 0;
-        if (call_device && sco_device(call_device) && call_route_to(call_baseline(false))) result = -1;
+        if (in_call && (!call_device || sco_device(call_device)) && call_route_to(call_baseline(false))) result = -1;
     }
     reply(fd, result ? "ERROR bluetooth audio failed\n" : "OK\n");
+}
+/* A Bluetooth headset for media came: what plays goes on there. (One that went ends its stream itself, output_lost.) */
+static void media_moves(void)
+{
+    __atomic_add_fetch(&route_serial, 1, __ATOMIC_ACQ_REL);
+    wake_worker();
 }
 static void jack_set(int next)
 {
@@ -710,8 +729,7 @@ static void jack_set(int next)
         pthread_mutex_unlock(&playback_mutex);
     }
     __atomic_store_n(&jack, next, __ATOMIC_RELEASE);
-    __atomic_add_fetch(&route_serial, 1, __ATOMIC_ACQ_REL);
-    wake_worker();
+    media_moves();
     /* A call follows (CallAudioRouteStateMachine): plugged in, to the headset even from the loudspeaker or a
      * Bluetooth headset; unplugged, back to the loudspeaker if it was there, else to a Bluetooth headset whose link
      * carries audio (the baseline includes Bluetooth), else to the earpiece, never to a loudspeaker quiet mode
@@ -1027,6 +1045,7 @@ static int execute(const char *raw_command, int fd)
     if (!strncmp(command, "waiting ", 8)) { ringback_command(TONES(waiting_tones), command + 8, fd); return 0; }
     if (!strncmp(command, "key ", 4)) { key_command(command + 4, fd); return 0; }
     if (!strcmp(command, "ringback-stop")) { ringback_stop(); reply(fd, "OK\n"); return 0; }
+    if (!strcmp(command, "media-headset")) { media_moves(); reply(fd, "OK\n"); return 0; }
     if (!strncmp(command, "sco ", 4)) { sco_command(command + 4, fd); return 0; }   /* the Bluetooth audio gateway's */
     if (!strcmp(command, "route speaker") || !strcmp(command, "route receiver") || !strcmp(command, "route headphone")) {
         int device = !strcmp(command, "route speaker") ? 2 : !strcmp(command, "route receiver") ? 1 : 8;

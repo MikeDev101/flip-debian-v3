@@ -10,7 +10,7 @@ from test_menu_ui import APPS, BACK, BINARY, DOWN, MENU, OK, OPTIONS, RIGHT, key
 ON = {"minimal_mode": "1\n"}
 SETTINGS = {name: i for i, name in enumerate(("Network", "Connected devices", "Notifications", "Sound", "Display", "Battery", "Shortcuts",
                                                "Input", "Security", "Storage", "System"))}
-PHONE = ("flip-ffmpeg-live", "flip-browser", "flip-hotspot", "flip-usb", "flip-bt-receive")
+PHONE = ("flip-ffmpeg-live", "flip-browser", "flip-hotspot", "flip-usb", "flip-bt-tether", "flip-bt-receive")
 
 
 def section(name, minimal):
@@ -31,7 +31,7 @@ class MinimalMode(unittest.TestCase):
         self.assertEqual((s["title"], s["settings"]["minimal_mode"]), ("Power", "1\n"))        # Restart phone?
         self.assertIn("Restart phone?", s["texts"]); self.assertNotIn("reboot", s["jobs"])
         self.assertIn("reboot", run(keys(switch, OK, "139:700"), mocks=PHONE)["jobs"])
-        for job in ("flip-hotspot stop", "flip-usb set networking off", "flip-usb set tethering off"):
+        for job in ("flip-hotspot stop", "flip-usb set networking off", "flip-usb set tethering off", "flip-bt-tether set off"):
             self.assertIn(job, s["jobs"])
         s = run(keys(switch, OK, "48:700"), mocks=PHONE)                         # Cancel: System again
         self.assertEqual((s["title"], s["settings"]["minimal_mode"]), ("System", "1\n")); self.assertNotIn("reboot", s["jobs"])
