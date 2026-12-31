@@ -14,6 +14,8 @@
 #                        "scripts/vortex-nvram.py --output DIR" writes it. The same holds for the image
 #   VORTEX_MODEM_SERVICES directory with the stock modem file services, as "scripts/vortex-ccci-stock/services.sh pack DIR"
 #                        writes it. MediaTek's programs: an image with them is for the owner only
+#   VORTEX_CARRIER_SETTINGS=none   an image without the carriers' settings of the stock firmware (tools/telephony/carrierconfig/stock,
+#                        not in Git). Built in rules then hold for every carrier
 #   VORTEX_WEB_PROFILE   web-profile.tar of tools/ux/web/profile.sh, or "none" (the browser's first start is slower then).
 #                        Default: made here with the lock's Firefox, about ten minutes, and kept in $VORTEX_ARTIFACTS/web-profile
 #   VORTEX_SERIAL_AUTOLOGIN=1   a root shell on the USB serial console without a password
@@ -28,8 +30,14 @@ case "${1:-}" in "") ;; --update-lock) UPDATE_LOCK=1 ;; *) sed -n '2,/^set/p' "$
 
 die() { echo "build-rootfs: $*" >&2; exit 1; }
 for path in "$ART/inputs/adbd-recovery/adbd" "$ART/modules" "$ART/wireless/build/mtk_stp_launcher"; do
-	[ -e "$path" ] || die "missing $path (docs/platform/vortex-v3/IMAGE.md: inputs)"
+	[ -e "$path" ] || die "missing $path: run build-boot.sh first (docs/platform/vortex-v3/IMAGE.md)"
 done
+carriers=yes stock=$ROOT/tools/telephony/carrierconfig/stock
+case "${VORTEX_CARRIER_SETTINGS:-}" in
+	none) carriers=no ;;
+	"") [ -s "$stock/defaults.json" ] || die "no carrier settings in $stock (docs/platform/vortex-v3/IMAGE.md), and no VORTEX_CARRIER_SETTINGS=none" ;;
+	*) die "VORTEX_CARRIER_SETTINGS can only be none" ;;
+esac
 (cd "$ART/inputs/adbd-recovery" && sha256sum -c --quiet SHA256SUMS)
 [ -d "$ROOT/build/gui/lvgl" ] || "$ROOT/build/gui/fetch-lvgl.sh"
 
@@ -90,13 +98,14 @@ revision=$revision
 debian_snapshot=$snapshot
 vendor_wifi_firmware=$firmware
 phone_calibration=$calibration
-vendor_modem_services=$modem"
+vendor_modem_services=$modem
+vendor_carrier_settings=$carriers"
 
 mkdir -p "$OUT"
 rm -f "${OUT:?}/rootfs.ext4" "${OUT:?}/packages.txt"     # a build that fails leaves no image of an earlier one
 docker run --rm "${mounts[@]}" -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" -e UPDATE_LOCK="$UPDATE_LOCK" \
 	-e OWNER="$(id -u):$(id -g)" -e IMAGE_SIZE="${VORTEX_ROOTFS_SIZE:-1536M}" -e BUILD_INFO="$info" \
-	-e BUILD_JOBS="$BUILD_JOBS" -e SERIAL_AUTOLOGIN="${VORTEX_SERIAL_AUTOLOGIN:-0}" \
+	-e BUILD_JOBS="$BUILD_JOBS" -e CARRIER_SETTINGS="$carriers" -e SERIAL_AUTOLOGIN="${VORTEX_SERIAL_AUTOLOGIN:-0}" \
 	--cap-add SYS_ADMIN --security-opt apparmor=unconfined --security-opt seccomp=unconfined \
 	vortex-v3-rootfs:"$snapshot" bash -euo pipefail -c '
 		/src/build/targets/vortex-v3/rootfs/compile-userspace.sh /src /work/built

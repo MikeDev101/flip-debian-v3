@@ -1,6 +1,8 @@
 # Vortex V3 arm64 image
 
-`build/targets/vortex-v3/build-image.sh` builds what the phone runs, from this checkout and the private inputs:
+`build/targets/vortex-v3/build-image.sh` builds the two images of a clean install, from this
+checkout, the pinned kernel ([linux_vortex_v3](https://github.com/MikeDev101/linux_vortex_v3), commit in `build.env`) and files of your own
+phone. The phone's other partitions stay as they are.
 
 | File in `artifacts/vortex-v3/image/` | What | Goes to |
 |---|---|---|
@@ -16,23 +18,22 @@ and the December 15 ones crash the Wi-Fi firmware.
 
 ## Inputs
 
-None of these are in this repository. They go into `artifacts/vortex-v3/` (`VORTEX_ARTIFACTS`):
+Fetched by the build, all public and pinned: the kernel, the base source of the Wi-Fi modules, and from Debian the static
+`busybox` and `e2fsck` of the recovery and the 32-bit `adbd` with its libraries (`fetch-inputs.sh`,
+`debian-inputs.lock`); Dropbear, for the recovery's SSH, as source.
 
-| Path | What | From |
+**From your own phone.** None of these are in this repository, and an image with them is for that phone only:
+
+| What | Where it goes | Without it |
 |---|---|---|
-| `images/vortex-v3-6.18.67.img` | the boot image: kernel, device tree, recovery | the kernel is [linux_vortex_v3](https://github.com/MikeDev101/linux_vortex_v3); the recovery is `build/targets/vortex-v3/initramfs`, packed by `pack-boot.py` with your phone's own `boot_a`. **The script that joins them is not published yet** |
-| `modules/` | the kernel's modules, with Wi-Fi and Bluetooth | the kernel's build, and its `vortex-v3/wireless/build.sh` for Wi-Fi and Bluetooth |
-| `wireless/build/mtk_stp_launcher` | starts the Wi-Fi and Bluetooth chip | built with those modules |
-| `inputs/adbd-recovery/` | `adbd`, its libraries, `SHA256SUMS` | Debian's arm64 `adbd` and what it links to |
+| `boot_a`, all 24 MiB, as stock Android had it | `artifacts/vortex-v3/inputs/stock-boot.img` | no boot image: the boot loader wants its header, device tree table and signature block |
+| the outer screen's start-up commands, `vortex,v3-outer-lcd.bin`, 185 bytes | `VORTEX_OUTER_LCD=FILE` | the outer screen stays dark |
+| the carriers' settings: `defaults.json`, `assets/`, `xml/`, from the assets and `res/xml` of the stock MtkCarrierConfig app and `tools/telephony/carrierconfig/tools/extract-defaults.py` | `tools/telephony/carrierconfig/stock/` in the checkout | `VORTEX_CARRIER_SETTINGS=none`: the same built in rules for every carrier |
+| Wi-Fi firmware, calibration, the modem's file services | named under Build | no Wi-Fi, no Bluetooth, no mobile network |
 
-Also, in the checkout:
+There is no script yet that reads the outer screen's commands from a phone.
 
-| Path | What | From |
-|---|---|---|
-| `tools/telephony/carrierconfig/stock/` | the carriers' settings: `defaults.json`, `assets/`, `xml/` | your phone's stock firmware: the assets and `res/xml` of its MtkCarrierConfig app, and `tools/telephony/carrierconfig/tools/extract-defaults.py` |
-
-The stock Wi-Fi firmware, the phone's calibration and the modem's file services are optional; without them there is no
-Wi-Fi, no Bluetooth and no mobile network. They are named below.
+`VORTEX_ARTIFACTS` is another place than `artifacts/vortex-v3/`.
 
 ## Build
 
@@ -40,9 +41,10 @@ Needs Docker, `zstd`, Python 3 and qemu-user binfmt for aarch64. Nothing is inst
 a phone.
 
     build/targets/vortex-v3/build-image.sh
-    build/targets/vortex-v3/tests/test-rootfs-boot.sh      # boots the result in QEMU
+    build/targets/vortex-v3/tests/test-rootfs-boot.sh      # a clean install of the result in QEMU
     build/targets/vortex-v3/tests/test-flash-rootfs.sh     # what the writer must refuse
 
+- `build-boot.sh` makes the boot image and the modules alone, `build-image.sh --keep-kernel` the root filesystem alone.
 - Files and services: `rootfs/manifest.txt` and `rootfs/overlay/`. Packages: exactly `rootfs/debian-arm64.lock`, from
   snapshot.debian.org; `build-rootfs.sh --update-lock` writes a new one.
 - `VORTEX_ARTIFACTS=DIR` builds in a separate directory, beside a kernel tree in use.
@@ -61,11 +63,30 @@ a phone.
   Wi-Fi. A scan somebody starts still listens all the time and slows Wi-Fi while it runs.
 - Charging is automatic, under the kernel's safety loop and kill switch ([AUTOMATIC-CHARGING.md](AUTOMATIC-CHARGING.md); approved
   by the owner for unsupervised use). The temporary charging logger and alarm are not in the image.
-- Keypad light heartbeat: `modprobe vortex-keypad-heartbeat`; off until then.
 - The modem starts by itself on a normal boot when its stock file services are in the image: `VORTEX_MODEM_SERVICES=DIR`,
   written by `scripts/vortex-ccci-stock/services.sh pack DIR`. **Never share an image with them**
   ([MODEM-KERNEL-INTEGRATION.md](MODEM-KERNEL-INTEGRATION.md)).
-- Further modules: `VORTEX_EXTRA_MODULES="DIR ..."`. No out-of-tree module loads without being named.
+- No out-of-tree module loads without being named.
+
+## The pipeline
+
+[`.github/workflows/vortex-v3.yml`](../../../.github/workflows/vortex-v3.yml) does this on GitHub for every change to the code:
+
+1. Builds the boot image and the root filesystem from nothing, as above, but without anything of a phone. For `boot_a` it
+   uses a stand-in with the same layout (`tests/make-stock-boot.py`).
+2. Takes the finished boot image apart (`tests/check-boot-image.py`): size, header, addresses, signature footer, the
+   kernel, its device tree with the ramdisk's place, and every program of the recovery.
+3. Starts a clean install in an emulator (`tests/test-rootfs-boot.sh`), on a disk with the phone's userdata size as partition
+   45. The boot image's own ramdisks do the start: without Debian it has to end in the recovery with nothing written;
+   with the root filesystem, Debian has to come up, grow to the whole partition and keep its data over a restart.
+4. Tests what the writer must refuse, and USB with ADB in the emulator.
+
+**It does not prove** that the kernel starts on the phone, or anything about screens, radios, charging or the boot loader.
+The phone's kernel has the phone's device tree inside and starts on nothing else, so the emulator uses Debian's own. A
+new boot image still has to be tried on a phone.
+
+The images are not offered for download. Without your phone's `boot_a` the boot image starts on no phone, and many files
+of the Wi-Fi driver's source carry no license notice.
 
 ## Install from the recovery
 
@@ -92,7 +113,18 @@ If Debian does not start, the boot image falls back to the recovery; write the b
 
 ## Not known
 
-- An image built from this repository (2026-12-30, without browser profile, stock firmware and modem services) has not
-  been installed on a phone or started in the emulator.
+- An image built from this repository has not been installed on a phone, only started in the emulator (2026-12-30).
+- `adbd` is Debian's own build now. The phone runs another build of the same version; Debian's has passed the emulator's
+  USB test only.
 - The clock is right only once the phone's clock chip was set, or Wi-Fi is there (`systemd-timesyncd`).
 - System suspend is masked until it is verified ([SUSPEND.md](SUSPEND.md)).
+
+## Later: updates over the air
+
+Not built. It would need, in this order:
+
+1. A public image that works on every Vortex V3, with what belongs to one phone kept on that phone and put back after
+   an update; and the license question of the Wi-Fi modules settled.
+2. Releases signed with a key that is not on GitHub, and a phone that checks the signature.
+3. A way back when an update does not start. The phone has two boot partitions but one userdata; the
+   recovery is what remains if Debian fails.

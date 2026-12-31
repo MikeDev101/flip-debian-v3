@@ -1,0 +1,20 @@
+# The programs build-boot.sh and build-rootfs.sh take from Debian ready made (fetch-inputs.sh), from the snapshot of
+# rootfs/debian-arm64.lock: SHA256 PATH, below https://snapshot.debian.org/archive/debian/SNAPSHOT/
+c833be48abfa16bc19c4966ec93e289ff1ce5d2f1476cad3a57bd105378cd15c pool/main/b/busybox/busybox-static_1.37.0-6+b9_arm64.deb
+a3c7aaac77ecd6f8521bdff1c4b9ac27cde3179801c38adf3c7ae317d09a6ef8 pool/main/e/e2fsprogs/e2fsck-static_1.47.2-3+b12_arm64.deb
+3c9c4611aa760a344677dab727bf7ce7d90c571b3307478e85dac8a5043c80cb pool/main/a/android-platform-tools/adbd_34.0.5-12_armhf.deb
+8f518570de14277f28304ec299be697b679f0ab5d025b28d976d3226325794f0 pool/main/a/android-platform-tools/android-libbase_34.0.5-12_armhf.deb
+a2d99deb521cb49646b75a537a30ce793364aa7bf6136da87c57761786ddaa33 pool/main/a/android-platform-tools/android-libcutils_34.0.5-12_armhf.deb
+97e27f50c84e778ee368f1fbeec98ebb6c9e1df298ddd95574ca700890557eed pool/main/a/android-platform-tools/android-liblog_34.0.5-12_armhf.deb
+b1951701a7d4a3dcd7ea3d07e6c7a5189fd18f1dc8e400b0e8d7472160fe7cb0 pool/main/a/android-platform-external-boringssl/android-libboringssl_14.0.0+r45-2_armhf.deb
+5fab89ce2678c4d9513694cf63ea9abb73f792090a7da9686916525e759011ed pool/main/b/brotli/libbrotli1_1.1.0-2+deb13u1_armhf.deb
+2061abc005d078226a3be33e11e2e422f712827833eedd81fae55b203f792604 pool/main/g/glibc/libc6_2.41-12+deb13u5_armhf.deb
+657d0b1d0f43bac7143f6166bd1efd9e13619c9d0c68a2d98bf5bbc15a9a09b0 pool/main/libc/libcap2/libcap2_2.75-10+deb13u1+b3_armhf.deb
+25910c3a0bce3985e388de445244578b7922dc670c9bba1c8673779b89447873 pool/main/g/gcc-14/libgcc-s1_14.2.0-19_armhf.deb
+31f23e8bef1bda2cc31a73cda616fba70b132fbe40e346b8df8145eb7f044262 pool/main/l/lz4/liblz4-1_1.10.0-4_armhf.deb
+a84fde4c5aa651e50e9f2ac1801502f523f7d881704b7b67a175ede8f4659597 pool/main/p/protobuf/libprotobuf32t64_3.21.12-11+deb13u1_armhf.deb
+9c82eecc30961a3da3e062c0dba8ce076736059f4b8e7794c803985e75aea48b pool/main/g/gcc-14/libstdc++6_14.2.0-19_armhf.deb
+4f16f1d40fc759cd7bf40295a3515d5ea11273aac10ab1da96701b0e36adf645 pool/main/s/systemd/libsystemd0_257.13-1~deb13u1_armhf.deb
+19cc1c22879cb61474607c6dd2d9803b419ecfd8ccb5a808b2fb534b39fc65cc pool/main/x/xxhash/libxxhash0_0.8.3-2_armhf.deb
+da5238dd84fc51f782f39d435821bff556409b3dbc82d232e4e81f427fb1ca65 pool/main/libz/libzstd/libzstd1_1.5.7+dfsg-1_armhf.deb
+b16974b6df584157f5d2bb0f3a75e6688ee6d39f7b7f7e9261b445933e7c12ad pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1+deb13u1_armhf.deb

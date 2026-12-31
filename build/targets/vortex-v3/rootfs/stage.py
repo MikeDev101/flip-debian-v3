@@ -4,12 +4,14 @@
   stage.py packages                 the Debian packages, comma separated
   stage.py snapshot                 the Debian snapshot every package comes from
   stage.py sources                  its apt source lines
-  stage.py stage ROOT BUILT INPUTS MODULES   put the manifest's files into ROOT
+  stage.py stage ROOT BUILT INPUTS MODULES   put the manifest's files into ROOT. CARRIER_SETTINGS=no in the environment:
+                                    without the stock firmware's carrier settings (build-rootfs.sh)
   stage.py commands                 the manifest's run lines, for the target
   stage.py lock-check               `dpkg-query -W -f '${Package} ${Version} ${Architecture}\\n'` on stdin: exit 1 naming
                                     every difference from debian-arm64.lock
   stage.py lock                     the same input, printed as a new debian-arm64.lock
 """
+import os
 import sys
 from pathlib import Path
 
@@ -20,10 +22,15 @@ sys.path.insert(0, str(REPO / "tools/install"))
 import install
 
 
+CARRIERS = "tools/telephony/carrierconfig/stock"
+
+
 def resolver(built, inputs, modules):
     roots = {"@built": Path(built), "@inputs": Path(inputs), "@modules": Path(modules)}
 
     def resolve(source):
+        if source == CARRIERS and os.environ.get("CARRIER_SETTINGS") == "no":
+            return HERE / "no-carrier-settings"
         head, _, rest = source.partition("/")
         return roots[head] / rest if head in roots else REPO / source
     return resolve

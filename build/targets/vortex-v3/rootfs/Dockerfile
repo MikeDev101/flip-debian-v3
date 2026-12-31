@@ -1,5 +1,5 @@
 # The build environment of the Vortex V3 root filesystem (build-rootfs.sh) and, as the stage "test", the emulator that
-# boots its result (tests/test-rootfs-boot.sh). Nothing is installed on the build computer itself.
+# boots its result (tests/test-rootfs-boot.sh). The stage "kernel" builds the kernel and recovery (build-boot.sh). Nothing is installed on the build computer itself.
 # SNAPSHOT is the one of rootfs/debian-arm64.lock: the tools are as fixed as the packages.
 FROM debian:trixie@sha256:913f6706df59a68922d1dd08f78c2476560a8d367897200a6005b00e5f67c2d5 AS build
 ARG SNAPSHOT
@@ -14,5 +14,8 @@ RUN set -eu; \
 		meson pkgconf gettext xsltproc libglib2.0-dev libglib2.0-dev:arm64 libcurl4-openssl-dev:arm64 patch bzip2 libsystemd-dev libdbus-1-dev \
 		libwayland-dev:arm64 libwayland-bin wayland-protocols libxkbcommon-dev:arm64 >/dev/null
 
+FROM build AS kernel
+RUN apt-get install -y -qq bc bison flex libssl-dev libelf-dev device-tree-compiler kmod cpio perl autoconf >/dev/null
+
 FROM build AS test
-RUN apt-get install -y -qq qemu-system-arm ipxe-qemu linux-image-arm64:arm64 cpio busybox-static:arm64 openssh-client xz-utils >/dev/null
+RUN apt-get install -y -qq qemu-system-arm ipxe-qemu linux-image-arm64:arm64 cpio busybox-static:arm64 openssh-client xz-utils fdisk >/dev/null

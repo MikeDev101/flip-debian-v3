@@ -67,14 +67,15 @@ this repository: its kernel parts are only in the original project.
 
 Not here:
 
-- **The kernel.** It is in [linux_vortex_v3](https://github.com/MikeDev101/linux_vortex_v3). So are
-  the Wi-Fi and Bluetooth modules. The script that joins kernel and recovery into a boot image is in neither yet.
+- **The kernel.** It is in [linux_vortex_v3](https://github.com/MikeDev101/linux_vortex_v3), with the Wi-Fi and Bluetooth
+  modules. `build/targets/vortex-v3/build-boot.sh` fetches it and joins it with the recovery into a boot image.
 - **Firmware, stock files, calibration data, or anything read from a phone.** What the image needs of them has to come from
   your own phone: [the list](docs/platform/vortex-v3/IMAGE.md#inputs).
 
 ## Building
 
-[docs/platform/vortex-v3/IMAGE.md](docs/platform/vortex-v3/IMAGE.md) has the inputs, the build and the installation. The
+[docs/platform/vortex-v3/IMAGE.md](docs/platform/vortex-v3/IMAGE.md) has the inputs, the build and the installation. GitHub
+[builds both images and tries a clean install in an emulator](.github/workflows/vortex-v3.yml) after every change to the code. The
 interface alone, on a computer:
 
 ```sh

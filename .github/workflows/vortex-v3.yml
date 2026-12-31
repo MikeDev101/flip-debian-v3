@@ -1,0 +1,81 @@
+# Builds what a clean install of the Vortex V3 needs, the boot image (boot_a) and the root filesystem (userdata), and
+# starts them in an emulator. What it proves and what it cannot: docs/platform/vortex-v3/IMAGE.md, "The pipeline".
+# Everything here is public, so nothing of a phone goes in: a stand-in for the stock boot_a, no firmware, calibration,
+# carrier settings or keys. The images are not offered for download: they start on no phone.
+name: Vortex V3 images
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "screenshots/**", "**.md"]
+  pull_request:
+    paths-ignore: ["docs/**", "screenshots/**", "**.md"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vortex-v3-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  VORTEX_ARTIFACTS: ${{ github.workspace }}/artifacts/vortex-v3
+  VORTEX_SSH_KEYS: none
+  VORTEX_ADB_KEYS: none
+  VORTEX_WEB_PROFILE: none
+  VORTEX_CARRIER_SETTINGS: none
+  BUILD_JOBS: 4
+  VORTEX_TEST_RESULTS: ${{ github.workspace }}/artifacts/vortex-v3/results
+jobs:
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Room on the disk, and arm64 programs
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-user-static zstd >/dev/null
+          test -e /proc/sys/fs/binfmt_misc/qemu-aarch64
+          df -h / | tail -1; nproc
+      - name: Tests that need no image
+        run: |
+          build/targets/vortex-v3/tests/test-flash-rootfs.sh
+          build/targets/vortex-v3/tests/test-boot-class.sh
+      - name: Boot image (kernel, recovery, modules)
+        run: |
+          mkdir -p "$VORTEX_ARTIFACTS/inputs"
+          python3 build/targets/vortex-v3/tests/make-stock-boot.py "$VORTEX_ARTIFACTS/inputs/stock-boot.img"
+          build/targets/vortex-v3/build-boot.sh
+      - name: Root filesystem
+        run: build/targets/vortex-v3/build-image.sh --keep-kernel
+      - name: Both would be accepted for flashing
+        run: |
+          cd "$VORTEX_ARTIFACTS/image"
+          sha256sum -c SHA256SUMS
+          zstd -q -dc vortex-v3-rootfs.ext4.zst | cmp - vortex-v3-rootfs.ext4
+          test "$(stat -c %s vortex-v3-boot.img)" = 25165824
+          test "$(stat -c %s vortex-v3-rootfs.ext4)" -le 12394135552
+      - name: Clean install in the emulator
+        run: build/targets/vortex-v3/tests/test-rootfs-boot.sh
+      - name: USB and ADB in the emulator
+        run: build/targets/vortex-v3/tests/test-adb-gadget.sh
+      - name: Summary
+        if: always()
+        run: |
+          df -h / | tail -1
+          cd "$VORTEX_ARTIFACTS/image" 2>/dev/null || exit 0
+          { echo '### Built'; echo '```'; cat SHA256SUMS; ls -l | awk 'NR > 1 { print $5, $9 }'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: build-records
+          retention-days: 14
+          if-no-files-found: ignore
+          path: |
+            artifacts/vortex-v3/results
+            artifacts/vortex-v3/image/SHA256SUMS
+            artifacts/vortex-v3/image/packages.txt
+            artifacts/vortex-v3/boot/kernel.config
+            artifacts/vortex-v3/kernel-out/build.log
+            artifacts/vortex-v3/kernel-out/wireless.log
