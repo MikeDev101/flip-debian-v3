@@ -41,6 +41,7 @@ struct camera {
     struct camera *next;page_t *page;int fd,memory,pid;
     bool outer;lv_obj_t *stage;       /* what it is drawn in: the page's root, or the outer display's view; NULL: gone */
     bool ready,saving,finishing,wanted,closing,open_gallery;unsigned shot;
+    bool carried,leave;               /* its page: goes on on the outer display; was put away there, so it closes when it is next in front */
     lv_timer_t *finish,*idle,*blink,*said;
     char last[256];                   /* the photo this session saved last: one key away */
     void *shared;uint8_t *pixels;lv_image_dsc_t image;
@@ -144,7 +145,7 @@ static void blink_expired(lv_timer_t *timer)
     if(c->stage && c->saving && !c->finishing)lv_obj_remove_flag(c->picture,LV_OBJ_FLAG_HIDDEN);   /* the captured view, held */
 }
 static void idle_expired(lv_timer_t *timer);
-static void outer_close(struct camera *c);
+static void outer_put_away(struct camera *c);
 static void idle_arm(struct camera *c,unsigned wait)
 {
     timer_once(&c->idle,wait,idle_expired,c);
@@ -153,7 +154,7 @@ static void idle_expired(lv_timer_t *timer)
 {
     struct camera *c=lv_timer_get_user_data(timer);c->idle=NULL;
     if(c->saving){idle_arm(c,1000);return;}            /* the save completes first */
-    if(c->outer)outer_close(c);
+    if(c->outer)outer_put_away(c);
     else if(c->page && page_top()==c->page)page_pop();  /* releases the camera through the page's own ending */
 }
 static void unavailable(struct camera *c)
@@ -266,7 +267,7 @@ static void look(struct camera *c)
     if(!c->ready){failed(c,false);page_loading_active(c->spinner,true);softkeys(c);}
     start(c);
 }
-static void shown(page_t *p) {present();look(p->ctx);}
+static void shown(page_t *p) {struct camera *c=p->ctx;present();c->carried=false;if(c->leave)page_pop();else look(c);}
 static void hidden(page_t *p) {struct camera *c=p->ctx;c->wanted=false;stop(c);}
 static void gone(struct camera *c) {lv_image_set_src(c->picture,NULL);c->page=NULL;c->stage=NULL;c->wanted=false;stop(c);if(!c->pid)free_camera(c);}
 static void destroyed(page_t *p) {gone(p->ctx);}
@@ -316,10 +317,20 @@ static void outer_close(struct camera *c)
     outer_view_say("");gone(c);lv_obj_clean(stage);
     shell_outer_wake();                                /* the clock again, for its own time */
 }
+/* Put away by the person, or unused for too long: the Camera app it was carried over from goes too (owner, 2026-12-31), at
+ * once or, under the lock screen, once it would be seen. A call, an alarm or the lid (outer_close) leaves it. */
+static void outer_put_away(struct camera *c)
+{
+    outer_close(c);
+    for(c=cameras;c;c=c->next)if(c->page) {
+        if(page_top()==c->page)page_pop();else c->leave=c->carried;
+        return;
+    }
+}
 bool camera_outer_open(void) {return camera_outer();}
 void camera_outer_toggle(void)
 {
-    if(camera_outer()){outer_close(camera_outer());return;}
+    if(camera_outer()){outer_put_away(camera_outer());return;}
     if(!plat_lid_closed() || !plat_outer_display() || apps_call_in_progress() || alerts_foreground())return;
     media_interrupt();
     struct camera *c=camera_new();if(!c)return;
@@ -347,7 +358,11 @@ bool camera_lid(bool closed)
 {
     bool page=camera_foreground(),outer=camera_outer();
     camera_interrupt();
-    if(closed){if(page)camera_outer_toggle();return false;}
+    if(closed) {
+        if(!page)return false;
+        for(struct camera *c=cameras;c;c=c->next)if(c->page && page_top()==c->page)c->carried=true;
+        camera_outer_toggle();return false;
+    }
     present();
     for(struct camera *c=cameras;c;c=c->next)if(c->page && page_top()==c->page){shown(c->page);return false;}
     return outer;
@@ -358,7 +373,7 @@ void camera_open(void)
 {
     if(apps_call_in_progress()){shell_toast("Call in progress");return;}
     camera_recover();
-    for(struct camera *c=cameras;c;c=c->next)if(c->page){page_reveal(c->page);shown(c->page);return;}
+    for(struct camera *c=cameras;c;c=c->next)if(c->page){c->leave=false;page_reveal(c->page);shown(c->page);return;}
     media_interrupt();struct camera *c=camera_new();if(!c)return;
     c->page=page_push("Camera");if(!c->page){free_camera(c);return;}
     page_set_fullscreen(c->page,true);

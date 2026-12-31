@@ -2,6 +2,13 @@
 
 Newest first. An entry says what changed and whether it was verified on the phone or on the computer only.
 
+## 2026-12-31: a camera put away on the rear screen leaves the Camera app too
+
+- Found by the owner: Camera app open, lid closed, camera put away there, lid opened: the Camera app was back. Now it is left, for what was open before it; also
+  after the rear view's 30 s. A call or an alarm still leaves the app as it was. With a phone lock over it, it goes once unlocked.
+- `tests/test_outer_keys.py` has these cases. **On the phone**, with made-up lid and key events: the owner's steps with a song playing, the 30 s, and an
+  untouched camera still going with the lid. **Not tried there:** with a phone lock (none is set), and a call or an alarm meanwhile.
+
 ## 2026-12-31: the camera in use goes with the lid
 
 - The owner's wish: with the rear screen's camera on, opening the lid carries on in the Camera app; with the Camera app in front, closing the

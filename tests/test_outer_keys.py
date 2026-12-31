@@ -79,10 +79,15 @@ class ClosedLid(unittest.TestCase):
         self.assertEqual(shown(keys(CLOSED, CAMERA, OPEN, "0:300")), "Camera")            # the outer view: in the Camera app
         self.assertNotEqual(shown(keys(CLOSED, CAMERA, CAMERA, OPEN, "0:300")), "Camera")  # put away before: not
         self.assertNotEqual(shown(keys(CLOSED, CAMERA, OPEN, "158:400")), "Camera")       # Back leaves it
+        self.assertNotEqual(shown(keys("212:800", CLOSED, CAMERA, OPEN, "0:300")), "Camera")  # carried over and put away: the app is left too
+        self.assertEqual(shown(keys("212:800", CLOSED, CAMERA, CAMERA, OPEN, "0:300")), "Camera")
         locked = self.outer(keys(CLOSED, CAMERA, OPEN, "0:300"), locked=True, title=True)
         self.assertNotIn("Camera", locked)                                                 # the phone's lock comes first
         digits = ",".join(["2:200", "3:200", "4:200", "5:200", "28:900"])
         self.assertEqual(shown(keys(CLOSED, CAMERA, OPEN, "0:300", digits, "0:500"), locked=True), "Camera")
+        unlock, app = keys("0:300", digits, "0:500"), keys("0:300", digits, "212:800")     # the app open, then the lock over it
+        self.assertEqual(shown(keys(app, CLOSED, "0:1500", OPEN, unlock), locked=True), "Camera")
+        self.assertNotEqual(shown(keys(app, CLOSED, "0:1500", CAMERA, OPEN, unlock), locked=True), "Camera")
 
     def test_the_camera_opens_and_closes(self):
         view = VIEW
