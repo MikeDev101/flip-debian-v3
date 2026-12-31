@@ -9,7 +9,15 @@ fi
 
 IMG="$1"
 SHA="${2:-}"
-FASTBOOT_SERIAL=""
+# The phone in fastboot: its serial number there, or the only one connected
+FASTBOOT_SERIAL=${VORTEX_FASTBOOT_SERIAL:-}
+in_fastboot() {
+	local found; found=$(fastboot devices | awk 'NF { print $1 }')
+	if [ -n "$FASTBOOT_SERIAL" ]; then grep -qxF -- "$FASTBOOT_SERIAL" <<<"$found"; return; fi
+	[ -n "$found" ] || return 1
+	[ "$(wc -l <<<"$found")" = 1 ] || { echo "ERROR: several phones in fastboot: set VORTEX_FASTBOOT_SERIAL" >&2; exit 1; }
+	FASTBOOT_SERIAL=$found
+}
 
 [ -f "$IMG" ] || { echo "ERROR: image not found: $IMG" >&2; exit 1; }
 # The boot loader reads the AVB footer at the end of boot_a (build/targets/vortex-v3/pack-boot.py). An image that is not
@@ -31,7 +39,7 @@ else
 	sha256sum "$IMG"
 fi
 
-if ! fastboot devices | grep -q "^${FASTBOOT_SERIAL}[[:space:]]"; then
+if ! in_fastboot; then
 	echo "Checking battery capacity before flashing..."
 	adb wait-for-device
 	# Early after a boot the level may still be an estimate from the voltage under load, which can be far too low or too
@@ -63,15 +71,15 @@ if ! fastboot devices | grep -q "^${FASTBOOT_SERIAL}[[:space:]]"; then
 	adb wait-for-device
 	adb shell 'nohup sudo -n sh -c "sleep 1; sync; reboot bootloader" >/dev/null 2>&1 &' || true
 	for i in $(seq 1 30); do
-		if fastboot devices | grep -q "^${FASTBOOT_SERIAL}[[:space:]]"; then
+		if in_fastboot; then
 			break
 		fi
 		sleep 1
 	done
 fi
 
-fastboot devices | grep -q "^${FASTBOOT_SERIAL}[[:space:]]" || {
-	echo "ERROR: timed out waiting for fastboot device $FASTBOOT_SERIAL" >&2
+in_fastboot || {
+	echo "ERROR: timed out waiting for the phone in fastboot" >&2
 	exit 1
 }
 
