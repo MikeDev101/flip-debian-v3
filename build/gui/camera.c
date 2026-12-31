@@ -340,13 +340,20 @@ void camera_interrupt(void)
     for(struct camera *c=cameras;c;c=c->next){c->wanted=false;stop(c);}
     if(camera_outer())outer_close(camera_outer());
 }
-void camera_lid(bool closed)
+/* The camera in use goes on where it can be seen: the Camera page on the outer display once the lid is closed, and the
+ * outer view in the Camera app once it is opened (owner, 2026-12-31). The next session waits for the one before to let
+ * the camera go (start_waiting). True: opened with the outer view on, and camera_carry_on() is due. */
+bool camera_lid(bool closed)
 {
+    bool page=camera_foreground(),outer=camera_outer();
     camera_interrupt();
-    if(closed)return;
+    if(closed){if(page)camera_outer_toggle();return false;}
     present();
-    for(struct camera *c=cameras;c;c=c->next)if(c->page && page_top()==c->page)shown(c->page);
+    for(struct camera *c=cameras;c;c=c->next)if(c->page && page_top()==c->page){shown(c->page);return false;}
+    return outer;
 }
+static void unlocked(bool open,unsigned tag) {(void)tag;if(open)camera_open();}
+void camera_carry_on(void) {if(sim_lock_restricted())sim_lock_after_unlock(unlocked,0);else camera_open();}
 void camera_open(void)
 {
     if(apps_call_in_progress()){shell_toast("Call in progress");return;}

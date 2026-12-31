@@ -2,6 +2,15 @@
 
 Newest first. An entry says what changed and whether it was verified on the phone or on the computer only.
 
+## 2026-12-31: the camera in use goes with the lid
+
+- The owner's wish: with the rear screen's camera on, opening the lid carries on in the Camera app; with the Camera app in front, closing the
+  lid carries on on the rear screen. With a phone lock set, the Camera app comes after the unlock. ([rules](docs/ui/outer-display.md))
+- `tests/test_outer_keys.py` has it both ways, put away before, left before, and locked. Nothing new is drawn, so no new captures.
+- **On the phone**, with made-up lid and key events: Camera app to rear screen and back, rear screen first and then the Camera app, a photo in each, the lid
+  closed while a photo was being saved (saved, and the view went on), and the lid moved five times quickly. **Not tried there:** the lid by hand, and
+  with a phone lock (none is set; tested on the PC).
+
 ## 2026-12-30: the camera opens while a headset is connected and music plays
 
 - The owner found the Camera page saying "Camera unavailable". The camera was fine; the interface listens to at most a fixed number of

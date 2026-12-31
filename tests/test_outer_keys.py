@@ -1,6 +1,7 @@
 """The side keys with the lid closed, on the real ARM interface (docs/ui/outer-display.md): they change neither the ringer
 mode nor the volume, silence what rings, and the camera key shows the camera on the outer display. Music's part:
 tools/ux/music/test_gui.py. Also what of a picture the outer panel is sent (native_drm_changed)."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -13,6 +14,12 @@ from test_menu_ui import BINARY, ROOT, keys, run
 CLOSED, OPEN = "252=1:600", "252=0:600"
 UP, DOWN, RINGER, CAMERA = "115", "114", "183", "212"
 STORED = {"ringer_mode": "2\n", "volume": "60\n"}
+
+
+def five(r, g, b): return (r >> 3) << 11 | (g >> 2) << 5 | b >> 3
+
+
+VIEW = [five(200, 120, 40), five(40, 120, 200)]          # the frame's bottom above: the closed lid turns the lens over
 
 
 def held(key, ms=700): return f"{key}=1:{ms},{key}=0:300"
@@ -45,20 +52,40 @@ class ClosedLid(unittest.TestCase):
         s = self.go(keys(CLOSED, f"{UP}=1:200", OPEN, f"{UP}=0:300"))         # pressed closed, let go open: nothing
         self.assertEqual(s["settings"]["volume"], STORED["volume"])
 
-    def outer(self, script):
-        """The outer display's last picture."""
+    def outer(self, script, locked=False, title=None):
+        """The outer display's last picture, or (TITLE given) the titles of the pages shown, in order."""
         with tempfile.TemporaryDirectory(prefix="outer-keys-") as tmp:
             work = Path(tmp)
             subprocess.run([shutil.which("python3"), "-I", str(ROOT / "tools/ui-preview-fixtures.py"), str(work)], check=True, stdout=subprocess.DEVNULL)
-            env = dict(os.environ, **self.extra, FLIPUI_MOCK=str(work / "mock"), FLIP_SETTINGS_DIR=str(work / "settings"), FLIPUI_FAKEFB=str(work / "fb0"),
-                       FLIPUI_FAKEFB1=str(work / "fb1"), FLIPUI_KEYSCRIPT=script, FLIPUI_EXIT_AFTER="17" if "11500" in script else "5", FLIP_LOCK_DIR=str(work / "lock"))
+            if locked:                                                          # the phone lock, whose every code is right
+                (work / "lock").mkdir(); (work / "lock/credential").write_text("{}")
+                (work / "mock/flip-lock.status").write_text("pin\n"); (work / "mock/flip-lock.check").write_text("OK\n")
+            env = dict(os.environ, **self.extra, FLIPUI_STATE_DUMP=str(work / "dump"), FLIPUI_MOCK=str(work / "mock"), FLIP_SETTINGS_DIR=str(work / "settings"), FLIPUI_FAKEFB=str(work / "fb0"),
+                       FLIPUI_FAKEFB1=str(work / "fb1"), FLIPUI_KEYSCRIPT=script, FLIPUI_EXIT_AFTER=str(3 + sum(int(p.split(":")[1]) if ":" in p else 200 for p in script.split(",")) // 1000 + 2), FLIP_LOCK_DIR=str(work / "lock"))
             subprocess.run(["qemu-arm", str(BINARY)], env=env, timeout=60, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            if title:
+                pages = [json.loads(line)["page"]["title"] for line in (work / "dump").read_text().splitlines()]
+                return [page for i, page in enumerate(pages) if not i or page != pages[i - 1]]
             data = (work / "fb1").read_bytes()
             return [int.from_bytes(data[(y * 128 + 64) * 2:][:2], "little") for y in (10, 100)]     # its middle column
 
+    def test_the_camera_goes_with_the_lid(self):
+        """Owner, 2026-12-31: the camera in use goes on on the display that can be seen."""
+        self.assertEqual(self.outer(keys("212:800", CLOSED)), VIEW)                       # the Camera app: on the outer display
+        self.assertNotEqual(self.outer(keys("212:800", "158:400", CLOSED)), VIEW)          # left before: not
+        self.assertNotEqual(self.outer(keys("212:800", CLOSED, CAMERA)), VIEW)             # and put away as ever
+        self.assertEqual(self.outer(keys("212:800", CLOSED, OPEN, CLOSED)), VIEW)
+        shown = lambda script, **more: self.outer(script, title=True, **more)[-1]
+        self.assertEqual(shown(keys(CLOSED, CAMERA, OPEN, "0:300")), "Camera")            # the outer view: in the Camera app
+        self.assertNotEqual(shown(keys(CLOSED, CAMERA, CAMERA, OPEN, "0:300")), "Camera")  # put away before: not
+        self.assertNotEqual(shown(keys(CLOSED, CAMERA, OPEN, "158:400")), "Camera")       # Back leaves it
+        locked = self.outer(keys(CLOSED, CAMERA, OPEN, "0:300"), locked=True, title=True)
+        self.assertNotIn("Camera", locked)                                                 # the phone's lock comes first
+        digits = ",".join(["2:200", "3:200", "4:200", "5:200", "28:900"])
+        self.assertEqual(shown(keys(CLOSED, CAMERA, OPEN, "0:300", digits, "0:500"), locked=True), "Camera")
+
     def test_the_camera_opens_and_closes(self):
-        five = lambda r, g, b: (r >> 3) << 11 | (g >> 2) << 5 | b >> 3
-        view = [five(200, 120, 40), five(40, 120, 200)]                         # the frame's bottom above: the closed lid turns the lens over
+        view = VIEW
         self.assertEqual(self.outer(keys(CLOSED, CAMERA)), view)
         self.assertNotEqual(self.outer(keys(CLOSED, CAMERA, CAMERA)), view)
         self.assertEqual(self.outer(keys(CLOSED, CAMERA, RINGER)), view)

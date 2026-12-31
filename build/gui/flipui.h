@@ -232,7 +232,8 @@ void web_media_do(int what);                /* enum fweb_media_do */
 void web_media_silence(bool active);        /* a call, an alarm or an alert sounds: it is paused, and goes on after */
 void camera_recover(void);
 void camera_interrupt(void);
-void camera_lid(bool closed);
+bool camera_lid(bool closed);                /* the camera in use goes on where it can be seen; true: camera_carry_on() is due */
+void camera_carry_on(void);                  /* the outer display's view, in the Camera app: once unlocked, if locked */
 bool camera_foreground(void);
 void camera_outer_toggle(void);            /* the lid is closed: the camera on the outer display, or away from it */
 bool camera_outer_open(void);

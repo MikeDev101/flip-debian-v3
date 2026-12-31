@@ -5051,7 +5051,7 @@ void apps_lid_changed(bool closed)
  page_t *page=page_top();
  if(closed && page && page->on_key==dial_key)dial_hidden(page);
  if(closed)bt_pair_interrupt(BT_CANCEL_LID_CLOSED);
-	camera_lid(closed);
+	bool camera = camera_lid(closed);
 	web_display(!closed);
 	gallery_lid(closed);
 	/* Closing the lid ends the calls when the call is on the earpiece (stock TctGcsTelecom CallsManager on
@@ -5067,6 +5067,7 @@ void apps_lid_changed(bool closed)
 		call_answer(call_page);
 	else if (!closed && !call_active) {
 		if (call_page && page_top() == call_page) page_pop();   /* ended while closed: stock closes a missed call's screen at once */
+		if (camera) camera_carry_on();
 		lid_opened_notice();
 	}
 }
