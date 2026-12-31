@@ -105,13 +105,16 @@ class Hfp(unittest.TestCase):
         self.bluez_up()
         self.program_process = self.start([self.program], stderr=self.logging, env=dict(
             os.environ, FLIP_BT_BUS_ADDRESS=f"unix:path={self.work}/bus", FLIP_HFP_UI_SOCK=str(self.work / "ui"),
-            FLIP_AUDIO_SOCK=str(self.work / "audio"), FLIP_HFP_SCO_DIR=str(self.work), FLIP_HFP_WIDEBAND=str(self.work / "wide")))
+            FLIP_AUDIO_SOCK=str(self.work / "audio"), FLIP_HFP_SCO_DIR=str(self.work), FLIP_HFP_WIDEBAND=str(self.work / "wide"),
+            FLIP_HFP_TRACE="1"))
         self.assertTrue(self.bluez.registered.wait(10))
         self.addCleanup(self.no_faults)
 
     def no_faults(self):
         self.assertIsNone(self.program_process.poll(), self.log.read_text())
         self.assertNotIn("Sanitizer", self.log.read_text())
+        said = [line for line in self.log.read_text().splitlines() if line.startswith(("flip-hfp: phone:", "flip-hfp: headset:"))]
+        self.assertNotRegex("\n".join(said).replace('""', ""), r'[0-9]{5}|"|ATD.|VTS=.')       # a trace says nothing of the caller
 
     def bluez_up(self):
         self.bus = dbus.bus.BusConnection(f"unix:path={self.work}/bus")
@@ -149,8 +152,15 @@ class Hfp(unittest.TestCase):
         self.headset.settimeout(8)
         self.addCleanup(self.headset.close)
         profile = dbus.Interface(self.bus.get_object(self.bluez.sender, self.bluez.profile, introspect=False), "org.bluez.Profile1")
+        def taken():                 # refused until this BlueZ's answer to RegisterProfile has been read
+            try:
+                profile.NewConnection(dbus.ObjectPath(DEVICE), dbus.types.UnixFd(theirs), dbus.Dictionary({}, "sv"))
+                return True
+            except dbus.DBusException as error:
+                if "AccessDenied" not in error.get_dbus_name():
+                    raise
         with theirs:
-            profile.NewConnection(dbus.ObjectPath(DEVICE), dbus.types.UnixFd(theirs), dbus.Dictionary({}, "sv"))
+            self.wait(taken)
 
     def heard(self, until):
         text = b""

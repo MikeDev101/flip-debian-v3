@@ -11,7 +11,7 @@ Newest first. An entry says what changed and whether it was verified on the phon
   Hz, phone information, status bar icons, minimal mode, HD Calling.
 - **On the phone, waiting for the owner's review:** links and received files, the side keys with the lid closed, the outer
   display ([list](docs/ui/review-2026-12-30-interface-update.md)); Bluetooth calls (heard on one
-  headset; its microphone, the stereo sound after a call, and cars are open); Settings in nine pages, its search not tried on the phone.
+  headset, with music in stereo again after a call; its microphone and cars are open); Settings in nine pages, its search not tried on the phone.
 - Changed for this repository, on the computer only: the image is built from a ready boot image instead of building the
   kernel; the license files are at the root; the carriers' settings of the stock firmware are an input, not a file here.
 - Known gaps: [docs/GAPS.md](docs/GAPS.md).

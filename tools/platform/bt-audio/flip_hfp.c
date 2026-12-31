@@ -221,6 +221,31 @@ static void voice_update(void)
 	voice_by = now_ms() + AUDIO_MS;
 	if (hfp_ag_audio_connect(&ag)) voice_end("audio\tfailed");      /* else its AUDIO_CONNECT action, now or once the codec is agreed */
 }
+/* What was said, in the journal, for a headset or car that behaves oddly: FLIP_HFP_TRACE=1. No number or name of a
+ * caller: what stands in quotes, after ATD and in AT+VTS is left out, and any five digits in a row. */
+static void trace(const char *who, const char *bytes, size_t length)
+{
+	static int on = -1;
+	char text[256]; size_t used = 0; bool quoted = false;
+	if (on < 0) on = !strcmp(setting("FLIP_HFP_TRACE", "0"), "1");
+	if (!on) return;
+	for (size_t i = 0; i < length && used < sizeof text - 2; i++) {
+		char c = bytes[i];
+		if (c == '"') { quoted = !quoted; text[used++] = c; }
+		else if (!quoted) text[used++] = (unsigned char)c < 32 ? ' ' : c;
+	}
+	text[used] = 0;
+	for (const char *const *w = (const char *const[]){"ATD", "AT+VTS=", NULL}; *w; w++) {
+		char *secret = strcasestr(text, *w);
+		if (secret) secret[strlen(*w)] = 0;
+	}
+	for (char *at = text; *at; at += strcspn(at, "0123456789")) {
+		size_t digits = strspn(at, "0123456789");
+		if (digits > 4) memset(at, '#', digits);
+		at += digits;
+	}
+	fprintf(stderr, "flip-hfp: %s:%s%s\n", who, text[0] == ' ' ? "" : " ", text);
+}
 static void voice_ready(void)                        /* the socket being connected has its answer, or the link has news */
 {
 	if (voice.state == VOICE_CONNECTING) {
@@ -228,6 +253,7 @@ static void voice_ready(void)                        /* the socket being connect
 		if (getsockopt(voice.fd, SOL_SOCKET, SO_ERROR, &error, &length)) error = errno;
 		if (error) { voice_refused(error); return; }
 		voice.state = VOICE_ON; voice_by = 0;
+		trace("voice link", voice.codec == MSBC ? "wide band" : "narrow band", voice.codec == MSBC ? 9 : 11);
 		snprintf(command, sizeof command, "sco %s %s %s%s%s\n", headset.kind, voice.codec == MSBC ? "wb" : "nb",
 			 ag.nrec ? "nrec" : "no-nrec", headset.name[0] ? " " : "", headset.name);
 		if (!audiod(command)) { voice_end("audio\tfailed"); return; }
@@ -268,6 +294,7 @@ static void voice_arrives(void)
 static void to_headset(void *unused, const char *bytes, size_t length)
 {
 	(void)unused;
+	trace("phone", bytes, length);
 	if (headset.fd >= 0 && send(headset.fd, bytes, length, MSG_NOSIGNAL | MSG_DONTWAIT) != (ssize_t)length)
 		shutdown(headset.fd, SHUT_RDWR);     /* half a line would garble the rest: its end is read in the loop */
 }
@@ -324,6 +351,7 @@ static void headset_speaks(void)
 	ssize_t n = read(headset.fd, headset.input + headset.used, sizeof headset.input - headset.used);
 	if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
 	if (n <= 0) { headset_gone(); return; }
+	trace("headset", headset.input + headset.used, (size_t)n);
 	headset.used += (size_t)n;
 	take_input();
 }
