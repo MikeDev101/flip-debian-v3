@@ -11,7 +11,8 @@ Newest first. An entry says what changed and whether it was verified on the phon
   Bluetooth modules, the graphics driver and its firmware, ADB, the browser's Wayland parts, the recovery's SSH server, fonts and
   icons. The texts of vvmd and uMTP-Responder, in the manifest but never sent, go to the phone too.
 - The same old sentence is gone from the captures' sample text (1027, 1028), the phone test and about-phone.md.
-- **On the computer only:** the phone has the old text until the owner agrees to the installation.
+- Installed on the phone 2027-01-01: the three files there are the same as the built ones. The page itself was not opened on the
+  phone by a test; its captures are from the computer.
 
 ## 2026-12-31: releases by tag, their name in Settings, and a boot image without the phone's own
 
