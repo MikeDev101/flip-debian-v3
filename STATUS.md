@@ -2,6 +2,17 @@
 
 Newest first. An entry says what changed and whether it was verified on the phone or on the computer only.
 
+## 2027-01-01: the phone's own licence text was the original project's
+
+- Found by the owner: Settings > About phone > Legal info said this project is under the MIT licence. The source here has said GPL
+  version 3 since 2026-12-30, but `deploy-userspace.py` never sent the licence texts, so the phone kept the file of 2026-12-07.
+  It sends them now.
+- Legal info names the software added for this phone, with its licence texts (`tools/open-source/licences/`): the kernel, the Wi-Fi and
+  Bluetooth modules, the graphics driver and its firmware, ADB, the browser's Wayland parts, the recovery's SSH server, fonts and
+  icons. The texts of vvmd and uMTP-Responder, in the manifest but never sent, go to the phone too.
+- The same old sentence is gone from the captures' sample text (1027, 1028), the phone test and about-phone.md.
+- **On the computer only:** the phone has the old text until the owner agrees to the installation.
+
 ## 2026-12-31: releases by tag, their name in Settings, and a boot image without the phone's own
 
 - The boot image needs no partition of a phone any more. `pack-boot.py` writes the header and an unsigned signature block, and

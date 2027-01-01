@@ -6,7 +6,7 @@
 BUILT: the arm64 programs (rootfs/compile-userspace.sh's output). The files are the root filesystem manifest's own
 (rootfs/manifest.txt through stage.py), limited to the interface's part: /usr/local, the systemd units, tmpfiles and
 sysusers entries, ModemManager's plugin, D-Bus's policies and services, the kernel settings (sysctl.d), and the ALSA, NetworkManager, firewall, file transfer and BlueZ configuration, the
-stock carrier settings, the system's sounds. Only files that differ from the phone's are
+stock carrier settings, the system's sounds, the licence texts (Settings > About phone > Legal info). Only files that differ from the phone's are
 sent; each one replaced is kept under /var/backups/vortex-userspace-<time>/, with rollback.sh to put all of them back.
 Then ModemManager again if its plugin changed, the manifest's users, the units it enables and the restarted services. The phone's kernel, modules and data are
 never touched. --only: just the files with TEXT in their path (such as vortex-modem) and the units among them; nothing else is
@@ -31,7 +31,7 @@ import stage                                            # noqa: E402  (the manif
 ADB = ["adb", "-s", os.environ.get("VORTEX_ADB_SERIAL", "VORTEXV3-DIAG")]
 PLACES = ("/usr/local/", "/etc/systemd/system/", "/usr/lib/tmpfiles.d/", "/usr/lib/sysusers.d/", "/etc/asound.conf",
           "/etc/NetworkManager/", "/etc/nftables.conf", "/etc/umtprd/", "/etc/bluetooth/", "/etc/udev/rules.d/", "/usr/lib/aarch64-linux-gnu/ModemManager/",
-          "/etc/sysctl.d/", "/etc/dbus-1/system.d/", "/usr/share/dbus-1/system-services/", "/usr/share/flip/models/", "/usr/share/flip/sounds/", "/usr/share/flip/carrierconfig/", "/usr/share/flip/web/", "/usr/lib/firefox-esr/", "/usr/lib/flip/")
+          "/etc/sysctl.d/", "/etc/dbus-1/system.d/", "/usr/share/dbus-1/system-services/", "/usr/share/doc/", "/usr/share/flip/models/", "/usr/share/flip/sounds/", "/usr/share/flip/carrierconfig/", "/usr/share/flip/web/", "/usr/lib/firefox-esr/", "/usr/lib/flip/")
 SERVICES = ("vortex-audio.socket", "flip-hookd.service", "flip-ui.service", "vortex-bt-handsfree.service", "vortex-modem-status.service", "vortex-mobile-data.path",
             "vortex-volte.path", "vortex-wifi-calling.path", "vortex-voicemail-sync.path")
 

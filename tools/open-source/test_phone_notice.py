@@ -36,7 +36,8 @@ class PhoneNotice(unittest.TestCase):
         for name in ("build/gui/vterm/LICENSE", "build/gui/fonts/Roboto-LICENSE.txt", "build/tools/boot-art-LICENSE.txt",
                      "build/rootfs-overlay/usr/share/flip/t9-NOTICE.txt", "build/rootfs-overlay/usr/share/flip/carrier-data-NOTICE.txt",
                      "build/rootfs-overlay/usr/share/flip/phone-number-NOTICE.txt", "build/rootfs-overlay/usr/share/flip/stock-media-NOTICE.md",
-                     "build/rootfs-overlay/usr/share/doc/flip-media/FFmpeg-LICENSE", "build/rootfs-overlay/usr/share/doc/flip-media/zlib-copyright"):
+                     "build/rootfs-overlay/usr/share/doc/flip-media/FFmpeg-LICENSE", "build/rootfs-overlay/usr/share/doc/flip-media/zlib-copyright",
+                     *sorted(str(p.relative_to(ROOT)) for p in (HERE / "licences").iterdir())):
             heading = "\n\n%s\n%s\n" % (name, "-" * len(name))
             self.assertEqual(out.count(heading), 1, name)          # each once (vterm's is named twice in NOTICE)
             self.assertIn(heading + (ROOT / name).read_text().rstrip("\n") + "\n", out)

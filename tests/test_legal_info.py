@@ -102,7 +102,7 @@ class LegalInfo(unittest.TestCase):
     def test_a_row_opens_its_text(self):
         title, texts, _, _ = run(LEGAL + "," + OK)
         self.assertEqual(title, "flipian")
-        self.assertTrue(texts[0].startswith("flipian: Debian on the TCL Flip 2\n"))
+        self.assertTrue(texts[0].startswith("Flipian (Debian for Flip Phones) on the Vortex V3\n"))
         title, texts, _, _ = run(LEGAL + "," + DOWN + "," + OK)
         self.assertEqual(title, "adduser")
         self.assertIn("Upstream-Name: adduser", texts[0])

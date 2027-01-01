@@ -32,7 +32,15 @@ build/gui/font_roboto_14.c, font_calc_22.c, font_calc_28.c, font_symbols_22.c
 
 build/gui/font_terminus.h
     Glyphs of the Terminus Font (Copyright Dimitar Toshkov Zhekov), from Debian's console-setup fonts, converted by
-    tools/fonts/mkfont.py. SIL Open Font License 1.1.
+    tools/fonts/mkfont.py. SIL Open Font License 1.1: tools/open-source/licences/OFL-1.1-LICENSE.
+
+build/targets/vortex-v3/tools/vortex-recovery-font.h
+    Glyphs for the recovery's screens, made by gen-recovery-font.py beside it. Roboto Regular and Bold: Copyright 2011 The
+    Roboto Project Authors. Noto Sans Mono: Copyright 2015 Google LLC. Both under the SIL Open Font License 1.1 (above).
+
+build/targets/vortex-v3/assets/recovery/icons/, build/targets/vortex-v3/tools/vortex-recovery-icons.h
+    The recovery's icons, redrawn after those of Lucide 0.456.0, parts of which come from Feather. ISC and MIT licences:
+    tools/open-source/licences/lucide-LICENSE.
 
 build/tools/boot-art.h (made by tools/build-boot-art.py)
     The Debian swirl from Debian's debconf package; licence and Debian's Open Use Logo note:
@@ -69,11 +77,26 @@ build/rootfs-overlay/usr/share/doc/flip-media/
 ---------------------------------------------------
 
 LVGL v9.2.2 (build/gui/fetch-lvgl.sh)
-    MIT licence; the release's LICENCE.txt is installed as /usr/share/doc/lvgl/copyright. LVGL's built-in fonts are Montserrat (SIL Open Font License 1.1) with Font Awesome symbols
-    (Font Awesome Free fonts, SIL Open Font License 1.1).
+    MIT licence; the release's LICENCE.txt is installed as /usr/share/doc/lvgl/copyright. LVGL's built-in fonts are
+    Montserrat with Font Awesome symbols (Font Awesome Free fonts), both under the SIL Open Font License 1.1.
+Linux 6.18.67 with this phone's drivers (build/targets/vortex-v3/build-boot.sh)
+    GNU GPL version 2 with the Linux system call note: tools/open-source/licences/GPL-2-LICENSE. Copyright Linus Torvalds and
+    the kernel's contributors. The source and everybody whose work the phone's drivers build on, among them MediaTek, the
+    linux-mt6739 project and Pierre-Hugues Husson: https://github.com/MikeDev101/linux_vortex_v3.
+Wi-Fi, Bluetooth and FM radio modules and mtk_stp_launcher (the same repository, vortex-v3/wireless)
+    MediaTek's drivers from mt6750-connsys (https://github.com/pminervini/mt6750-connsys), changed for this phone. That
+    project names GPL version 2, but has no licence file, and many of its files carry no licence notice.
 BusyBox 1.37.0, Debian package busybox-static 1:1.37.0-6+b9 (build/fetch-busybox.sh)
     GNU GPL version 2. The binary goes into the boot ramdisk and the root file system unchanged; its source is
-    Debian's busybox 1:1.37.0-6 source package (snapshot.debian.org).
+    Debian's busybox 1:1.37.0-6 source package (snapshot.debian.org). Licence: tools/open-source/licences/GPL-2-LICENSE.
+e2fsck 1.47.2, Debian package e2fsck-static (build/targets/vortex-v3/fetch-inputs.sh)
+    GNU GPL version 2; in the recovery, unchanged. The phone's e2fsprogs package has the full notice.
+Dropbear 2025.89 (build/targets/vortex-v3/fetch-inputs.sh)
+    The recovery's SSH server. MIT and similar licences: tools/open-source/licences/dropbear-LICENSE.
+adbd 34.0.5, Debian's 32-bit package, with the libraries it loads (build/targets/vortex-v3/fetch-inputs.sh)
+    ADB on the phone and in the recovery, /opt/vortex-adbd, unchanged. Copyright The Android Open Source Project and others,
+    Apache License 2.0 and others: tools/open-source/licences/android-platform-tools-copyright. BoringSSL:
+    tools/open-source/licences/boringssl-copyright. The other libraries are 32-bit builds of packages the phone has too.
 AOSP bionic headers, android-11.0.0_r48 (tools/fetch-bionic-headers.sh)
     BSD and Apache 2.0 licences, as marked in each header.
 FFmpeg 7.1.5 and zlib 1.3.1 (tools/build-media.sh)
@@ -82,15 +105,29 @@ uMTP-Responder at commit 2727e787 (build/targets/vortex-v3/umtprd/build.sh)
     GNU GPL version 3 or later; Vortex V3 only, with the patches beside build.sh. Its licence is installed as
     /usr/share/doc/umtprd/copyright.
 vvmd 1.1 (tools/telephony/visual-voicemail/build.sh)
-    GNU GPL version 2 or later; Vortex V3 only. vvmd.patch beside build.sh changes it. Its licence is installed with it.
+    The visual voicemail service. GNU GPL version 2 or later; Vortex V3 only. vvmd.patch beside build.sh changes it. Its
+    licence is installed as /usr/share/doc/vvmd/copyright.
 ModemManager 1.24.0 (build/targets/vortex-v3/modemmanager/build.sh)
     GNU GPL version 2 or later (libraries: LGPL). Only its headers are used, for this phone's plugin; the daemon is
     Debian's.
-Mesa, with phhusson's work for this graphics chip (build/targets/vortex-v3/gpu/sources.sh)
-    MIT and compatible licences, as marked in its files. mesa-reuse-memory.patch beside sources.sh changes it. The other
-    two projects sources.sh fetches, Imagination_Rogue and testGpuFwVulkan, are used for tests and the chip's firmware.
+Mesa 27.0.0-devel, with Pierre-Hugues Husson's work for this graphics chip (build/targets/vortex-v3/gpu/sources.sh)
+    /opt/vortex-gpu. Copyright its authors, whom each source file names. Mostly the MIT licence:
+    tools/open-source/licences/mesa-LICENSE. mesa-reuse-memory.patch beside sources.sh changes it. Installed beside it from
+    Debian, unchanged: the Vulkan loader (Apache License 2.0: tools/open-source/licences/vulkan-loader-copyright) and
+    libdrm (the phone's libdrm2 package has its notice).
+Imagination_Rogue (build/targets/vortex-v3/gpu/build-firmware.sh)
+    The graphics chip's free firmware, /usr/lib/firmware/powervr, by Pierre-Hugues Husson, built from
+    https://github.com/phhusson/Imagination_Rogue. GNU GPL version 3 or later: the text of this repository's LICENSE.
+testGpuFwVulkan (build/targets/vortex-v3/gpu/sources.sh)
+    Test programs for the graphics chip, not part of the phone image.
+Wayland protocols, Debian package wayland-protocols (build/web/build.sh)
+    The code for xdg-shell and text-input in flip-web, the browser's window. MIT and similar licences:
+    tools/open-source/licences/wayland-protocols-copyright.
 Debian 13 (trixie) packages (debootstrap, build/configure-rootfs.sh)
-    Each under its own licence, installed with its /usr/share/doc/*/copyright file.
+    Each under its own licence, installed with its /usr/share/doc/*/copyright file. Among them are Firefox ESR,
+    ModemManager, NetworkManager, BlueZ and BlueALSA, mpg123 and OpenSSH. This project's own programs are linked with the
+    GNU C library (LGPL 2.1 or later), some of them statically, and with SQLite, ALSA, libjpeg-turbo, libdrm, Wayland and
+    libxkbcommon from the same packages.
 lv_font_conv 1.5.3 (npx, tools/fonts/)
     MIT licence; a developer tool that regenerates the font files above, not part of the phone image.
 

@@ -58,7 +58,7 @@ def run(phone):
     phone.publish("legal-info", "Settings > About phone > Legal info: this system's licences, its own first")
 
     phone.keys(f"{j.OK}:2000")                       # flipian, focused first
-    phone.expect("flipian", "Debian on the TCL Flip 2", "Back")
+    phone.expect("flipian", "Debian for Flip Phones", "Vortex V3", "Back")
     phone.steps.append("flipian opens this system's own licence text")
     last, target = window_edges(want)
     for _ in range(100):                             # about 200 steps of 48 pixels to the first window's end, read every

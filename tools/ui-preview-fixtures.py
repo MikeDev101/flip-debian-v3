@@ -162,8 +162,8 @@ legal=root/'legal';packages=('adduser apt base-files base-passwd bash bluez bsdu
  'sysvinit-core tar tzdata util-linux wpasupplicant zlib1g').split()
 def licence(directory,name,text):
     (directory/name).mkdir(parents=True);(directory/name/'copyright').write_text(text)
-licence(legal,'flipian','flipian: Debian on the TCL Flip 2\nCopyright (c) 2026 the flipian authors. The project\'s own work is under '
-        'the MIT licence.\n\nMaterial from others keeps its own licence. This file lists it.\n\n\n1. Third-party material\n'
+licence(legal,'flipian','Flipian (Debian for Flip Phones) on the Vortex V3\n\nCopyright (c) 2026 the flipian authors\n\nThis program is '
+        'free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3.\n\nMaterial from others keeps its own licence. This file lists it.\n\n\n1. Third-party material\n'
         '-----------------------\n\nexample/library/\n    Example library 1.0, under the example licence below.\n')
 for name in packages:
     licence(legal,name,f'Format: machine-readable copyright, version 1.0\nUpstream-Name: {name}\n\nFiles: *\n'

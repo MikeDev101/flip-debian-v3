@@ -78,10 +78,10 @@ Those seven texts are TCL's and are not copied. In their place this system lists
   Previous and More; the keypad searches every row (the shared type-to-search). Nothing to list reads "Licences
   unavailable" (the shared empty state).
 - **This system's text** is `/usr/share/doc/flipian/copyright`, made at build time by
-  `tools/open-source/phone-notice.py` (a `gen` line of `tools/install/manifest.txt`): `tools/open-source/NOTICE`,
-  the project's MIT `LICENSE`, then every licence file NOTICE names (libvterm, Roboto's Apache 2.0, the boot art, the
-  keypad dictionary, the carrier data, libphonenumber, the ringtones' and wallpapers' credits, FFmpeg's LGPL and
-  zlib), each once under the path NOTICE gives. Only files Git tracks are taken; a named licence file that is missing
+  `tools/open-source/phone-notice.py` (a `gen` line of `tools/install/manifest.txt`): `NOTICE`,
+  the project's `LICENSE` (GPL version 3), then every licence file NOTICE names (libvterm, Roboto's Apache 2.0, the boot art, the
+  keypad dictionary, the carrier data, libphonenumber, the ringtones' and wallpapers' credits, FFmpeg's LGPL,
+  zlib, and those in `tools/open-source/licences/`), each once under the path NOTICE gives. Only files Git tracks are taken; a named licence file that is missing
   stops the build. `/usr/share/doc/flip-media/` has no `copyright` file, so it is not a second row.
 - **A row opens its text** in the shared page of text, `page_text_file` (`build/gui/ui_components.c`), also used by
   Files' text viewer: the file is read PAGE_TEXT_WINDOW (16 384 bytes) at a time, cut at a line's end; Up and Down
