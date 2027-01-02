@@ -8,7 +8,9 @@ Flipian is a project originally created by [ars18 (alltechdev)](https://github.c
 
 Built on the foundation of [flip-debian](https://www.reddit.com/r/dumbphones/comments/1xz3qe6/tcl_flip_2_debian/), which include the user interface, apps, and core services (see [Credits](#credits)). The kernel lives in its own repository at [linux_vortex_v3](https://github.com/MikeDev101/linux_vortex_v3).
 
-*Note: This is an independent community project and is not affiliated with or supported by Debian, Vortex, TCL, or MediaTek.*
+*Note: This is an independent community project and is not affiliated with or supported by Vortex, TCL, or MediaTek.*
+
+***Flipian is not affiliated with Debian. Debian is a registered trademark owned by Software in the Public Interest, Inc.***
 
 > [!WARNING]
 > **Experimental Software:** Installing Flipian replaces your phone's operating system and carries the risk of bricking your device. **Emergency calls have not been tested:** Please do not rely on this phone for emergencies.
