@@ -1,5 +1,7 @@
 [![AI Assisted](https://www.aihonestybadge.com/badges/ai-assisted-small.svg)](https://www.aihonestybadge.com/ai-assisted-badge)
 
+<img width="516" height="154" alt="flipian" src="https://github.com/user-attachments/assets/bca29ae2-2026-4f38-ac7c-dea2e2fec694" />
+
 # Flipian (Debian for Flip Phones) on the Vortex V3
 
 Debian 13 as the system of a flip phone, the Vortex V3 (MediaTek MT6739), with an interface made for its keypad: calls,
