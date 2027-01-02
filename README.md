@@ -2,20 +2,16 @@
 
 <img width="516" height="154" alt="flipian" src="https://github.com/user-attachments/assets/bca29ae2-2026-4f38-ac7c-dea2e2fec694" />
 
-# Flipian (Debian for Flip Phones) on the Vortex V3
+# Flipian: Debian for Flip Phones
 
-Debian 13 as the system of a flip phone, the Vortex V3 (MediaTek MT6739), with an interface made for its keypad: calls,
-messages, contacts, camera, music, browser and settings. No Android runs on it.
+Flipian is a project originally created by [ars18 (alltechdev)](https://github.com/alltechdev/) that aimed to bring a fully Linux-based, Debian-powered experience to the TCL Flip 2. This repository is the official continuation of that project—starting with support for the **Vortex V3**, with more compatible phones planned for the future.
 
-It is built on **[flip-debian](https://github.com/alltechdev/flip-debian)**, the original project for the TCL Flip 2. The
-interface, its components and most of its apps and services come from there; see [Credits](#credits).
-The kernel has its own repository, [linux_vortex_v3](https://github.com/MikeDev101/linux_vortex_v3).
+Built on the foundation of [flip-debian](https://www.reddit.com/r/dumbphones/comments/1xz3qe6/tcl_flip_2_debian/), which include the user interface, apps, and core services (see [Credits](#credits)). The kernel lives in its own repository at [linux_vortex_v3](https://github.com/MikeDev101/linux_vortex_v3).
 
-This is an independent project. It is not made or supported by Vortex, TCL or MediaTek.
+*Note: This is an independent community project and is not affiliated with or supported by Debian, Vortex, TCL, or MediaTek.*
 
 > [!WARNING]
-> Experimental. Installing it replaces what is on the phone, and can leave it unusable. Emergency calls have not been
-> tried: do not rely on this phone for them.
+> **Experimental Software:** Installing Flipian replaces your phone's operating system and carries the risk of bricking your device. **Emergency calls have not been tested:** Please do not rely on this phone for emergencies.
 
 <table>
 <tr>
@@ -26,59 +22,54 @@ This is an independent project. It is not made or supported by Vortex, TCL or Me
 </tr>
 </table>
 
-More [captures from the phone](screenshots/README.md), and [every screen](docs/ui) in light and dark.
+Browse more [screenshots from the device](screenshots/README.md), or check out [every UI screen](docs/ui) in light and dark mode.
 
-## What works
+## Current Status
 
-On the Vortex V3, 2026-12-30:
+Tested on the **Vortex V3** as of December 30, 2026:
 
-| Area | State |
+| Feature | Status |
 |---|---|
-| Calls | In and out over LTE and Wi-Fi, with audio. A call that moves from Wi-Fi to LTE is dropped |
-| Texts | Sent and received, with delivery reports. Picture messages are not proven on this phone |
-| Voicemail | Visual voicemail and call blocking, tried with T-Mobile US only |
-| Call forwarding and waiting | Read over LTE and Wi-Fi; call waiting switched. Changing a forwarding is not tried. T-Mobile US only |
-| Mobile data, Wi-Fi, hotspot | Work; IPv6 over LTE is not checked |
-| USB | File transfer and tethering with a Linux computer; Windows and macOS not tried |
-| Bluetooth | Pairing, music, receiving files and tethering (one Android phone) work. Calls work both ways on one headset, with ringing, answering, hanging up and switching the sound during a call. Cars are not tested |
-| Camera and Gallery | Photos and live preview; no video recording |
-| Music, internet radio, recorder | Work |
-| Web browser | Firefox with extensions, sound and website notifications |
-| Settings | Nine pages, on the phone; the search over all of them, and the release's name under About phone, are tried on the computer only |
-| Outer display, lid closed | Clock, player with its volume, camera, and side keys that do nothing by accident. [Still to be checked](docs/ui/review-2026-12-30-interface-update.md) |
-| Minimal mode | Hides and blocks the internet features |
-| Emergency calls and alerts, SIM PIN, GPS | Not tried on this phone |
-| System sleep | Not done; processor sleep states work |
+| **Calls** | Working in and out over LTE and Wi-Fi with audio. Handoff from Wi-Fi to LTE currently drops the call. |
+| **Texts** | SMS works with delivery reports. MMS (picture messages) is not yet verified on this device. |
+| **Voicemail** | Visual voicemail and call blocking work (tested on T-Mobile US only). |
+| **Call forwarding & waiting** | Status reads over LTE/Wi-Fi and call waiting toggles work. Modifying forwarding rules is untested (T-Mobile US only). |
+| **Data, Wi-Fi & Hotspot** | Working. IPv6 over LTE hasn't been checked yet. |
+| **USB** | File transfer and tethering work on Linux; Windows and macOS are untested. |
+| **Bluetooth** | Pairing, audio playback, receiving files, and tethering (tested with an Android phone) work. Headset calls work both ways with ringing, answer/hang-up, and audio switching. Car systems are untested. |
+| **Camera & Gallery** | Live preview and still photos work. No video recording yet. |
+| **Audio apps** | Music player, internet radio, and voice recorder all work. |
+| **Web browser** | Firefox runs with extension support, audio, and web notifications. |
+| **Settings** | Nine pages work on-device; global settings search and the release name under *About phone* have only been tested in the desktop preview so far. |
+| **Outer display (lid closed)** | Clock, media player with volume controls, camera preview, and accidental press protection for side keys. [Still needs a final check.](docs/ui/review-2026-12-30-interface-update.md) |
+| **Minimal mode** | Hides and blocks internet-connected features. |
+| **Emergency calls, alerts, SIM PIN, GPS** | Not yet tested on the Vortex V3. |
+| **System sleep** | Not implemented yet, though CPU sleep states are active. |
 
-Details by area are in [docs/FEATURES.md](docs/FEATURES.md) (written for the TCL Flip 2, so its "verified" is not this
-phone's), [docs/platform/vortex-v3](docs/platform/vortex-v3/README.md) and the [list of gaps](docs/GAPS.md).
+For a deeper breakdown, check out [docs/FEATURES.md](docs/FEATURES.md) *(note: originally written for the TCL Flip 2, so its "verified" statuses don't apply directly here)*, the [Vortex V3 platform docs](docs/platform/vortex-v3/README.md), and our current [list of gaps](docs/GAPS.md).
 
-## What is here
+## What's in This Repo
 
-| Part | Where |
+| Component | Location |
 |---|---|
-| The interface, in C on [LVGL](https://lvgl.io) | `build/gui` |
-| Services and helpers | `build/tools`, `build/rootfs-overlay`, `tools` |
-| The Vortex V3's Debian image, its services and recovery screens | `build/targets/vortex-v3` |
-| The browser's place in the interface | `build/web` |
-| Design, screens and rules of the interface | `docs/ui` |
-| Tests | `tests`, `tools/test-all.sh` |
+| UI interface (written in C using [LVGL](https://lvgl.io)) | `build/gui` |
+| System services and helper scripts | `build/tools`, `build/rootfs-overlay`, `tools` |
+| Vortex V3 Debian image, services, and recovery screens | `build/targets/vortex-v3` |
+| Browser integration | `build/web` |
+| UI design docs, mockups, and guidelines | `docs/ui` |
+| Test suite | `tests`, `tools/test-all.sh` |
 
-The TCL Flip 2's build scripts are still here because the two phones share this code, but its images cannot be built from
-this repository: its kernel parts are only in the original project.
+*(The TCL Flip 2 build scripts are still included because the two devices share this codebase, though you can't build Flip 2 images directly from here at this time.)*
 
-Not here:
-
-- **The kernel.** It is in [linux_vortex_v3](https://github.com/MikeDev101/linux_vortex_v3), with the Wi-Fi and Bluetooth
-  modules. `build/targets/vortex-v3/build-boot.sh` fetches it and joins it with the recovery into a boot image.
-- **Firmware, stock files, calibration data, or anything read from a phone.** What the image needs of them has to come from
-  your own phone: [the list](docs/platform/vortex-v3/IMAGE.md#inputs).
+### What's not included
+- **The kernel:** Lives in [linux_vortex_v3](https://github.com/MikeDev101/linux_vortex_v3) alongside the Wi-Fi and Bluetooth modules. Running `build/targets/vortex-v3/build-boot.sh` automatically pulls it in and bundles it with recovery into a boot image.
+- **Proprietary firmware & device data:** No stock files, calibration data, or vendor blobs are distributed here. You will need to pull these from your own device—see [the required inputs list](docs/platform/vortex-v3/IMAGE.md#inputs).
 
 ## Building
 
-[docs/platform/vortex-v3/IMAGE.md](docs/platform/vortex-v3/IMAGE.md) has the inputs, the build and the installation. GitHub
-[builds both images and tries a clean install in an emulator](.github/workflows/vortex-v3.yml) when a version is tagged for
-release. The interface alone, on a computer:
+Head over to [docs/platform/vortex-v3/IMAGE.md](docs/platform/vortex-v3/IMAGE.md) for the full list of required inputs, build steps, and installation instructions. Tagged releases automatically [build both images and run a clean-install test in an emulator](.github/workflows/vortex-v3.yml) via GitHub Actions.
+
+If you just want to build and preview the UI on your computer:
 
 ```sh
 build/gui/fetch-lvgl.sh
@@ -88,16 +79,15 @@ tools/ui-preview.sh
 
 ## Credits
 
-| Work | By |
+| Contribution | Author |
 |---|---|
-| [flip-debian](https://github.com/alltechdev/flip-debian): the interface, its components, apps, services, tests and documentation this version starts from (the first commit here) | The flipian authors: [u/rebzera](https://www.reddit.com/user/rebzera) on Reddit, [alltechdev](https://github.com/alltechdev) on GitHub |
-| The Vortex V3 version: its image, modem, calls, Bluetooth, camera, browser and the changes since | [MikeDev101](https://github.com/MikeDev101) |
+| [flip-debian](https://www.reddit.com/r/dumbphones/comments/1xz3qe6/tcl_flip_2_debian/): The original UI, components, apps, services, tests, and docs this repo builds upon | The flipian authors: [u/rebzera](https://www.reddit.com/user/rebzera) on Reddit, [alltechdev](https://github.com/alltechdev) on GitHub |
+| The Vortex V3 port: Image build, modem, calling, Bluetooth, camera, browser, and ongoing development | [MikeDev101](https://github.com/MikeDev101) |
 
-[NOTICE](NOTICE) lists the material of others in this repository and what the build downloads.
+See [NOTICE](NOTICE) for third-party attributions and components downloaded during the build.
 
 ## License
 
-Copyright (c) 2026 the flipian authors (the original project) and MikeDev101 (the Vortex V3 version).
+Copyright (c) 2026 the flipian authors (original project) and MikeDev101 (Vortex V3 continuation).
 
-GNU General Public License, version 3: [LICENSE](LICENSE). The creator of flip-debian allowed this publication and its
-license; [NOTICE](NOTICE) has the record. Material of others keeps its own license, listed there too.
+Licensed under the **GNU General Public License v3.0** ([LICENSE](LICENSE)). This continuation and its license are published with permission from the creator of `flip-debian` (documented in [NOTICE](NOTICE)). Third-party assets retain their original licenses.
